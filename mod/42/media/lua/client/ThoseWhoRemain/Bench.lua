@@ -1,0 +1,98 @@
+-- What do bodies cost? One button in the debug window: 0, 1, 5, 10 and again 0 of them walk and run about the player, each
+-- time for so many seconds, and the journal gets a table. Stand still outside meanwhile. The frame time is of use only
+-- while the game runs below its limit of frames; the time spent in our bodies is always right.
+
+require "ThoseWhoRemain/SelfTest"
+
+local T = ThoseWhoRemain
+local B = {
+    SIZES = { 0, 1, 5, 10, 0 },
+    SETTLE_MS = 4000,       -- models and clothes are loaded, everybody is on the way
+    MEASURE_MS = 12000,
+    ROOM = { 2, 9 },        -- they stay so many tiles about the player
+}
+T.Bench = B
+
+local function wander(b)
+    for i, npc in ipairs(b.people) do
+        if npc.order.kind == "hold" and not npc.dead and RemainNative.isBody(npc.body) then
+            local square = T.SelfTest.squareAround(b.x, b.y, b.z, B.ROOM, b.room)
+            if square then T.People.go(npc, square, i % 2 == 0 and "run" or "walk") end
+        end
+    end
+end
+
+local function clear(b)
+    for _, npc in ipairs(b.people) do
+        if not npc.removed and RemainNative.isBody(npc.body) then T.People.remove(npc, "measured") end
+    end
+    b.people = {}
+end
+
+local function finish(why)
+    local b = B.running
+    B.running = nil
+    pcall(RemainNative.measureEnd)
+    local ok, err = pcall(clear, b)
+    if not ok then T.log("PROBLEM measurement: could not clean up: " .. tostring(err)) end
+    for _, line in ipairs(b.table) do T.log("MEASURED " .. line) end
+    T.log("=== MEASUREMENT " .. (why and "stopped: " .. why or "done") .. " ===")
+    T.Journal.flush()
+    getSpecificPlayer(0):Say(getText(why and "IGUI_TWR_BenchStopped" or "IGUI_TWR_BenchDone"))
+end
+
+local function stage(b, now)
+    clear(b)
+    local wanted = B.SIZES[b.stage]
+    for _ = 1, wanted do
+        local square = T.SelfTest.squareAround(b.x, b.y, b.z, B.ROOM, b.room)
+        local npc = square and T.People.spawn(square)
+        if npc then
+            npc.test = true
+            table.insert(b.people, npc)
+        end
+    end
+    if #b.people < wanted then T.log(string.format("PROBLEM measurement: %d bodies of %d", #b.people, wanted)) end
+    b.measuring, b.next = false, now + B.SETTLE_MS
+end
+
+function B.start()
+    if B.running or T.SelfTest.running then return false end
+    local player = getSpecificPlayer(0)
+    local here = player:getCurrentSquare()
+    if not here then return false end
+    B.running = { stage = 1, people = {}, table = {}, x = player:getX(), y = player:getY(), z = math.floor(player:getZ()), room = here:getRoom() }
+    T.log(string.format("=== MEASUREMENT begins: PZ_Optimization %s, limit %d fps, %d NPCs and %d zombies here already ===", RemainNative.pzopt(),
+        getPerformance():getFramerate(), #T.people, getCell():getZombieList():size()))
+    stage(B.running, getTimestampMs())
+    return true
+end
+
+function B.stop()
+    if B.running then finish("by the player") end
+end
+
+function B.tick()
+    local b = B.running
+    if not b then return end
+    if getGameSpeed() ~= 1 then return finish("the speed of the game was changed") end
+    local now = getTimestampMs()
+    wander(b)
+    if now < b.next then return end
+    if not b.measuring then
+        b.measuring, b.next = true, now + B.MEASURE_MS
+        RemainNative.measureBegin()
+        return
+    end
+    table.insert(b.table, string.format("%2d bodies: %s", #b.people, RemainNative.measureEnd()))
+    b.stage = b.stage + 1
+    if b.stage > #B.SIZES then return finish() end
+    stage(b, now)
+end
+
+Events.OnTick.Add(function()
+    if not T.running or not B.running then return end
+    local ok, err = pcall(B.tick)
+    if not ok then finish("ERROR " .. tostring(err)) end
+end)
+Events.OnGameStart.Add(function() B.running = nil end)

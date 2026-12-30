@@ -1,0 +1,433 @@
+package thosewhoremain;
+
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+import java.util.Collection;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.Locale;
+import java.util.Map;
+import zombie.ai.AIBrainPlayerControlVars;
+import zombie.ai.states.OpenWindowState;
+import zombie.characters.IsoGameCharacter;
+import zombie.characters.IsoPlayer;
+import zombie.characters.IsoZombie;
+import zombie.characters.SurvivorDesc;
+import zombie.characters.SurvivorFactory;
+import zombie.characters.component.AIComponent;
+import zombie.characters.component.CharacterInputComponent;
+import zombie.iso.IsoCamera;
+import zombie.iso.IsoCell;
+import zombie.iso.IsoGridSquare;
+import zombie.iso.IsoWorld;
+import zombie.iso.fboRenderChunk.FBORenderCell;
+import zombie.iso.objects.IsoWindow;
+import zombie.pathfind.PathFindBehavior2;
+import zombie.scripting.objects.MoodleType;
+
+/**
+ * The NPC bodies: IsoPlayer objects the game updates by itself, plus what keeps them from acting as "the player".
+ * Everything runs on the game's main thread, but for roomForPath. Public because the advice of our patches is copied
+ * into game classes. Proven in game in our earlier mod (Kin of the Wastes 0.0.45); its lessons are kept as comments.
+ *
+ * What an IsoPlayer does in its update that an NPC must not (42.23.0, IsoPlayer.updateInternal2):
+ *   - makes itself IsoPlayer.instance and the camera character: put back when the update ends (exitUpdate);
+ *   - touches per-player things by playerIndex (cursor, reticle): index INSIDE during the update, 0 the rest of the
+ *     time, because zombies read the square's light through the target's index and only index 0 is lit;
+ *   - reads the keyboard, which goes to every IsoPlayer with index 0: InputHook;
+ *   - drives the music by the zombies around it: MusicHook / ThreatHook;
+ *   - runs updateLOS, which sets how visible things are for the real player: skipped through the game's own "remote"
+ *     check. PZ_Optimization edits updateLOS and its caller, so those two are left alone. The flag is up only from
+ *     ThreatHook to BaseUpdateHook.
+ * What it does only for a real player and a body needs too: being drawn (RenderHook), being noticed by zombies (Sight).
+ */
+public final class Bodies {
+    /** The fourth split-screen slot: nobody's in single player. */
+    private static final int INSIDE = 3;
+    /** Bytes for the points of one way, 16 each: the game's own 3072 are too few. */
+    private static final int PATH_BYTES = 65536;
+
+    private static final Map<IsoPlayer, Npc> BODIES = new IdentityHashMap<>();
+
+    static String lastError;
+    static long updates;
+    /** Main thread time in updating and drawing our bodies. */
+    static long nanos;
+    /** How often a body was found to be "the player" or in front of the camera outside of its own update: must stay 0. */
+    static long leaks;
+
+    private static Field pathBuffer;
+    private static boolean pathFailed;
+    private static Method renderPlayer;
+    private static boolean renderFailed;
+
+    private Bodies() {}
+
+    // ----- called by the patches: public, cheap for everyone who is not ours, never throw -----
+
+    public static void enterUpdate(IsoPlayer body) {
+        if (BODIES.isEmpty()) return;
+        Npc n = BODIES.get(body);
+        if (n == null) return;
+        Hooks.update++;
+        n.savedInstance = IsoPlayer.getInstance();
+        n.savedCamera = IsoCamera.getCameraCharacter();
+        n.inUpdate = true;
+        n.updateStart = System.nanoTime();
+        body.playerIndex = INSIDE;
+    }
+
+    public static void exitUpdate(IsoPlayer body) {
+        if (BODIES.isEmpty()) return;
+        Npc n = BODIES.get(body);
+        if (n == null || !n.inUpdate) return;
+        n.inUpdate = false;
+        body.playerIndex = 0;
+        body.remote = false;
+        IsoPlayer.setInstance(n.savedInstance);
+        if (n.savedCamera == null) IsoCamera.clearCameraCharacter();
+        else IsoCamera.setCameraCharacter(n.savedCamera);
+        n.savedInstance = null;
+        n.savedCamera = null;
+        try {
+            Sight.feed(n, body);
+        } catch (Throwable t) {
+            Log.error("zombies around a body", t);
+        }
+        n.updates++;
+        updates++;
+        nanos += System.nanoTime() - n.updateStart;
+    }
+
+    /** The pathfinding thread of a world begins: a bigger buffer for its answers. */
+    public static void roomForPath(Object thread) {
+        if (pathFailed) return;
+        try {
+            if (pathBuffer == null) pathBuffer = findPathBuffer();
+            ByteBuffer old = (ByteBuffer) pathBuffer.get(thread);
+            if (old.capacity() >= PATH_BYTES) return;
+            pathBuffer.set(thread, ByteBuffer.allocateDirect(PATH_BYTES).order(old.order()));
+            Hooks.path = true;
+        } catch (Throwable t) {
+            pathFailed = true;
+            Log.error("the buffer for long ways stays small", t);
+        }
+    }
+
+    /** Not public in the game; the offline check looks it up too. */
+    public static Field findPathBuffer() throws ReflectiveOperationException {
+        Field f = Class.forName("zombie.pathfind.nativeCode.PathfindNativeThread").getDeclaredField("pathBb");
+        f.setAccessible(true);
+        return f;
+    }
+
+    /** Draw our bodies with the game's own method for one player (it checks screen, light and cutaways itself). */
+    public static void renderBodies(FBORenderCell renderer, int playerIndex) {
+        if (BODIES.isEmpty() || renderFailed) return;
+        Hooks.render++;
+        long began = System.nanoTime();
+        try {
+            if (renderPlayer == null) renderPlayer = findRenderPlayer();
+            for (Map.Entry<IsoPlayer, Npc> e : BODIES.entrySet()) {
+                renderPlayer.invoke(renderer, playerIndex, e.getKey());
+                e.getValue().draws++;
+            }
+        } catch (Throwable t) {
+            renderFailed = true;
+            Log.error("cannot draw NPCs, they stay invisible", t);
+        }
+        nanos += System.nanoTime() - began;
+    }
+
+    /** Private in the game; the offline check looks it up too. */
+    public static Method findRenderPlayer() throws NoSuchMethodException {
+        Method m = FBORenderCell.class.getDeclaredMethod("renderPlayer", int.class, IsoPlayer.class);
+        m.setAccessible(true);
+        return m;
+    }
+
+    /** True: skip the method, it is for real players only. */
+    public static boolean skipMusic(IsoPlayer body) {
+        if (BODIES.isEmpty() || !BODIES.containsKey(body)) return false;
+        Hooks.music++;
+        return true;
+    }
+
+    /** As skipMusic; also asks updateInternal1 to leave updateLOS out. */
+    public static boolean skipThreat(IsoPlayer body) {
+        if (BODIES.isEmpty()) return false;
+        Npc n = BODIES.get(body);
+        if (n == null) return false;
+        Hooks.threat++;
+        if (n.inUpdate) body.remote = true;
+        return true;
+    }
+
+    /** IsoGameCharacter.update starts: updateLOS is behind us, the body is a normal one again. */
+    public static void baseUpdate(IsoGameCharacter character) {
+        if (BODIES.isEmpty() || !(character instanceof IsoPlayer body) || !BODIES.containsKey(body)) return;
+        Hooks.base++;
+        body.remote = false;
+    }
+
+    /** Breath is counted as for a player who moves as this body did in the last update; afterwards all is as before. */
+    public static void breathBegins(IsoPlayer body) {
+        if (BODIES.isEmpty()) return;
+        Npc n = BODIES.get(body);
+        if (n == null) return;
+        Hooks.breath++;
+        n.savedSpeed = body.currentSpeed;
+        n.savedRunning = body.isRunning();
+        n.savedSprinting = body.isSprinting();
+        body.currentSpeed = n.moved;
+        body.setRunning(n.moved == 1);
+        body.setSprinting(n.moved > 1);
+    }
+
+    public static void breathEnds(IsoPlayer body) {
+        if (BODIES.isEmpty()) return;
+        Npc n = BODIES.get(body);
+        if (n == null) return;
+        body.currentSpeed = n.savedSpeed;
+        body.setRunning(n.savedRunning);
+        body.setSprinting(n.savedSprinting);
+    }
+
+    public static boolean keyboardAllowed(CharacterInputComponent input, boolean allowed) {
+        if (!allowed || BODIES.isEmpty()) return allowed;
+        IsoPlayer owner = input.tryGetECSOwnerEntityAs(IsoPlayer.class);
+        if (owner == null || !BODIES.containsKey(owner)) return true;
+        Hooks.input++;
+        return false;
+    }
+
+    /** Right before the game copies the NPC's controls into the body: the legs follow the path the game has found. */
+    public static void controls(AIComponent ai, IsoPlayer body) {
+        if (BODIES.isEmpty()) return;
+        Npc n = BODIES.get(body);
+        if (n == null) return;
+        Hooks.controls++;
+        AIBrainPlayerControlVars vars = ai.getHumanControlVars();
+        PathFindBehavior2 way = body.getPathFindBehavior2();
+        boolean moving = body.hasPath() && way.shouldBeMoving();
+        // Told to go elsewhere the game turns the body on the spot first; a player who runs turns in the stride
+        if (n.run && n.ran && !moving && body.hasPath() && !way.stopping) moving = true;
+        n.ran = n.run && moving;
+        vars.aiming = false;
+        vars.justMoved = moving;
+        vars.strafeX = 0;
+        vars.strafeY = 0;
+        vars.running = n.run && moving;
+        n.moved = vars.running ? 1 : moving ? 0.5f : 0;
+        if (vars.running) gait(n, body, vars);
+    }
+
+    /** Running or sprinting, as a player with Shift or Alt: the game has cleared both flags earlier in this update. */
+    private static void gait(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars) {
+        String held = "";
+        if (body.getMoodles().getMoodleLevel(MoodleType.ENDURANCE) >= 3) held = "out of breath, I can only walk";
+        else if (n.sprint && !body.canSprint()) held = "I cannot sprint, too little breath or something heavy in my hands: I run";
+        // A player who sprints through trees falls
+        else if (n.sprint && body.isInTrees()) held = "trees: I run and do not sprint";
+        if (n.sprint && held.isEmpty()) {
+            body.setSprinting(true);
+            vars.running = false;
+            n.moved = 1.5f;
+        }
+        if (held.equals(n.gait)) return;
+        n.gait = held;
+        if (!held.isEmpty()) n.note(held);
+    }
+
+    public static boolean targetVisible(IsoZombie zombie, boolean visible) {
+        if (BODIES.isEmpty() || !(zombie.getTarget() instanceof IsoPlayer body) || !BODIES.containsKey(body)) return visible;
+        Hooks.sight++;
+        return Sight.targetVisible(zombie, body);
+    }
+
+    /** True: ours, this frame of opening a window is done: what OpenWindowState.execute does, less the player's part. */
+    public static boolean holdsWindow(IsoGameCharacter owner) {
+        Npc n = npcOf(owner);
+        if (n == null) return false;
+        Hooks.window++;
+        try {
+            if (!owner.getVariableBoolean("bOpenWindow")) return true;
+            IsoWindow window = owner.get(OpenWindowState.WINDOW);
+            if (window == null || window.getObjectIndex() == -1) owner.setVariable("bOpenWindow", false);
+            else owner.faceThisObject(window);
+        } catch (Throwable t) {
+            Log.error("no window to open", t);
+        }
+        return true;
+    }
+
+    public static void windowOpened(IsoGameCharacter owner, IsoWindow window) {
+        Npc n = npcOf(owner);
+        if (n == null) return;
+        try {
+            if (window == null || window.getObjectIndex() == -1 || window.IsOpen()) return;
+            window.ToggleWindow(owner);
+            n.note(window.IsOpen() ? "the window opens" : "the window should open, but the game keeps it shut");
+        } catch (Throwable t) {
+            Log.error("the window did not open", t);
+        }
+    }
+
+    private static Npc npcOf(IsoGameCharacter character) {
+        return BODIES.isEmpty() || !(character instanceof IsoPlayer body) ? null : BODIES.get(body);
+    }
+
+    // ----- called from Lua through RemainNative -----
+
+    /** Outside of any update: nobody of ours may be taken for the player or be followed by the camera. */
+    static void checkPlayer() {
+        if (BODIES.isEmpty()) return;
+        if (isBody(IsoPlayer.getInstance()) || npcOf(IsoCamera.getCameraCharacter()) != null) leaks++;
+        for (IsoPlayer p : IsoPlayer.players) if (isBody(p)) leaks++;
+    }
+
+    static IsoPlayer spawn(int x, int y, int z, boolean female) {
+        lastError = null;
+        if (zombie.network.GameClient.client || zombie.network.GameServer.server) return fail("single player only");
+        IsoCell cell = IsoWorld.instance.currentCell;
+        IsoGridSquare square = cell == null ? null : cell.getGridSquare(x, y, z);
+        if (square == null) return fail("that square is not loaded");
+        if (!square.isFree(false)) return fail("that square is occupied");
+        SurvivorDesc desc = SurvivorFactory.CreateSurvivor(SurvivorFactory.SurvivorType.Neutral, female);
+        Look.voice(desc, female);   // before the body: its constructor reads the voice
+        IsoPlayer body = new IsoPlayer(cell, desc, x, y, z);   // the constructor puts it on the cell's object list
+        BODIES.put(body, new Npc());
+        body.setNpc(true);
+        body.playerIndex = 0;
+        // With -debug the option Cheat.Player.StartInvisible makes every new IsoPlayer unseen by zombies and immortal
+        body.setGhostMode(false);
+        body.setGodMod(false);
+        body.setCurrentSquareFromPosition();
+        body.setSceneCulled(false);
+        return body;
+    }
+
+    private static IsoPlayer fail(String why) {
+        lastError = why;
+        return null;
+    }
+
+    /** The body as the game itself would write a player: things, wounds, skills, needs, looks, voice, place. */
+    static Packed pack(IsoPlayer body) throws IOException {
+        return new Packed(Store.bytes(buffer -> body.save(buffer, false)), IsoWorld.getWorldVersion());
+    }
+
+    /** A packed body back in the world, on that spot, made the way the game makes the player of a loaded save. */
+    static IsoPlayer unpack(Packed packed, float x, float y, float z) throws IOException {
+        lastError = null;
+        if (zombie.network.GameClient.client || zombie.network.GameServer.server) return fail("single player only");
+        IsoCell cell = IsoWorld.instance.currentCell;
+        if (cell == null || cell.getGridSquare((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z)) == null) {
+            return fail("that square is not loaded");
+        }
+        IsoPlayer before = IsoPlayer.getInstance();
+        // This constructor makes a body at 0,0,0, and such a one it does not put on the cell's object list. For the
+        // player IsoWorld.init does that after loading; without it the body is never updated nor drawn (Kin 0.0.21)
+        IsoPlayer body = new IsoPlayer(cell);
+        BODIES.put(body, new Npc());
+        boolean done = false;
+        try {
+            body.setNpc(true);
+            body.playerIndex = 0;
+            IsoPlayer.setInstance(body);   // the game loads a player as "the player", and saves it so too
+            ByteBuffer in = ByteBuffer.wrap(packed.bytes);
+            body.load(in, packed.world, false);
+            if (in.hasRemaining()) Log.warn("a body left " + in.remaining() + " of " + packed.bytes.length + " bytes unread");
+            body.setPosition(x, y, z);
+            body.setNextX(x);
+            body.setNextY(y);
+            body.setLastX(x);
+            body.setLastY(y);
+            body.setLastZ(z);
+            body.setGhostMode(false);
+            body.setGodMod(false);
+            body.setAsleep(false);         // nothing but the flag is saved of its sleep
+            body.setSneaking(false);
+            body.setCurrentSquareFromPosition();
+            body.setMovingSquareNow();
+            cell.addMovingObject(body);
+            if (!inWorld(cell, body)) return fail("the world did not take the body");
+            body.getInventory().addItemsToProcessItems();
+            body.setSceneCulled(false);
+            body.resetModelNextFrame();
+            done = true;
+            return body;
+        } finally {
+            IsoPlayer.setInstance(before);
+            if (!done) despawn(body);
+        }
+    }
+
+    static void despawn(IsoPlayer body) {
+        if (BODIES.remove(body) == null) return;
+        body.getInventory().removeItemsFromProcessItems();
+        body.setSceneCulled(true);
+        body.removeFromWorld();
+        body.removeFromSquare();
+    }
+
+    /** On the lists of what the game updates, now or from the next tick on. */
+    private static boolean inWorld(IsoCell cell, IsoPlayer body) {
+        return cell != null && (cell.getObjectList().contains(body) || cell.getAddList().contains(body));
+    }
+
+    /** Forget bodies the game itself took out of the world (a corpse now, or an unloaded chunk). */
+    static int sweep() {
+        if (BODIES.isEmpty()) return 0;
+        IsoCell cell = IsoWorld.instance.currentCell;
+        int gone = 0;
+        for (Iterator<IsoPlayer> it = BODIES.keySet().iterator(); it.hasNext(); ) {
+            IsoPlayer body = it.next();
+            if (inWorld(cell, body)) continue;
+            it.remove();
+            if (!body.isDead()) body.getInventory().removeItemsFromProcessItems();
+            gone++;
+        }
+        return gone;
+    }
+
+    static void reset() {
+        BODIES.clear();
+        leaks = 0;
+    }
+
+    static Collection<IsoPlayer> bodies() {
+        return BODIES.keySet();
+    }
+
+    static Npc npc(IsoPlayer body) {
+        return body == null ? null : BODIES.get(body);
+    }
+
+    static boolean isBody(IsoPlayer body) {
+        return body != null && BODIES.containsKey(body);
+    }
+
+    /** "walk", "run" or "sprint"; the last two as far as a player could. */
+    static void pace(IsoPlayer body, String pace) {
+        Npc n = BODIES.get(body);
+        if (n == null) return;
+        n.run = !"walk".equals(pace);
+        n.sprint = "sprint".equals(pace);
+        n.gait = "";
+        body.setPathfindRunning(n.run);
+    }
+
+    /** Everything that decides whether the body can be seen and hurt, in one line. */
+    static String describe(IsoPlayer body) {
+        Npc n = BODIES.get(body);
+        if (n == null) return "not ours";
+        return String.format(Locale.ROOT,
+            "updated=%d drawn=%d onScreen=%b alpha=%.2f->%.2f model=%b culled=%b square=%b invisible=%b god=%b breath=%.2f",
+            n.updates, n.draws, body.isOnScreen(), body.getAlpha(0), body.getTargetAlpha(0), body.hasActiveModel(),
+            body.isSceneCulled(), body.getCurrentSquare() != null, body.isInvisible(), body.isGodMod(),
+            body.getStats().get(zombie.characters.CharacterStat.ENDURANCE));
+    }
+}

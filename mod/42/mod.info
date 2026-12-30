@@ -1,0 +1,11 @@
+name=Those Who Remain
+id=ThoseWhoRemain
+author=anchorwind
+modversion=0.0.1
+versionMin=42.23
+description=Prototype: the body of a survivor NPC. Debug menu only, single player only. Requires ZombieBuddy.
+tags=Build 42
+require=\ZombieBuddy
+javaJarFile=media/java/client/ThoseWhoRemain.jar
+javaPkgName=thosewhoremain
+ZBVersionMin=2.3.4

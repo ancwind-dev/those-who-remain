@@ -1,0 +1,17 @@
+# Globals the mod may use (tools/LuaCheck.java). Anything else is reported as an error: usually a forgotten local or a
+# typo. Add a name here only after checking it is a real global in 42.23.
+
+# our own (RemainNative: the Java side, exposed by ZombieBuddy from thosewhoremain.RemainNative)
+ThoseWhoRemain RemainNative ThoseWhoRemainWindow
+
+# Lua standard library (Kahlua; it has no next())
+assert error ipairs pairs pcall print require select tostring tonumber type setmetatable
+math string table
+
+# game Lua API
+ActiveMods AttachedWeaponDefinitions BehaviorResult Events Keyboard Perks UIFont
+ISButton ISCollapsableWindow ISContextMenu ISCoordConversion ISScrollingListBox
+ISClimbThroughWindow ISOpenCloseWindow ISRemoveBrokenGlass ISSmashWindow ISTimedActionQueue ISWalkToTimedAction
+ZombRand addAreaHighlightForPlayer addZombiesInOutfit getActivatedMods getCell getCore getDebug getGameSpeed
+getGameTime getModStorage getMouseXScaled getMouseYScaled getPerformance getPlayer getSpecificPlayer getText
+getTextManager getTimestampMs getWorld instanceItem instanceof isClient isKeyDown isServer keyBinding

@@ -1,0 +1,69 @@
+-- A new body becomes a survivor: clothes, a weapon, a few things in the bag.
+-- Clothes are the game's own outfits for survivors, in the version for the age of this world (Look.java). The weapon
+-- comes from the game's list of what goes with that outfit (AttachedWeaponDefinitions): other mods add theirs there.
+
+require "ThoseWhoRemain/Journal"
+
+local T = ThoseWhoRemain
+local L = {
+    OUTFITS = { "Survivalist", "Survivalist02", "Survivalist03", "Survivalist04", "Survivalist05", "Bandit" },
+    DIRT = 4,               -- spots on each piece of clothing, at most
+    BLOOD = 2,
+    -- When the outfit's own list has nothing for the hand
+    WEAPONS = { "Base.BaseballBat", "Base.Crowbar", "Base.HandAxe", "Base.HuntingKnife", "Base.Machete", "Base.Hammer" },
+    TRIES = 20,
+    WORN = { 40, 95 },      -- condition of the weapon, percent
+    FOOD = { "Base.TinnedBeans", "Base.CannedChili", "Base.CannedCorn", "Base.BeefJerky", "Base.Crisps" },
+}
+T.Look = L
+
+local function one(list) return list[ZombRand(#list) + 1] end
+
+-- For the hand and not a gun: those come with the fights (step 2)
+local function weapon(name)
+    local item = type(name) == "string" and instanceItem(name) or nil
+    if item and instanceof(item, "HandWeapon") and not item:isRanged() and not item:isBroken() then return item end
+    return nil
+end
+
+function L.pickWeapon(outfit)
+    local all = AttachedWeaponDefinitions and AttachedWeaponDefinitions.attachedWeaponCustomOutfit
+    local mine = all and all[outfit] and all[outfit].weapons
+    if mine and #mine > 0 then
+        for _ = 1, L.TRIES do
+            local kind = one(mine)
+            local item = kind and kind.weapons and #kind.weapons > 0 and weapon(one(kind.weapons))
+            if item then return item end
+        end
+    end
+    return weapon(one(L.WEAPONS))
+end
+
+local function arm(body, item)
+    if not item then return "nothing" end
+    body:getInventory():AddItem(item)
+    item:setCondition(math.max(1, math.floor(item:getConditionMax() * ZombRand(L.WORN[1], L.WORN[2] + 1) / 100)))
+    body:setPrimaryHandItem(item)
+    if item:isTwoHandWeapon() then body:setSecondaryHandItem(item) end
+    return item:getType()
+end
+
+local function pack(body)
+    local bag = body:getClothingItem_Back()
+    if not instanceof(bag, "InventoryContainer") then bag = nil end
+    local inside = bag and bag:getInventory() or body:getInventory()
+    for _ = 1, 1 + ZombRand(3) do inside:AddItem(one(L.FOOD)) end
+    inside:AddItem("Base.WaterBottle")
+    for _ = 1, 1 + ZombRand(3) do body:getInventory():AddItem("Base.RippedSheets") end
+    return bag and bag:getType() or "no bag"
+end
+
+function L.make(npc)
+    local body = npc.body
+    local outfit = RemainNative.outfitForNow(one(L.OUTFITS))
+    if not RemainNative.dress(body, outfit) then T.log("PROBLEM the game has no outfit " .. tostring(outfit), npc) end
+    RemainNative.wearOut(body, L.DIRT, L.BLOOD)
+    npc.outfit = outfit
+    local armed = arm(body, L.pickWeapon(outfit))
+    T.note(npc, string.format("looks: %s, %d pieces, %s; in hand %s", outfit, body:getWornItems():size(), pack(body), armed))
+end

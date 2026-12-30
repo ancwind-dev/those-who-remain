@@ -1,0 +1,207 @@
+-- The body tests itself: one button in the debug window, about a minute, and the journal says what works and what does
+-- not ("test ok", "PROBLEM test"). It makes one NPC and one zombie near the player and takes both away again; neither is
+-- ever written to the save. Best outside, on open ground, with no zombies about.
+
+require "ThoseWhoRemain/People"
+
+local T = ThoseWhoRemain
+local S = {
+    WALK = { 5, 9 },        -- tiles from here to there, at least and at most
+    ZOMBIE = { 4, 7 },
+    FASTER = 0.85,          -- a run takes no more than this part of the time of the walk
+}
+T.SelfTest = S
+
+local function squareAround(cx, cy, z, range, like, score)
+    local best, bestScore
+    for x = math.floor(cx) - range[2], math.floor(cx) + range[2] do
+        for y = math.floor(cy) - range[2], math.floor(cy) + range[2] do
+            local square = getCell():getGridSquare(x, y, z)
+            local dx, dy = x + 0.5 - cx, y + 0.5 - cy
+            local gap = math.sqrt(dx * dx + dy * dy)
+            if square and gap >= range[1] and gap <= range[2] and square:isFree(false) and square:getRoom() == like then
+                local s = score and score(x + 0.5, y + 0.5) or ZombRand(1000)
+                if not best or s > bestScore then best, bestScore = square, s end
+            end
+        end
+    end
+    return best
+end
+S.squareAround = squareAround
+
+-- One stretch of the way; "there" is kept for the way back
+local function stretch(t, pace, goal, seconds, keep)
+    if not t.going then
+        t.going = true
+        if not goal then return "skip", "no free ground to walk on" end
+        if not T.People.go(t.npc, goal, pace) then return "fail", "refused the order" end
+        t.tiles = T.People.distance(t.npc.body, goal:getX() + 0.5, goal:getY() + 0.5)
+        return nil
+    end
+    local order = t.npc.order
+    if order.gaveUp then return "fail", "gave up, the reason is a few lines above" end
+    if order.kind == "hold" then
+        t[keep] = seconds
+        return "ok", string.format("%.1f tiles in %.1f s", t.tiles, seconds)
+    end
+    return nil
+end
+
+-- begin(t) once, then check(t, seconds) each tick until it says "ok", "fail" or "skip"
+local STEPS = {
+    { name = "a body appears", limit = 2, check = function(t)
+        local square = squareAround(t.x, t.y, t.z, { 2, 4 }, t.room)
+        if not square then return "fail", "no free ground near the player" end
+        t.npc = T.People.spawn(square)
+        if not t.npc then return "fail", tostring(RemainNative.lastError()) end
+        t.npc.test = true
+        return "ok", t.npc.name
+    end },
+    { name = "it is updated, drawn, dressed and armed", limit = 5, check = function(t, seconds)
+        if seconds < 3 then return nil end
+        local body, wrong = t.npc.body, {}
+        if RemainNative.updates(body) < 20 then table.insert(wrong, "updated " .. RemainNative.updates(body) .. " times") end
+        if RemainNative.draws(body) < 20 then table.insert(wrong, "drawn " .. RemainNative.draws(body) .. " times") end
+        if body:getWornItems():size() == 0 then table.insert(wrong, "naked") end
+        if not body:getPrimaryHandItem() then table.insert(wrong, "empty hands") end
+        return #wrong == 0 and "ok" or "fail", table.concat(wrong, ", ") .. " " .. RemainNative.describe(body)
+    end },
+    { name = "every patch has run", limit = 2, check = function()
+        local silent = RemainNative.silentPatches()
+        return silent == "" and "ok" or "fail", silent == "" and "" or "silent: " .. silent
+    end },
+    { name = "it walks", limit = 40, check = function(t, seconds)
+        if not t.going then
+            local b = t.npc.body
+            t.back = b:getCurrentSquare()
+            t.there = squareAround(b:getX(), b:getY(), t.z, S.WALK, t.room)
+        end
+        return stretch(t, "walk", t.there, seconds, "walked")
+    end },
+    { name = "it runs back", limit = 40, check = function(t, seconds)
+        local result, text = stretch(t, "run", t.there and t.back, seconds, "ran")
+        if result == "ok" and t.walked and t.ran > t.walked * S.FASTER then
+            return "fail", string.format("no faster than walking: %.1f s and %.1f s", t.ran, t.walked)
+        end
+        return result, text
+    end },
+    { name = "out of the world and back, the same", limit = 6, check = function(t, seconds)
+        if not t.record then
+            t.bodies, t.before = RemainNative.count(), T.Save.outline(t.npc.body)
+            t.record = T.People.store(t.npc, "self-test")
+            if not t.record then return "fail", "could not be packed" end
+            t.record.waits = true
+            return nil
+        end
+        if seconds < 0.5 then return nil end
+        if not t.returned then
+            local without = RemainNative.count()
+            t.npc = T.Save.bringNow(t.record)
+            if not t.npc then return "fail", tostring(RemainNative.lastError()) end
+            t.returned = true
+            local after = T.Save.outline(t.npc.body)
+            if without ~= t.bodies - 1 or RemainNative.count() ~= t.bodies then
+                return "fail", string.format("bodies: %d before, %d without it, %d after", t.bodies, without, RemainNative.count())
+            end
+            if after ~= t.before then return "fail", "was: " .. t.before .. "; is: " .. after end
+            return nil
+        end
+        if seconds < 2.5 then return nil end
+        if RemainNative.updates(t.npc.body) < 20 or RemainNative.draws(t.npc.body) < 20 then return "fail", RemainNative.describe(t.npc.body) end
+        return "ok", string.format("%.0f KB", RemainNative.packedBytes(t.record.body) / 1024)
+    end },
+    { name = "a zombie notices it", limit = 25, late = "skip", check = function(t)
+        local body = t.npc.body
+        if not t.zombie then
+            local square = squareAround(body:getX(), body:getY(), t.z, S.ZOMBIE, t.room, function(x, y)
+                return (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y)       -- away from the player
+            end)
+            local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
+            if not made or made:size() == 0 then return "skip", "no zombie could be made" end
+            t.zombie = made:get(0)
+            return nil
+        end
+        if t.zombie:getTarget() == body then return "ok", RemainNative.threats(body, 14) end
+        if t.zombie:getTarget() == getSpecificPlayer(0) then return "skip", "it went for the player instead" end
+        if t.zombie:isUseless() then return "skip", "it is asleep by the will of another mod" end
+        return nil
+    end },
+    { name = "nobody was taken for the player", limit = 2, check = function()
+        local same = getPlayer() == getSpecificPlayer(0)
+        return RemainNative.leaks() == 0 and same and "ok" or "fail", string.format("leaks %d, getPlayer() is the player: %s", RemainNative.leaks(), tostring(same))
+    end },
+}
+
+local function clean(t)
+    if t.record then
+        for i = #T.Save.stored, 1, -1 do
+            if T.Save.stored[i] == t.record then table.remove(T.Save.stored, i) end
+        end
+    end
+    if t.npc and not t.npc.removed and RemainNative.isBody(t.npc.body) then T.People.remove(t.npc, "end of the self-test") end
+    if t.zombie and not t.zombie:isDead() then
+        t.zombie:removeFromWorld()
+        t.zombie:removeFromSquare()
+    end
+end
+
+local function finish(t, why)
+    S.running = nil
+    local ok, err = pcall(clean, t)
+    if not ok then T.log("PROBLEM test: could not clean up: " .. tostring(err)) end
+    local left = RemainNative.count()
+    if left ~= t.start then T.log(string.format("PROBLEM test: %d bodies before, %d after", t.start, left)) end
+    T.log("java: " .. RemainNative.report())
+    S.last = string.format("%d ok, %d failed, %d skipped%s", t.ok, t.fail, t.skip, why and " (" .. why .. ")" or "")
+    T.log("=== SELF-TEST done: " .. S.last .. " ===")
+    T.Journal.flush()
+    getSpecificPlayer(0):Say(getText("IGUI_TWR_TestDone", string.format("%d", t.ok), string.format("%d", t.fail), string.format("%d", t.skip)))
+end
+
+function S.start()
+    if S.running or T.Bench.running then return false end
+    local player = getSpecificPlayer(0)
+    local here = player:getCurrentSquare()
+    if not here then return false end
+    S.running = { step = 1, seconds = 0, at = getTimestampMs(), ok = 0, fail = 0, skip = 0, start = RemainNative.count(),
+        x = player:getX(), y = player:getY(), z = math.floor(player:getZ()), room = here:getRoom() }
+    T.log("=== SELF-TEST begins ===")
+    return true
+end
+
+function S.stop()
+    if S.running then finish(S.running, "stopped") end
+end
+
+local WORDS = { ok = "test ok: ", fail = "PROBLEM test: ", skip = "test skipped: " }
+
+function S.tick()
+    local t = S.running
+    if not t then return end
+    local now = getTimestampMs()
+    local passed = math.min(250, now - t.at) / 1000
+    t.at = now
+    if getGameSpeed() == 0 then return end
+    t.seconds = t.seconds + passed
+    if t.npc and (t.npc.dead or t.npc.body:isDead()) then
+        t.fail = t.fail + 1
+        T.log("PROBLEM test: the body died")
+        return finish(t, "died")
+    end
+    local step = STEPS[t.step]
+    local good, result, text = pcall(step.check, t, t.seconds)
+    if not good then result, text = "fail", "ERROR " .. tostring(result) end
+    if not result and t.seconds > step.limit then
+        result, text = step.late or "fail", string.format("not within %d s", step.limit)
+    end
+    if not result then return end
+    t[result] = t[result] + 1
+    T.log(WORDS[result] .. step.name .. (text and text ~= "" and ". " .. text or ""))
+    -- Without a body there is nothing more to test
+    if result == "fail" and not (t.npc and RemainNative.isBody(t.npc.body)) then return finish(t, "no body") end
+    t.step, t.seconds, t.going = t.step + 1, 0, nil
+    if t.step > #STEPS then finish(t) end
+end
+
+Events.OnTick.Add(function() if T.running then S.tick() end end)
+Events.OnGameStart.Add(function() S.running, S.last = nil, nil end)

@@ -1,0 +1,53 @@
+package thosewhoremain;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import zombie.characters.IsoGameCharacter;
+import zombie.characters.IsoPlayer;
+import zombie.characters.IsoZombie;
+
+/** What Bodies and Sight remember about one body. What it wants and knows will be the brain's, not here. */
+final class Npc {
+    private static final int MAX_NOTES = 300;
+
+    boolean run;
+    /** Sprint while running, as far as the game lets a player: Bodies.gait. */
+    boolean sprint;
+    /** It ran in the last update: it turns in its stride. */
+    boolean ran;
+    /** How fast it moved in the last update, as IsoPlayer.currentSpeed counts it: 0, 0.5 a walk, 1 a run, 1.5 a sprint. */
+    float moved;
+    /** Why it does not run or sprint although it should, "" when it does: said once. */
+    String gait = "";
+
+    long updates;
+    long draws;
+
+    // Kept from the beginning of an update to its end
+    boolean inUpdate;
+    long updateStart;
+    IsoPlayer savedInstance;
+    IsoGameCharacter savedCamera;
+    float savedSpeed;
+    boolean savedRunning;
+    boolean savedSprinting;
+
+    /** Zombies whose target is this body: Sight.look. */
+    int chasers;
+    /** Zombies between which and the body nothing blocks the sight; looked up again at this time. */
+    final List<IsoZombie> inView = new ArrayList<>();
+    long nextView;
+    /** What was noted about each zombie, so that only changes are written down. */
+    final Map<IsoZombie, Changes> known = new IdentityHashMap<>();
+
+    /** Lines for the journal, fetched by Lua. */
+    final ArrayDeque<String> notes = new ArrayDeque<>();
+
+    void note(String line) {
+        if (notes.size() >= MAX_NOTES) notes.removeFirst();
+        notes.addLast(line);
+    }
+}

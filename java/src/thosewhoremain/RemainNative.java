@@ -1,0 +1,287 @@
+package thosewhoremain;
+
+import java.nio.file.Path;
+import java.util.Locale;
+import me.zed_0xff.zombie_buddy.Exposer;
+import se.krka.kahlua.vm.KahluaTable;
+import zombie.Lua.LuaManager;
+import zombie.ZomboidFileSystem;
+import zombie.characters.IsoPlayer;
+import zombie.core.Core;
+import zombie.iso.IsoWorld;
+
+/**
+ * The only Java class Lua sees (global RemainNative). API_VERSION grows when a method is added or changed; Lua checks
+ * it once at start. Numbers are doubles.
+ */
+@Exposer.LuaClass
+public final class RemainNative {
+    public static final int API_VERSION = 1;
+
+    /** The save whose NPCs were read: nothing is written anywhere else. */
+    private static Path folder;
+    private static double stored;
+    private static final Frames FRAMES = new Frames();
+    private static boolean measuring;
+
+    private RemainNative() {}
+
+    public static double apiVersion() {
+        return API_VERSION;
+    }
+
+    public static String version() {
+        return State.version;
+    }
+
+    public static boolean isReady() {
+        return State.ready;
+    }
+
+    /** Why the start failed, or null. */
+    public static String startError() {
+        return State.error;
+    }
+
+    /** PZ_Optimization in one line for the journal and the measurements. */
+    public static String pzopt() {
+        PzOpt p = State.pzopt;
+        return p == null || !p.installed ? "not installed" : (p.active ? "active" : "installed, not active") + ", revision " + p.revision;
+    }
+
+    /** What the patch audit found wrong at start, one per line, or "". */
+    public static String patchProblems() {
+        StringBuilder out = new StringBuilder();
+        for (PatchAudit.Entry e : State.audit) {
+            if (e.problem() != null) out.append(out.isEmpty() ? "" : "; ").append(e.target()).append(": ").append(e.problem());
+        }
+        return out.toString();
+    }
+
+    // ----- bodies -----
+
+    /** A new NPC body standing on a loaded, free square, or null (then lastError says why). No clothes, empty hands. */
+    public static IsoPlayer spawn(double x, double y, double z, boolean female) {
+        try {
+            return Bodies.spawn((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z), female);
+        } catch (Throwable t) {
+            Bodies.lastError = "spawn failed: " + t;
+            Log.error("spawn failed", t);
+            return null;
+        }
+    }
+
+    public static String lastError() {
+        return Bodies.lastError;
+    }
+
+    /** Take a body out of the world without a trace. */
+    public static void despawn(IsoPlayer body) {
+        try {
+            Bodies.despawn(body);
+        } catch (Throwable t) {
+            Log.error("despawn failed", t);
+        }
+    }
+
+    public static boolean isBody(IsoPlayer body) {
+        return Bodies.isBody(body);
+    }
+
+    public static double count() {
+        return Bodies.bodies().size();
+    }
+
+    /** Forget bodies that left the world; how many. */
+    public static double sweep() {
+        return Bodies.sweep();
+    }
+
+    /** Forget all bodies: another save is being loaded. */
+    public static void reset() {
+        Bodies.reset();
+    }
+
+    /** "walk", "run" or "sprint". */
+    public static void pace(IsoPlayer body, String pace) {
+        Bodies.pace(body, pace);
+    }
+
+    /** Whether others push the body aside, and it them. */
+    public static void solid(IsoPlayer body, boolean on) {
+        body.setSolid(on);
+    }
+
+    // ----- looks -----
+
+    /** The game's outfit of that name for the age of this world. */
+    public static String outfitForNow(String outfit) {
+        return Look.forNow(outfit);
+    }
+
+    public static boolean dress(IsoPlayer body, String outfit) {
+        try {
+            return Look.dress(body, outfit);
+        } catch (Throwable t) {
+            Log.error("could not dress in " + outfit, t);
+            return false;
+        }
+    }
+
+    public static void wearOut(IsoPlayer body, double dirt, double blood) {
+        try {
+            Look.wearOut(body, (int) dirt, (int) blood);
+        } catch (Throwable t) {
+            Log.error("could not make the clothes dirty", t);
+        }
+    }
+
+    // ----- zombies -----
+
+    /** Call a few times a second: how many zombies are after the body. */
+    public static double look(IsoPlayer body, double radius) {
+        Npc n = Bodies.npc(body);
+        return n == null ? 0 : Sight.look(n, body, radius);
+    }
+
+    /** The closest zombies, what they do and whom they want, or "". */
+    public static String threats(IsoPlayer body, double radius) {
+        return Sight.threats(body, radius);
+    }
+
+    // ----- the save -----
+
+    /** The whole body as something to keep, or null (then lastError says why). */
+    public static Packed pack(IsoPlayer body) {
+        try {
+            return Bodies.pack(body);
+        } catch (Throwable t) {
+            Bodies.lastError = "pack failed: " + t;
+            Log.error("pack failed", t);
+            return null;
+        }
+    }
+
+    /** A packed body back in the world at that place, or null (then lastError says why). */
+    public static IsoPlayer unpack(Packed packed, double x, double y, double z) {
+        try {
+            return Bodies.unpack(packed, (float) x, (float) y, (float) z);
+        } catch (Throwable t) {
+            Bodies.lastError = "unpack failed: " + t;
+            Log.error("unpack failed", t);
+            return null;
+        }
+    }
+
+    public static double packedBytes(Packed packed) {
+        return packed == null ? 0 : packed.bytes.length;
+    }
+
+    private static Path saveFolder() {
+        return Path.of(ZomboidFileSystem.instance.getCurrentSaveDir());
+    }
+
+    /**
+     * The NPCs kept in this save: a list of tables, each with its packed body as "body"; null when there are none.
+     * lastError then says what could not be read, or is null.
+     */
+    public static KahluaTable recall() {
+        Bodies.lastError = null;
+        folder = null;
+        try {
+            Path here = saveFolder();
+            Store.Found found = Store.read(here, LuaManager.platform::newTable);
+            folder = here;   // only now: a file that can be neither read nor put aside is not written over
+            if (found == null) return null;
+            if (!found.trouble().isEmpty()) Bodies.lastError = found.trouble();
+            return found.records();
+        } catch (Throwable t) {
+            Bodies.lastError = "recall failed: " + t;
+            Log.error("recall failed", t);
+            return null;
+        }
+    }
+
+    /** Write such a list into the folder of the save: "" when done, otherwise why not. */
+    public static String store(KahluaTable records) {
+        try {
+            if (Core.getInstance().isNoSave()) return "this game is not saved at all";
+            if (folder == null) return "the file of this save could not be read";
+            if (!folder.equals(saveFolder())) return "another save is open";
+            byte[] bytes = Store.encode(records, IsoWorld.getWorldVersion());
+            Store.write(folder, bytes);
+            stored = bytes.length;
+            return "";
+        } catch (Throwable t) {
+            Log.error("store failed", t);
+            return "store failed: " + t;
+        }
+    }
+
+    public static double storedBytes() {
+        return stored;
+    }
+
+    // ----- for the journal, the self-test and the measurements -----
+
+    /** Once per tick, from Lua. */
+    public static void tick() {
+        Bodies.checkPlayer();
+        if (measuring) FRAMES.frame(System.nanoTime());
+    }
+
+    /** How often one of ours was "the player" or in front of the camera: must be 0. */
+    public static double leaks() {
+        return Bodies.leaks;
+    }
+
+    public static void measureBegin() {
+        measuring = true;
+        FRAMES.begin(System.nanoTime(), Bodies.nanos, Bodies.updates);
+    }
+
+    /** The result as one line. */
+    public static String measureEnd() {
+        measuring = false;
+        return FRAMES.end(Bodies.nanos, Bodies.updates);
+    }
+
+    /** How often this body was updated and drawn. */
+    public static double updates(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        return n == null ? 0 : n.updates;
+    }
+
+    public static double draws(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        return n == null ? 0 : n.draws;
+    }
+
+    /** Whether the body is updated, drawn, solid and mortal: one line for the log. */
+    public static String describe(IsoPlayer body) {
+        return Bodies.describe(body);
+    }
+
+    /** Journal lines written by the Java side, one per call, oldest first; null when there are no more. */
+    public static String takeNote(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        return n == null ? null : n.notes.pollFirst();
+    }
+
+    /** The same for warnings and errors that belong to nobody. */
+    public static String takeNews() {
+        return Log.take();
+    }
+
+    /** One line for the log: bodies, cost per update, calls of every patch. */
+    public static String report() {
+        double ms = Bodies.updates == 0 ? 0 : Bodies.nanos / 1e6 / Bodies.updates;
+        return String.format(Locale.ROOT, "bodies=%d updates=%d avg=%.3f ms leaks=%d | %s",
+            Bodies.bodies().size(), Bodies.updates, ms, Bodies.leaks, Hooks.report());
+    }
+
+    /** Patches that should have run for a body and did not, or "" when all did. */
+    public static String silentPatches() {
+        return Hooks.silent();
+    }
+}

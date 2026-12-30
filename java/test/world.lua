@@ -1,0 +1,248 @@
+-- A flat fake world for the Lua part: a walk moves one step per tick, a wall can stand in the way, a window leads through.
+now = 1000
+gameSpeed = 1
+handlers = { OnMainMenuEnter = {}, OnTick = {}, OnGameStart = {}, OnFillWorldObjectContextMenu = {}, OnMouseDown = {}, OnRightMouseDown = {},
+    OnKeyPressed = {}, OnSave = {} }
+Events = {}
+for name, handled in pairs(handlers) do Events[name] = { Add = function(f) table.insert(handled, f) end } end
+function fire(name, ...) for _, f in ipairs(handlers[name]) do f(...) end end
+function require() end
+function isClient() return false end
+function isServer() return false end
+function getTimestampMs() return now end
+function getGameSpeed() return gameSpeed end
+function getDebug() return true end
+function getText(key, ...) texts = (texts or 0) + 1 return key end
+seed = 7
+function ZombRand(a, b)
+    seed = (seed * 1103 + 12345) % 65536
+    if b then return a + seed % math.max(1, b - a) end
+    return seed % a
+end
+function instanceof(o, class) return o ~= nil and o.class == class end
+function list(t) return { size = function() return #t end, get = function(_, i) return t[i + 1] end } end
+
+----- squares: everything with x >= 100 is the inside of a house, its west wall has one window at y 10 -----
+unloaded = function() return false end
+house = { getBuilding = function() return "house" end, getName = function() return "hall" end }
+squares, zombies = {}, {}
+function square(x, y, z)
+    local key = x .. "," .. y .. "," .. z
+    if not squares[key] then
+        local room = x >= 100 and house or nil
+        squares[key] = { getX = function() return x end, getY = function() return y end, getZ = function() return z end,
+            isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end,
+            getBuilding = function() return room and "house" or nil end }
+    end
+    return squares[key]
+end
+theCell = { getGridSquare = function(_, x, y, z) if unloaded(x, y) then return nil end return square(x, y, z) end,
+    getChunkMap = function() return { getWidthInTiles = function() return 104 end } end, getZombieList = function() return list(zombies) end }
+function getCell() return theCell end
+window = { getSquare = function() return square(100, 10, 0) end, isNorth = function() return false end, isInvincible = function() return false end,
+    isBarricaded = function() return false end, IsOpen = function(w) return w.open == true end, isSmashed = function(w) return w.smashed == true end,
+    isGlassRemoved = function() return false end, isPermaLocked = function() return false end, canOpen = function() return true end,
+    getObjectIndex = function() return 1 end, canClimbThrough = function() return true end, isLocked = function() return false end }
+square(100, 10, 0).window = window
+
+----- files, the clock, mods -----
+files = {}
+local function out(name) return { write = function(_, t) files[name] = (files[name] or "") .. t end, close = function() end } end
+function getModStorage()
+    return { writer = function(_, name) files[name] = "" return out(name) end, appender = function(_, name) return out(name) end,
+        reader = function(_, name) return files[name] and { readLine = function() return files[name] end, close = function() end } end }
+end
+hours = 12
+function getGameTime() return { getWorldAgeHours = function() return hours end, getDay = function() return 8 end, getMonth = function() return 6 end,
+    getYear = function() return 1994 end, getHour = function() return 12 end, getMinutes = function() return 5 end, getTrueMultiplier = function() return gameSpeed end } end
+listed = true
+ActiveMods = { getById = function() return { isModActive = function() return listed end, copyFrom = function() listed = true end } end }
+function getCore() return { getVersion = function() return "test" end, isKey = function(_, _, key) return key == 37 end } end
+function getWorld() return { getWorld = function() return "a save" end } end
+function getActivatedMods() return list({ "ZombieBuddy", "ThoseWhoRemain" }) end
+function getPerformance() return { getFramerate = function() return 60 end } end
+
+----- the interface: enough to run -----
+function getTextManager() return { getFontHeight = function() return 14 end, MeasureStringX = function(_, _, t) return #t * 7 end } end
+function getMouseXScaled() return 0 end
+function getMouseYScaled() return 0 end
+function isKeyDown() return false end
+function addAreaHighlightForPlayer() end
+ISCoordConversion = { ToWorld = function() return 4, 4 end }
+Keyboard = { KEY_K = 37, KEY_LSHIFT = 42 }
+UIFont = { Small = 1 }
+keyBinding = {}
+Element = {}
+Element.__index = Element
+function Element:derive() local c = {} setmetatable(c, self) c.__index = c self.__index = self return c end
+function Element:new(x, y, w, h)
+    local o = { x = x, y = y, width = w, height = h, children = {}, visible = true, items = {} }
+    setmetatable(o, self) self.__index = self return o
+end
+for _, name in ipairs({ "initialise", "instantiate", "setFont", "prerender", "render", "setStencilRect", "clearStencilRect", "removeFromUIManager",
+    "ensureVisible", "setItemTextColorRGBA", "createChildren", "setOnMouseDownFunction" }) do Element[name] = function() end end
+function Element:addChild(c) table.insert(self.children, c) end
+function Element:addToUIManager() if #self.children == 0 then self:createChildren() end end
+function Element:setX(v) self.x = v end
+function Element:setY(v) self.y = v end
+function Element:setWidth(v) self.width = v end
+function Element:setHeight(v) self.height = v end
+function Element:setVisible(v) self.visible = v end
+function Element:getIsVisible() return self.visible end
+function Element:isMouseOver() return false end
+function Element:titleBarHeight() return 16 end
+function Element:resizeWidgetHeight() return 8 end
+function Element:setTitle(t) self.title = t end
+function Element:setEnable(v) self.enable = v end
+function Element:drawText(t) assert(type(t) == "string") drawn = (drawn or 0) + 1 end
+ISCollapsableWindow = Element:derive()
+ISScrollingListBox = Element:derive()
+function ISScrollingListBox:clear() self.items = {} end
+function ISScrollingListBox:addItem(t, item) table.insert(self.items, { text = t, item = item }) end
+ISButton = Element:derive()
+function ISButton:new(x, y, w, h, title, target, f)
+    local o = Element.new(self, x, y, w, h) o.title, o.target, o.f = title, target, f return o
+end
+
+----- things -----
+Perks = { Fitness = "Fitness", Strength = "Strength" }
+function instanceItem(name)
+    local kind = name:gsub("^Base%.", "")
+    if kind == "Nonsense" then return nil end
+    local gun, cloth = kind == "Pistol", kind == "Bedroll"
+    return { class = cloth and "InventoryItem" or "HandWeapon", kind = kind, getType = function() return kind end, isRanged = function() return gun end,
+        isBroken = function() return false end, getConditionMax = function() return 10 end, setCondition = function(s, v) assert(v >= 1 and v <= 10) s.left = v end,
+        isTwoHandWeapon = function() return kind == "BaseballBat" end }
+end
+AttachedWeaponDefinitions = { attachedWeaponCustomOutfit = { Survivalist02_Late = { weapons = { { weapons = { "Base.Pistol" } }, { weapons = { "Base.Bedroll" } },
+    { weapons = { "Base.Nonsense", "Base.Machete" } }, {} } } } }
+
+----- a body -----
+function newBody(x, y, z)
+    local things, worn = {}, {}
+    local inventory = { AddItem = function(_, item) if type(item) == "string" then item = instanceItem(item) end table.insert(things, item) return item end,
+        getItems = function() return list(things) end }
+    local b = { class = "IsoPlayer", x = x, y = y, z = z, things = things, worn = worn, health = 100,
+        getX = function(s) return s.x end, getY = function(s) return s.y end, getZ = function(s) return s.z end,
+        isDead = function(s) return s.health <= 0 end, getCurrentSquare = function(s) return square(math.floor(s.x), math.floor(s.y), s.z) end,
+        getCurrentActionContextStateName = function(s) return s.state or "idle" end, setVariable = function() end, getVehicle = function() return nil end,
+        getInventory = function() return inventory end, getInventoryWeight = function() return #things end, getClothingItem_Back = function() return nil end,
+        getWornItems = function() return { size = function() return #worn end, getItemByIndex = function(_, i) return worn[i + 1] end } end,
+        getPrimaryHandItem = function(s) return s.hand end, setPrimaryHandItem = function(s, i) s.hand = i end,
+        getSecondaryHandItem = function(s) return s.other end, setSecondaryHandItem = function(s, i) s.other = i end,
+        getPerkLevel = function() return 5 end, getClimbingFailChanceInt = function() return 5 end,
+        getDescriptor = function() return { getForename = function() return "Ann" end, getSurname = function() return "Lee" end,
+            getVoicePrefix = function() return "VoiceFemale" end, getVoiceType = function() return 1 end } end,
+        getBodyDamage = function(s) return { getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
+            getNumPartsScratched = function() return 0 end, getNumPartsBleeding = function() return 0 end, IsInfected = function() return false end } end,
+        getPathFindBehavior2 = function() return { pathToLocation = function() end } end, Say = function(s) said = (said or 0) + 1 end }
+    return b
+end
+player = newBody(0.5, 0.5, 0)
+function getSpecificPlayer() return player end
+function getPlayer() return player end
+
+----- the queue: what a body does -----
+BehaviorResult = { Working = "working" }
+current = {}
+local Action = {}
+Action.__index = Action
+function Action:derive(type) local c = { Type = type } setmetatable(c, self) c.__index = c self.__index = self return c end
+function Action:new(character) local o = { character = character } setmetatable(o, self) return o end
+ISWalkToTimedAction = Action:derive("ISWalkToTimedAction")
+function ISWalkToTimedAction:isValid() return gameSpeed <= 2 end
+function ISWalkToTimedAction:new(c, location) local o = Action.new(self, c) o.location = location return o end
+local function atWindow(kind, ticks, does)
+    local a = Action:derive(kind)
+    a.new = function(self, c, w) local o = Action.new(self, c) o.window, o.ticks, o.does = w, ticks, does return o end
+    return a
+end
+ISOpenCloseWindow = atWindow("open", 5, function(a) if not jammed then a.window.open = true else a.character.state, a.character.holds = "openwindow", 100 end end)
+ISSmashWindow = atWindow("smash", 5, function(a) a.window.smashed = true end)
+ISRemoveBrokenGlass = atWindow("clear", 5, function(a) a.window.isGlassRemoved = function() return true end end)
+ISClimbThroughWindow = atWindow("climb", 5, function(a) a.character.x = a.character.x < 100 and 100.5 or 99.5 end)
+ISTimedActionQueue = { queues = {}, clear = function(c) current[c] = nil end, add = function(a) current[a.character] = a end,
+    hasAction = function(a) return current[a.character] == a end }
+local function act(c, a)
+    if not a:isValid() then current[c] = nil return end
+    if not a.location then
+        a.ticks = a.ticks - 1
+        if a.ticks <= 0 then current[c] = nil a.does(a) end
+        return
+    end
+    a.result = BehaviorResult.Working
+    if fenced then return end
+    local gx, gy = a.location:getX() + 0.5, a.location:getY() + 0.5
+    local dx, dy = gx - c.x, gy - c.y
+    local far, step = math.sqrt(dx * dx + dy * dy), c.pace == "walk" and 0.05 or 0.12
+    if far <= step then c.x, c.y = gx, gy current[c] = nil return end
+    local nx, ny = c.x + dx / far * step, c.y + dy / far * step
+    -- The wall of the house: the pathfinder ends the walk there
+    if (nx >= 100) ~= (c.x >= 100) then current[c] = nil return end
+    c.x, c.y = nx, ny
+end
+ISTimedActionQueue.isValid = nil
+function Action:isValid() return true end
+
+----- the Java side -----
+live, disk, leaks = {}, nil, 0
+RemainNative = {
+    apiVersion = function() return 1 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
+    spawn = function(x, y, z, female)
+        assert(type(female) == "boolean")
+        local b = newBody(x + 0.5, y + 0.5, z) b.pace = "walk" live[b] = { updates = 0, draws = 0 } return b
+    end,
+    despawn = function(b) live[b], current[b] = nil, nil end, isBody = function(b) return live[b] ~= nil end,
+    count = function() local n = 0 for _ in pairs(live) do n = n + 1 end return n end, sweep = function() return 0 end, reset = function() live = {} end,
+    pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
+    outfitForNow = function(o) return o .. "_Late" end, wearOut = function() end,
+    dress = function(b) table.insert(b.worn, instanceItem("Base.Jacket")) table.insert(b.things, b.worn[1]) return true end,
+    look = function(b) local n = 0 for _, z in ipairs(zombies) do if z.target == b then n = n + 1 end end return n end, threats = function() return "" end,
+    pack = function(b) assert(b.health > 0, "packs a dead one") return { bytes = b } end, packedBytes = function() return 2048 end,
+    unpack = function(p, x, y, z)
+        if ruined then lastError = "unpack failed" return nil end
+        local b = newBody(x, y, z)
+        for i, item in ipairs(p.bytes.things) do if not (forgetful and i == 1) then table.insert(b.things, item) end end
+        for _, item in ipairs(p.bytes.worn) do table.insert(b.worn, item) end
+        b.hand, b.other, b.health, b.pace = p.bytes.hand, p.bytes.other, p.bytes.health, "walk"
+        live[b] = { updates = 0, draws = 0 }
+        return b
+    end,
+    recall = function() lastError = nil return disk end, store = function(all) disk = all return "" end, storedBytes = function() return 1000 end,
+    tick = function() end, leaks = function() return leaks end, measureBegin = function() begun = (begun or 0) + 1 end, measureEnd = function() return "frames=1" end,
+    updates = function(b) return live[b] and live[b].updates or 0 end, draws = function(b) return live[b] and live[b].draws or 0 end,
+    describe = function() return "fine" end, takeNote = function() return nil end, takeNews = function() return nil end, report = function() return "" end,
+    silentPatches = function() return silent or "" end,
+}
+function addZombiesInOutfit(x, y, z)
+    local zombie = { x = x, y = y, getTarget = function(s) return s.target end, isUseless = function() return asleep == true end, isDead = function() return false end,
+        removeFromWorld = function(s) for i = #zombies, 1, -1 do if zombies[i] == s then table.remove(zombies, i) end end end, removeFromSquare = function() end,
+        doSprinter = function() end }
+    table.insert(zombies, zombie)
+    return list({ zombie })
+end
+
+function tick(times)
+    for _ = 1, times or 1 do
+        now = now + 16
+        if gameSpeed > 0 then
+            for c, a in pairs(current) do if live[c] then act(c, a) end end
+            for b in pairs(live) do
+                if b.holds then b.holds = b.holds - 1 if b.holds == 0 then b.holds, b.state = nil, nil end end
+            end
+            for _, n in pairs(live) do n.updates, n.draws = n.updates + 1, n.draws + 1 end
+            for _, z in ipairs(zombies) do
+                for b in pairs(live) do if not blind and not z.target then z.target = b end end
+            end
+        end
+        fire("OnTick")
+    end
+end
+function until_(what, most)
+    for _ = 1, most do
+        if what() then return true end
+        tick()
+    end
+    return false
+end
