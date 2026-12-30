@@ -286,6 +286,8 @@ public final class Bodies {
         if (BODIES.isEmpty()) return;
         if (isBody(IsoPlayer.getInstance()) || npcOf(IsoCamera.getCameraCharacter()) != null) leaks++;
         for (IsoPlayer p : IsoPlayer.players) if (isBody(p)) leaks++;
+        // Taken away by the game: sweep comes once a second, a bite may come sooner
+        for (IsoPlayer body : BODIES.keySet()) if (body.getCurrentSquare() == null && !body.isDead()) Sight.forget(body);
     }
 
     static IsoPlayer spawn(int x, int y, int z, boolean female) {
@@ -371,6 +373,7 @@ public final class Bodies {
         body.setSceneCulled(true);
         body.removeFromWorld();
         body.removeFromSquare();
+        Sight.forget(body);
     }
 
     /** On the lists of what the game updates, now or from the next tick on. */
@@ -387,7 +390,10 @@ public final class Bodies {
             IsoPlayer body = it.next();
             if (inWorld(cell, body)) continue;
             it.remove();
-            if (!body.isDead()) body.getInventory().removeItemsFromProcessItems();
+            if (!body.isDead()) {   // the dead are the game's own business: zombies eat them
+                body.getInventory().removeItemsFromProcessItems();
+                Sight.forget(body);
+            }
             gone++;
         }
         return gone;

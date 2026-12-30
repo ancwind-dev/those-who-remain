@@ -187,13 +187,17 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 1 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 2 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
         local b = newBody(x + 0.5, y + 0.5, z) b.pace = "walk" live[b] = { updates = 0, draws = 0 } return b
     end,
-    despawn = function(b) live[b], current[b] = nil, nil end, isBody = function(b) return live[b] ~= nil end,
+    despawn = function(b)
+        live[b], current[b] = nil, nil
+        for _, z in ipairs(zombies) do if z.target == b and not clinging then z.target = nil end end
+    end,
+    strays = function() local n = 0 for _, z in ipairs(zombies) do if z.target and not live[z.target] then n = n + 1 end end return n end, isBody = function(b) return live[b] ~= nil end,
     count = function() local n = 0 for _ in pairs(live) do n = n + 1 end return n end, sweep = function() return 0 end, reset = function() live = {} end,
     pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
     outfitForNow = function(o) return o .. "_Late" end, wearOut = function() end,

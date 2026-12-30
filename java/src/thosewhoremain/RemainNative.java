@@ -16,7 +16,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 1;
+    public static final int API_VERSION = 2;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -147,6 +147,11 @@ public final class RemainNative {
     /** The closest zombies, what they do and whom they want, or "". */
     public static String threats(IsoPlayer body, double radius) {
         return Sight.threats(body, radius);
+    }
+
+    /** How many zombies still want a body that has left the world: must be 0. */
+    public static double strays() {
+        return Sight.strays();
     }
 
     // ----- the save -----

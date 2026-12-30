@@ -142,7 +142,7 @@ fire("OnSave")
 check(#disk == 0, "a test body is not saved")
 check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
-check(T.SelfTest.last:find("8 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
+check(T.SelfTest.last:find("9 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
 -- ... and it finds what is wrong
 local function broken(what)
@@ -158,6 +158,7 @@ forgetful = true broken("PROBLEM test: out of the world and back, the same") for
 ruined = true broken("unpack failed") ruined = nil
 fenced = true broken("gave up, the reason") fenced = nil
 blind = true broken("test skipped: a zombie notices it. not within 25 s") blind = nil
+clinging = true broken("PROBLEM test: zombies let go of one who is gone. 1 still want it") clinging = nil
 blind, asleep = true, true broken("asleep by the will of another mod") blind, asleep = nil, nil
 
 -- The measurement
