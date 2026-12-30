@@ -1,12 +1,15 @@
 package thosewhoremain;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import zombie.ai.AIBrainPlayerControlVars;
@@ -50,6 +53,9 @@ public final class Bodies {
     private static final int PATH_BYTES = 65536;
 
     private static final Map<IsoPlayer, Npc> BODIES = new IdentityHashMap<>();
+
+    /** The bodies taken away, as long as the memory still holds them: does the game go on with one? */
+    private static final List<WeakReference<IsoPlayer>> GONE = new ArrayList<>();
 
     static String lastError;
     static long updates;
@@ -374,6 +380,31 @@ public final class Bodies {
         body.removeFromWorld();
         body.removeFromSquare();
         Sight.forget(body);
+        GONE.add(new WeakReference<>(body));
+    }
+
+    /** What stands around the player, and whether anything is left of the bodies taken away: for the measurement. */
+    static String scene() {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        IsoPlayer player = IsoPlayer.players[0];
+        if (cell == null || player == null) return "no world";
+        int near = 0, after = 0, drawn = 0;
+        for (IsoZombie z : cell.getZombieList()) {
+            if (z.hasActiveModel()) drawn++;
+            if (z.getTarget() != null) after++;
+            if (Math.hypot(z.getX() - player.getX(), z.getY() - player.getY()) < 20) near++;
+        }
+        int left = 0;
+        GONE.removeIf(r -> r.get() == null);
+        for (WeakReference<IsoPlayer> r : GONE) {
+            IsoPlayer body = r.get();
+            if (body != null && (body.hasActiveModel() || inWorld(cell, body))) left++;
+        }
+        Runtime vm = Runtime.getRuntime();
+        return String.format(Locale.ROOT,
+            "player at %.0f,%.0f; zombies %d, within 20 tiles %d, with a model %d, after somebody %d; objects %d; removed bodies still at work %d, in memory %d; memory %d MB",
+            player.getX(), player.getY(), cell.getZombieList().size(), near, drawn, after, cell.getObjectList().size(), left, GONE.size(),
+            (vm.totalMemory() - vm.freeMemory()) >> 20);
     }
 
     /** On the lists of what the game updates, now or from the next tick on. */
@@ -401,6 +432,7 @@ public final class Bodies {
 
     static void reset() {
         BODIES.clear();
+        GONE.clear();
         leaks = 0;
     }
 

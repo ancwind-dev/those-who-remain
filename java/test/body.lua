@@ -162,9 +162,12 @@ clinging = true broken("PROBLEM test: zombies let go of one who is gone. 1 still
 blind, asleep = true, true broken("asleep by the will of another mod") blind, asleep = nil, nil
 
 -- The measurement
+npc = P.spawn(square(3, 3, 0))
+check(not T.Bench.start(), "no measuring with NPCs about")
+P.remove(npc, "test")
 check(T.Bench.start(), "measures")
 check(until_(function() return RemainNative.count() == 10 end, 9000), "ten bodies")
-check(until_(function() return not T.Bench.running end, 9000) and begun == 5 and journal("MEASURED 10 bodies"), "five stages")
+check(until_(function() return not T.Bench.running end, 9000) and begun == 7 and journal("MEASURED 10 bodies"), "seven stages")
 check(RemainNative.count() == 0 and #T.people == 0, "cleans up too")
 T.Bench.start() tick(300)
 gameSpeed = 2 tick(2) gameSpeed = 1

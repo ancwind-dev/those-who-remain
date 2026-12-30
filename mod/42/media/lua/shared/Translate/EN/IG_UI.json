@@ -29,6 +29,7 @@
     "IGUI_TWR_NoSpawn": "No NPC there, see the journal",
     "IGUI_TWR_TestDone": "Self-test: %1 ok, %2 failed, %3 skipped",
     "IGUI_TWR_BenchDone": "Measured, the table is in the journal",
+    "IGUI_TWR_BenchCrowd": "Remove the NPCs first",
     "IGUI_TWR_BenchStopped": "Measurement stopped",
     "IGUI_TWR_PickHint": "%1: click on the ground (Shift: several times, right click: cancel)",
     "IGUI_TWR_Status": "NPCs %1, problems %2, journal %3",

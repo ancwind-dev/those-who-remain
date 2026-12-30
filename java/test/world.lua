@@ -135,7 +135,7 @@ function newBody(x, y, z)
             getVoicePrefix = function() return "VoiceFemale" end, getVoiceType = function() return 1 end } end,
         getBodyDamage = function(s) return { getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
             getNumPartsScratched = function() return 0 end, getNumPartsBleeding = function() return 0 end, IsInfected = function() return false end } end,
-        getPathFindBehavior2 = function() return { pathToLocation = function() end } end, Say = function(s) said = (said or 0) + 1 end }
+        getPathFindBehavior2 = function() return { pathToLocation = function() end } end, faceThisObject = function() end, Say = function(s) said = (said or 0) + 1 end }
     return b
 end
 player = newBody(0.5, 0.5, 0)
@@ -187,7 +187,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 2 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 3 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -216,7 +216,7 @@ RemainNative = {
     recall = function() lastError = nil return disk end, store = function(all) disk = all return "" end, storedBytes = function() return 1000 end,
     tick = function() end, leaks = function() return leaks end, measureBegin = function() begun = (begun or 0) + 1 end, measureEnd = function() return "frames=1" end,
     updates = function(b) return live[b] and live[b].updates or 0 end, draws = function(b) return live[b] and live[b].draws or 0 end,
-    describe = function() return "fine" end, takeNote = function() return nil end, takeNews = function() return nil end, report = function() return "" end,
+    describe = function() return "fine" end, scene = function() return "quiet" end, takeNote = function() return nil end, takeNews = function() return nil end, report = function() return "" end,
     silentPatches = function() return silent or "" end,
 }
 function addZombiesInOutfit(x, y, z)

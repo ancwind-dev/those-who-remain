@@ -7,7 +7,7 @@ require "ThoseWhoRemain/People"
 local T = ThoseWhoRemain
 local S = {
     WALK = { 5, 9 },        -- tiles from here to there, at least and at most
-    ZOMBIE = { 4, 7 },
+    ZOMBIE = { 2.5, 4 },    -- close, and the body looks its way: further off it is a matter of luck
     FASTER = 0.85,          -- a run takes no more than this part of the time of the walk
 }
 T.SelfTest = S
@@ -120,6 +120,7 @@ local STEPS = {
             local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
             if not made or made:size() == 0 then return "skip", "no zombie could be made" end
             t.zombie = made:get(0)
+            body:faceThisObject(t.zombie)
             return nil
         end
         if t.zombie:getTarget() == body then return "ok", RemainNative.threats(body, 14) end

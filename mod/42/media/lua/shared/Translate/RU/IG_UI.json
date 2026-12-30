@@ -29,6 +29,7 @@
     "IGUI_TWR_NoSpawn": "NPC туда не поставить, причина в журнале",
     "IGUI_TWR_TestDone": "Самопроверка: %1 хорошо, %2 плохо, %3 пропущено",
     "IGUI_TWR_BenchDone": "Замер готов, таблица в журнале",
+    "IGUI_TWR_BenchCrowd": "Сначала убери NPC",
     "IGUI_TWR_BenchStopped": "Замер прерван",
     "IGUI_TWR_PickHint": "%1: щёлкни по земле (Shift: несколько раз, правая кнопка: отмена)",
     "IGUI_TWR_Status": "NPC %1, проблем %2, журнал %3",

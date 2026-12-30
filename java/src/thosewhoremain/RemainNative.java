@@ -16,7 +16,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 2;
+    public static final int API_VERSION = 3;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -249,6 +249,11 @@ public final class RemainNative {
     public static String measureEnd() {
         measuring = false;
         return FRAMES.end(Bodies.nanos, Bodies.updates);
+    }
+
+    /** What stands around the player, and what is left of the bodies taken away. */
+    public static String scene() {
+        return Bodies.scene();
     }
 
     /** How often this body was updated and drawn. */
