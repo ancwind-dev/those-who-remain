@@ -1,14 +1,19 @@
--- What do bodies cost? One button in the debug window: 0, 1, 5, 10 and again 0 of them walk and run about the player, each
--- time for so many seconds, and the journal gets a table. Stand still outside meanwhile. The frame time is of use only
--- while the game runs below its limit of frames; the time spent in our bodies is always right.
+-- What do bodies cost? One button in the debug window: 1, 5 and 10 of them walk and run about the player, each time for so
+-- many seconds, with nobody there before, between and after, and the journal gets a table. Compare each with the empty
+-- stages next to it: the game itself gets slower and faster meanwhile. Stand still outside, away from zombies. A frame
+-- time at the limit of frames says nothing; the time spent in our bodies is always right.
 
 require "ThoseWhoRemain/SelfTest"
+require "ThoseWhoRemain/Zombies"
 
 local T = ThoseWhoRemain
 local B = {
-    SIZES = { 0, 1, 5, 10, 0 },
-    SETTLE_MS = 4000,       -- models and clothes are loaded, everybody is on the way
-    MEASURE_MS = 12000,
+    SIZES = { 0, 1, 0, 5, 0, 10, 0 },
+    SETTLE_MS = 5500,       -- models are loaded, all are on the way; the game keeps the sounds of the removed for 5 s
+    MEASURE_MS = 6000,
+    LEAVE_MS = 8000,        -- at the end: until the game has let the last ones go (their sounds 5 s, our Java 3 s),
+    COLLECT_MS = 5000,      -- then the memory is cleaned, and no removed body may be left in it
+    KEPT = 6,               -- but for so many: scratch lists of the game name the last few until it writes over them
     ROOM = { 2, 9 },        -- they stay so many tiles about the player
 }
 T.Bench = B
@@ -50,6 +55,7 @@ local function stage(b, now)
         if npc then
             npc.test = true
             table.insert(b.people, npc)
+            b.removed = b.removed + 1
         end
     end
     if #b.people < wanted then T.log(string.format("PROBLEM measurement: %d bodies of %d", #b.people, wanted)) end
@@ -61,7 +67,11 @@ function B.start()
     local player = getSpecificPlayer(0)
     local here = player:getCurrentSquare()
     if not here then return false end
-    B.running = { stage = 1, people = {}, table = {}, x = player:getX(), y = player:getY(), z = math.floor(player:getZ()), room = here:getRoom() }
+    if #T.people > 0 then
+        player:Say(getText("IGUI_TWR_BenchCrowd"))
+        return false
+    end
+    B.running = { stage = 1, people = {}, table = {}, removed = 0, x = player:getX(), y = player:getY(), z = math.floor(player:getZ()), room = here:getRoom() }
     T.log(string.format("=== MEASUREMENT begins: PZ_Optimization %s, limit %d fps, %d NPCs and %d zombies here already ===", RemainNative.pzopt(),
         getPerformance():getFramerate(), #T.people, getCell():getZombieList():size()))
     stage(B.running, getTimestampMs())
@@ -79,14 +89,28 @@ function B.tick()
     local now = getTimestampMs()
     wander(b)
     if now < b.next then return end
+    if b.leaving then
+        RemainNative.collect()
+        b.leaving, b.collecting, b.next = nil, true, now + B.COLLECT_MS
+        return
+    end
+    if b.collecting then
+        local kept = RemainNative.kept()
+        T.log(string.format("%s: %d of %d removed bodies stay in the memory after cleaning it", kept > B.KEPT and "WARN memory" or "memory", kept, b.removed))
+        return finish()
+    end
     if not b.measuring then
         b.measuring, b.next = true, now + B.MEASURE_MS
         RemainNative.measureBegin()
         return
     end
-    table.insert(b.table, string.format("%2d bodies: %s", #b.people, RemainNative.measureEnd()))
+    table.insert(b.table, string.format("%2d bodies: %s | %s", #b.people, RemainNative.measureEnd(), RemainNative.scene()))
     b.stage = b.stage + 1
-    if b.stage > #B.SIZES then return finish() end
+    if b.stage > #B.SIZES then
+        clear(b)
+        b.leaving, b.next = true, now + B.LEAVE_MS
+        return
+    end
     stage(b, now)
 end
 

@@ -1,12 +1,15 @@
 package thosewhoremain;
 
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import zombie.ai.AIBrainPlayerControlVars;
@@ -18,11 +21,16 @@ import zombie.characters.SurvivorDesc;
 import zombie.characters.SurvivorFactory;
 import zombie.characters.component.AIComponent;
 import zombie.characters.component.CharacterInputComponent;
+import zombie.core.skinnedmodel.advancedanimation.AdvancedAnimator;
+import zombie.core.skinnedmodel.advancedanimation.AnimLayer;
+import zombie.core.skinnedmodel.advancedanimation.SubLayerSlot;
+import zombie.inventory.InventoryItem;
 import zombie.iso.IsoCamera;
 import zombie.iso.IsoCell;
 import zombie.iso.IsoGridSquare;
 import zombie.iso.IsoWorld;
 import zombie.iso.fboRenderChunk.FBORenderCell;
+import zombie.iso.fboRenderChunk.FBORenderTracerEffects;
 import zombie.iso.objects.IsoWindow;
 import zombie.pathfind.PathFindBehavior2;
 import zombie.scripting.objects.MoodleType;
@@ -51,6 +59,16 @@ public final class Bodies {
 
     private static final Map<IsoPlayer, Npc> BODIES = new IdentityHashMap<>();
 
+    /** The bodies taken away, as long as the memory still holds them: does the game go on with one? */
+    private static final List<WeakReference<IsoPlayer>> GONE = new ArrayList<>();
+
+    /** The bodies taken away whose skeleton is still to be given back, and since when (System.nanoTime). */
+    static final Map<IsoPlayer, Long> LEAVING = new IdentityHashMap<>();
+    /** The last frames with the body are drawn on another thread, so its skeleton goes back only after this. */
+    private static final long SKELETON_WAIT = 3_000_000_000L;
+    /** Still drawn after so long (its world was closed): forgotten without it. */
+    private static final long SKELETON_LOST = 60_000_000_000L;
+
     static String lastError;
     static long updates;
     /** Main thread time in updating and drawing our bodies. */
@@ -60,8 +78,10 @@ public final class Bodies {
 
     private static Field pathBuffer;
     private static boolean pathFailed;
+    private static Field[] layerFields;
     private static Method renderPlayer;
     private static boolean renderFailed;
+    private static boolean sightFailed;
 
     private Bodies() {}
 
@@ -244,7 +264,13 @@ public final class Bodies {
     public static boolean targetVisible(IsoZombie zombie, boolean visible) {
         if (BODIES.isEmpty() || !(zombie.getTarget() instanceof IsoPlayer body) || !BODIES.containsKey(body)) return visible;
         Hooks.sight++;
-        return Sight.targetVisible(zombie, body);
+        try {
+            return Sight.targetVisible(zombie, body);
+        } catch (Throwable t) {   // out of here it would end the game
+            if (!sightFailed) Log.error("what a zombie sees of an NPC", t);
+            sightFailed = true;
+            return visible;
+        }
     }
 
     /** True: ours, this frame of opening a window is done: what OpenWindowState.execute does, less the player's part. */
@@ -283,9 +309,12 @@ public final class Bodies {
 
     /** Outside of any update: nobody of ours may be taken for the player or be followed by the camera. */
     static void checkPlayer() {
+        if (!LEAVING.isEmpty()) returnSkeletons(System.nanoTime());
         if (BODIES.isEmpty()) return;
         if (isBody(IsoPlayer.getInstance()) || npcOf(IsoCamera.getCameraCharacter()) != null) leaks++;
         for (IsoPlayer p : IsoPlayer.players) if (isBody(p)) leaks++;
+        // Taken away by the game: sweep comes once a second, a bite may come sooner
+        for (IsoPlayer body : BODIES.keySet()) if (body.getCurrentSquare() == null && !body.isDead()) Sight.forget(body);
     }
 
     static IsoPlayer spawn(int x, int y, int z, boolean female) {
@@ -335,10 +364,11 @@ public final class Bodies {
         boolean done = false;
         try {
             body.setNpc(true);
-            body.playerIndex = 0;
+            body.playerIndex = INSIDE;     // see equip
             IsoPlayer.setInstance(body);   // the game loads a player as "the player", and saves it so too
             ByteBuffer in = ByteBuffer.wrap(packed.bytes);
             body.load(in, packed.world, false);
+            body.playerIndex = 0;
             if (in.hasRemaining()) Log.warn("a body left " + in.remaining() + " of " + packed.bytes.length + " bytes unread");
             body.setPosition(x, y, z);
             body.setNextX(x);
@@ -365,12 +395,138 @@ public final class Bodies {
         }
     }
 
+    /**
+     * The game tells its Lua of it by the number of the player. Outside of an update a body has the player's own: its knife
+     * would end the player's fishing (FishingHandler.lua).
+     */
+    static void equip(IsoPlayer body, InventoryItem item, boolean both) {
+        int index = body.playerIndex;
+        body.playerIndex = INSIDE;
+        try {
+            body.setPrimaryHandItem(item);
+            if (both) body.setSecondaryHandItem(item);
+        } finally {
+            body.playerIndex = index;
+        }
+    }
+
     static void despawn(IsoPlayer body) {
         if (BODIES.remove(body) == null) return;
         body.getInventory().removeItemsFromProcessItems();
+        emptyHands(body);
         body.setSceneCulled(true);
         body.removeFromWorld();
         body.removeFromSquare();
+        Sight.forget(body);
+        letGo(body);
+    }
+
+    /**
+     * The game never takes a player out of these lists, it does so only for its zombies: with all it carries the body would
+     * stay in the memory for ever (seen in game, 0.0.4 to 0.0.6: 16 of 16; tools/HeapWho.java names who holds them). Its
+     * last sounds are still played, from another list. What is left are a few scratch lists the game writes over by itself.
+     */
+    private static void letGo(IsoPlayer body) {
+        body.getEmitter().unregister();
+        FBORenderTracerEffects.getInstance().releaseWeaponTransform(body);
+        // A loaded body stands there under two numbers: its constructor's and the saved one
+        SurvivorDesc desc = body.getDescriptor();
+        IsoWorld.instance.survivorDescriptors.values().removeIf(d -> d == desc);
+        IsoGameCharacter.getSurvivorMap().values().removeIf(d -> d == desc);
+        LEAVING.put(body, System.nanoTime());
+        GONE.add(new WeakReference<>(body));
+    }
+
+    /** What a body holds is on the game's list of working things until it is put down; no event for Lua, unlike equip. */
+    private static void emptyHands(IsoPlayer body) {
+        InventoryItem first = body.getPrimaryHandItem(), second = body.getSecondaryHandItem();
+        if (first != null) first.setEquipParent(null);
+        if (second != null && second != first) second.setEquipParent(null);
+    }
+
+    /** The game lends every character a skeleton and takes it back from zombies only (IsoZombie.resetForReuse). */
+    static int returnSkeletons(long now) {
+        int given = 0;
+        for (Iterator<Map.Entry<IsoPlayer, Long>> it = LEAVING.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<IsoPlayer, Long> e = it.next();
+            long waited = now - e.getValue();
+            IsoPlayer body = e.getKey();   // the entry is no good after remove()
+            boolean drawn = body.hasActiveModel();
+            if (waited < SKELETON_WAIT || drawn && waited < SKELETON_LOST) continue;
+            it.remove();
+            if (drawn) continue;
+            try {
+                AdvancedAnimator animator = body.getAdvancedAnimator();
+                animator.reset();   // first, as in IsoPlayer.Reset
+                body.releaseAnimationPlayer();
+                releaseLayers(animator);
+                given++;
+            } catch (Throwable t) {
+                Log.error("the skeleton of a removed body", t);
+            }
+        }
+        return given;
+    }
+
+    /**
+     * The layers of its animation are lent too, and every layer names the body. The game takes them back from nobody: it
+     * uses its zombies again, layers and all. The animator must forget them, they will be another character's.
+     */
+    @SuppressWarnings("unchecked")
+    static void releaseLayers(AdvancedAnimator animator) throws ReflectiveOperationException {
+        if (layerFields == null) layerFields = findLayers();
+        AnimLayer root = (AnimLayer) layerFields[0].get(animator);
+        List<SubLayerSlot> all = (List<SubLayerSlot>) layerFields[1].get(animator);
+        List<SubLayerSlot> above = new ArrayList<>(all);
+        all.clear();
+        layerFields[0].set(animator, null);
+        for (SubLayerSlot slot : above) slot.release();   // with the layer in it
+        if (root != null) root.release();
+    }
+
+    /** Private in the game; the offline check looks them up too. */
+    public static Field[] findLayers() throws NoSuchFieldException {
+        Field root = AdvancedAnimator.class.getDeclaredField("rootLayer"), above = AdvancedAnimator.class.getDeclaredField("subLayers");
+        root.setAccessible(true);
+        above.setAccessible(true);
+        return new Field[] { root, above };
+    }
+
+    /** The memory gives up what nobody holds any more; not on this thread, it takes a moment. */
+    static void collect() {
+        Thread t = new Thread(System::gc, "TWR collect");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Removed bodies somebody still holds. */
+    static int kept() {
+        GONE.removeIf(r -> r.get() == null);
+        return GONE.size();
+    }
+
+    /** What stands around the player, and whether anything is left of the bodies taken away: for the measurement. */
+    static String scene() {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        IsoPlayer player = IsoPlayer.players[0];
+        if (cell == null || player == null) return "no world";
+        int near = 0, after = 0, drawn = 0;
+        for (IsoZombie z : cell.getZombieList()) {
+            if (z.hasActiveModel()) drawn++;
+            if (z.getTarget() != null) after++;
+            if (Math.hypot(z.getX() - player.getX(), z.getY() - player.getY()) < 20) near++;
+        }
+        int left = 0;
+        GONE.removeIf(r -> r.get() == null);
+        for (WeakReference<IsoPlayer> r : GONE) {
+            IsoPlayer body = r.get();
+            if (body != null && (body.hasActiveModel() || inWorld(cell, body))) left++;
+        }
+        Runtime vm = Runtime.getRuntime();
+        return String.format(Locale.ROOT,
+            "player at %.0f,%.0f; zombies %d, within 20 tiles %d, with a model %d, after somebody %d; objects %d; removed bodies still at work %d, in memory %d; memory %d MB",
+            player.getX(), player.getY(), cell.getZombieList().size(), near, drawn, after, cell.getObjectList().size(), left, GONE.size(),
+            (vm.totalMemory() - vm.freeMemory()) >> 20);
     }
 
     /** On the lists of what the game updates, now or from the next tick on. */
@@ -387,14 +543,22 @@ public final class Bodies {
             IsoPlayer body = it.next();
             if (inWorld(cell, body)) continue;
             it.remove();
-            if (!body.isDead()) body.getInventory().removeItemsFromProcessItems();
+            if (!body.isDead()) {   // the dead are the game's own business: zombies eat them
+                body.getInventory().removeItemsFromProcessItems();
+                emptyHands(body);
+                Sight.forget(body);
+            }
+            letGo(body);
             gone++;
         }
         return gone;
     }
 
     static void reset() {
+        for (IsoPlayer body : BODIES.keySet()) letGo(body);
         BODIES.clear();
+        GONE.clear();
+        Watch.reset();
         leaks = 0;
     }
 

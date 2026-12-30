@@ -8,6 +8,7 @@ import zombie.Lua.LuaManager;
 import zombie.ZomboidFileSystem;
 import zombie.characters.IsoPlayer;
 import zombie.core.Core;
+import zombie.inventory.InventoryItem;
 import zombie.iso.IsoWorld;
 
 /**
@@ -16,7 +17,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 1;
+    public static final int API_VERSION = 5;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -107,6 +108,11 @@ public final class RemainNative {
         Bodies.pace(body, pace);
     }
 
+    /** Take this in the hand, or in both. */
+    public static void equip(IsoPlayer body, InventoryItem item, boolean both) {
+        Bodies.equip(body, item, both);
+    }
+
     /** Whether others push the body aside, and it them. */
     public static void solid(IsoPlayer body, boolean on) {
         body.setSolid(on);
@@ -147,6 +153,11 @@ public final class RemainNative {
     /** The closest zombies, what they do and whom they want, or "". */
     public static String threats(IsoPlayer body, double radius) {
         return Sight.threats(body, radius);
+    }
+
+    /** How many zombies still want a body that has left the world: must be 0. */
+    public static double strays() {
+        return Sight.strays();
     }
 
     // ----- the save -----
@@ -244,6 +255,33 @@ public final class RemainNative {
     public static String measureEnd() {
         measuring = false;
         return FRAMES.end(Bodies.nanos, Bodies.updates);
+    }
+
+    /** What stands around the player, and what is left of the bodies taken away. */
+    public static String scene() {
+        return Bodies.scene();
+    }
+
+    /** Ask the memory to give up what nobody holds; a few seconds later kept() tells how many removed bodies are left. */
+    public static void collect() {
+        Bodies.collect();
+    }
+
+    public static double kept() {
+        return Bodies.kept();
+    }
+
+    /** Look at the zombies around for their own log, and fetch its lines; null when there are no more. */
+    public static void watch() {
+        try {
+            Watch.look();
+        } catch (Throwable t) {
+            Log.error("the log of the zombies", t);
+        }
+    }
+
+    public static String takeZombie() {
+        return Watch.take();
     }
 
     /** How often this body was updated and drawn. */

@@ -43,8 +43,7 @@ local function arm(body, item)
     if not item then return "nothing" end
     body:getInventory():AddItem(item)
     item:setCondition(math.max(1, math.floor(item:getConditionMax() * ZombRand(L.WORN[1], L.WORN[2] + 1) / 100)))
-    body:setPrimaryHandItem(item)
-    if item:isTwoHandWeapon() then body:setSecondaryHandItem(item) end
+    RemainNative.equip(body, item, item:isTwoHandWeapon())
     return item:getType()
 end
 

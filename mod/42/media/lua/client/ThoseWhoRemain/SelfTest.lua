@@ -7,7 +7,7 @@ require "ThoseWhoRemain/People"
 local T = ThoseWhoRemain
 local S = {
     WALK = { 5, 9 },        -- tiles from here to there, at least and at most
-    ZOMBIE = { 4, 7 },
+    ZOMBIE = { 2.5, 4 },    -- close, and the body looks its way: further off it is a matter of luck
     FASTER = 0.85,          -- a run takes no more than this part of the time of the walk
 }
 T.SelfTest = S
@@ -112,6 +112,7 @@ local STEPS = {
     end },
     { name = "a zombie notices it", limit = 25, late = "skip", check = function(t)
         local body = t.npc.body
+        if t.npc.chasers > 0 then return "ok", RemainNative.threats(body, 14) end     -- one from around here will do
         if not t.zombie then
             local square = squareAround(body:getX(), body:getY(), t.z, S.ZOMBIE, t.room, function(x, y)
                 return (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y)       -- away from the player
@@ -119,6 +120,7 @@ local STEPS = {
             local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
             if not made or made:size() == 0 then return "skip", "no zombie could be made" end
             t.zombie = made:get(0)
+            body:faceThisObject(t.zombie)
             return nil
         end
         if t.zombie:getTarget() == body then return "ok", RemainNative.threats(body, 14) end
@@ -129,6 +131,18 @@ local STEPS = {
     { name = "nobody was taken for the player", limit = 2, check = function()
         local same = getPlayer() == getSpecificPlayer(0)
         return RemainNative.leaks() == 0 and same and "ok" or "fail", string.format("leaks %d, getPlayer() is the player: %s", RemainNative.leaks(), tostring(same))
+    end },
+    -- Last, it takes the body away. A zombie that goes on biting one who is gone crashes the game within a second or two
+    { name = "zombies let go of one who is gone", limit = 6, check = function(t, seconds)
+        if not t.npc.removed then
+            t.hunters = RemainNative.look(t.npc.body, 14)
+            T.People.remove(t.npc, "end of the self-test")
+        end
+        local strays = RemainNative.strays()
+        if strays > 0 then return "fail", string.format("%d still want it", strays) end
+        if seconds < 4 then return nil end
+        if t.hunters == 0 then return "skip", "none was after it" end
+        return "ok", string.format("%d were after it", t.hunters)
     end },
 }
 

@@ -31,7 +31,7 @@ function square(x, y, z)
     if not squares[key] then
         local room = x >= 100 and house or nil
         squares[key] = { getX = function() return x end, getY = function() return y end, getZ = function() return z end,
-            isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end,
+            isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end, getIsoDoor = function() return nil end,
             getBuilding = function() return room and "house" or nil end }
     end
     return squares[key]
@@ -135,7 +135,7 @@ function newBody(x, y, z)
             getVoicePrefix = function() return "VoiceFemale" end, getVoiceType = function() return 1 end } end,
         getBodyDamage = function(s) return { getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
             getNumPartsScratched = function() return 0 end, getNumPartsBleeding = function() return 0 end, IsInfected = function() return false end } end,
-        getPathFindBehavior2 = function() return { pathToLocation = function() end } end, Say = function(s) said = (said or 0) + 1 end }
+        getPathFindBehavior2 = function() return { pathToLocation = function() end } end, faceThisObject = function() end, Say = function(s) said = (said or 0) + 1 end }
     return b
 end
 player = newBody(0.5, 0.5, 0)
@@ -187,15 +187,20 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 1 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 5 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
         local b = newBody(x + 0.5, y + 0.5, z) b.pace = "walk" live[b] = { updates = 0, draws = 0 } return b
     end,
-    despawn = function(b) live[b], current[b] = nil, nil end, isBody = function(b) return live[b] ~= nil end,
+    despawn = function(b)
+        live[b], current[b] = nil, nil
+        for _, z in ipairs(zombies) do if z.target == b and not clinging then z.target = nil end end
+    end,
+    strays = function() local n = 0 for _, z in ipairs(zombies) do if z.target and not live[z.target] then n = n + 1 end end return n end, isBody = function(b) return live[b] ~= nil end,
     count = function() local n = 0 for _ in pairs(live) do n = n + 1 end return n end, sweep = function() return 0 end, reset = function() live = {} end,
     pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
+    equip = function(b, item, both) b.hand = item if both then b.other = item end end,
     outfitForNow = function(o) return o .. "_Late" end, wearOut = function() end,
     dress = function(b) table.insert(b.worn, instanceItem("Base.Jacket")) table.insert(b.things, b.worn[1]) return true end,
     look = function(b) local n = 0 for _, z in ipairs(zombies) do if z.target == b then n = n + 1 end end return n end, threats = function() return "" end,
@@ -212,7 +217,9 @@ RemainNative = {
     recall = function() lastError = nil return disk end, store = function(all) disk = all return "" end, storedBytes = function() return 1000 end,
     tick = function() end, leaks = function() return leaks end, measureBegin = function() begun = (begun or 0) + 1 end, measureEnd = function() return "frames=1" end,
     updates = function(b) return live[b] and live[b].updates or 0 end, draws = function(b) return live[b] and live[b].draws or 0 end,
-    describe = function() return "fine" end, takeNote = function() return nil end, takeNews = function() return nil end, report = function() return "" end,
+    describe = function() return "fine" end, scene = function() return "quiet" end,
+    collect = function() collected = true end, kept = function() return hoards and 9 or 0 end,
+    watch = function() zombieLines = { "z1 - | idle" } end, takeZombie = function() return table.remove(zombieLines or {}) end, takeNote = function() return nil end, takeNews = function() return nil end, report = function() return "" end,
     silentPatches = function() return silent or "" end,
 }
 function addZombiesInOutfit(x, y, z)

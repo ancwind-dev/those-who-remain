@@ -67,8 +67,38 @@ final class Sight {
             double dx = z.getX() - body.getX();
             double dy = z.getY() - body.getY();
             double d = Math.hypot(dx, dy);
-            if (d < near || dx * body.getForwardDirectionX() + dy * body.getForwardDirectionY() >= cone * d) body.TestZombieSpotPlayer(z);
+            if (d < near || dx * body.getForwardDirectionX() + dy * body.getForwardDirectionY() >= cone * d) {
+                body.TestZombieSpotPlayer(z);
+                Watch.shown(z);
+            }
         }
+    }
+
+    /**
+     * The body has left the world: no zombie may go on with it. A bite lands on the target the zombie remembers, and the
+     * game crashes when that one stands nowhere (AttackState -> BodyDamage.UpdateBoredom). "Spotted last" goes too,
+     * out of it the zombie would pick the same target again.
+     */
+    static void forget(IsoPlayer body) {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        if (cell == null) return;
+        for (IsoZombie z : cell.getZombieList()) {
+            if (z.spottedLast == body) z.spottedLast = null;
+            if (z.getEatBodyTarget() == body) z.setEatBodyTarget(null, false);
+            if (z.getTarget() == body) z.setTarget(null);
+        }
+    }
+
+    /** Zombies that still want a living player's body that stands nowhere: must be 0, see forget. */
+    static int strays() {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        int found = 0;
+        if (cell != null) for (IsoZombie z : cell.getZombieList()) if (gone(z.getTarget()) || gone(z.spottedLast)) found++;
+        return found;
+    }
+
+    private static boolean gone(IsoMovingObject who) {
+        return who instanceof IsoPlayer p && !p.isDead() && p.getCurrentSquare() == null;
     }
 
     static boolean targetVisible(IsoZombie z, IsoPlayer body) {
@@ -137,7 +167,7 @@ final class Sight {
     }
 
     /** Short and stable while the zombie lives; the game reuses the objects afterwards. */
-    private static String id(IsoZombie z) {
+    static String id(IsoZombie z) {
         return "z" + System.identityHashCode(z) % 10000;
     }
 

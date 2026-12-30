@@ -1,13 +1,19 @@
 package thosewhoremain;
 
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.List;
 import java.util.function.Supplier;
 import se.krka.kahlua.j2se.J2SEPlatform;
 import se.krka.kahlua.vm.KahluaTable;
+import zombie.core.skinnedmodel.advancedanimation.AdvancedAnimator;
+import zombie.core.skinnedmodel.advancedanimation.AnimLayer;
+import zombie.core.skinnedmodel.advancedanimation.SubLayerSlot;
 
 /** The file with the NPCs, with the game's own Lua tables: written, read, damaged, cut short, from another version. */
 public final class StoreRun {
@@ -25,6 +31,40 @@ public final class StoreRun {
         byte[] b = new byte[length];
         new java.util.Random(seed).nextBytes(b);
         return b;
+    }
+
+    /** Removed bodies give their skeletons back, all of them, and only after a while. The game's own class, never set up. */
+    @SuppressWarnings("unchecked")
+    private static void skeletons() throws Exception {
+        var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        f.setAccessible(true);
+        var unsafe = (sun.misc.Unsafe) f.get(null);
+        long now = 1_000_000_000_000L;
+        List<zombie.util.PooledObject> lent = new ArrayList<>();
+        for (int i = 0; i < 16; i++) {
+            var body = (zombie.characters.IsoPlayer) unsafe.allocateInstance(zombie.characters.IsoPlayer.class);
+            Field map = null;
+            for (Class<?> k = body.getClass(); map == null; k = k.getSuperclass()) {
+                for (Field each : k.getDeclaredFields()) if (each.getName().equals("ecsComponentMap")) map = each;
+            }
+            unsafe.putObject(body, unsafe.objectFieldOffset(map), new java.util.HashMap<>());
+            body.setECSComponent(new zombie.characters.component.StateMachineComponent(body));
+            AdvancedAnimator animator = body.getAdvancedAnimator();
+            Field[] layers = Bodies.findLayers();
+            AnimLayer root = AnimLayer.alloc(body, animator);
+            SubLayerSlot above = SubLayerSlot.alloc(body, animator);
+            layers[0].set(animator, root);
+            ((List<SubLayerSlot>) layers[1].get(animator)).add(above);
+            lent.addAll(List.of(root, above, above.animLayer));
+            Bodies.LEAVING.put(body, now);
+        }
+        check(Bodies.returnSkeletons(now + 1_000_000_000L) == 0 && Bodies.LEAVING.size() == 16, "skeletons wait for the last frames");
+        check(Bodies.returnSkeletons(now + 4_000_000_000L) == 16 && Bodies.LEAVING.isEmpty(), "every skeleton is given back");
+        Field owner = AnimLayer.class.getDeclaredField("character");
+        owner.setAccessible(true);
+        for (var each : lent) {
+            check(each.isFree() && (!(each instanceof AnimLayer) || owner.get(each) == null), "every layer is given back and names nobody");
+        }
     }
 
     private static KahluaTable npc(String name, int length) {
@@ -64,6 +104,7 @@ public final class StoreRun {
     }
 
     public static void main(String[] args) throws Exception {
+        skeletons();
         Path folder = Files.createTempDirectory("twrstore");
         try {
             run(folder);

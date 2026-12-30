@@ -185,7 +185,7 @@ function Window:showJournal()
     for _, entry in ipairs(J.recent) do
         if entry.serial > self.shownSerial and (self.showDetails or entry.mark ~= " ") then
             local at = entry.at
-            local line = string.format("%02d:%02d  %s%s%s", at.hour, at.minute, entry.npc and entry.npc.name .. ": " or "", entry.text,
+            local line = string.format("%02d:%02d  %s%s%s", at.hour, at.minute, entry.who and entry.who .. ": " or "", entry.text,
                 entry.times > 1 and "  (x" .. entry.times .. ")" or "")
             local last = list.items[#list.items]
             if last and last.item == entry then

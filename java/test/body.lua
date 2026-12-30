@@ -61,6 +61,16 @@ check(until_(function() return npc.order.kind == "hold" end, 9000) and not npc.o
 check(window.open and not window.smashed, "opened, not broken")
 P.go(npc, square(95, 10, 0), "run")
 check(until_(function() return npc.order.kind == "hold" end, 9000) and npc.body.x < 100, "and out again")
+-- Bitten at the window: it waits, and that is no failure
+window.open = false
+P.go(npc, square(105, 10, 0), "run")
+check(until_(function() return npc.entry and npc.entry.pullAt end, 9000), "at the window")
+npc.body.state = "hitreaction-bite" tick(300)
+check(npc.entry and npc.entry.hit and npc.entry.work == 0 and journal("I am being hit"), "waits while it is hit")
+npc.body.state = nil
+check(until_(function() return npc.order.kind == "hold" end, 9000) and npc.body.x > 104 and not window.smashed, "then goes on")
+P.go(npc, square(95, 10, 0), "run")
+check(until_(function() return npc.order.kind == "hold" end, 9000) and npc.body.x < 100, "out once more")
 -- A stuck one is broken and cleared
 window.open, jammed = false, true
 P.go(npc, square(105, 10, 0), "run")
@@ -142,7 +152,7 @@ fire("OnSave")
 check(#disk == 0, "a test body is not saved")
 check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
-check(T.SelfTest.last:find("8 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
+check(T.SelfTest.last:find("9 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
 -- ... and it finds what is wrong
 local function broken(what)
@@ -158,16 +168,40 @@ forgetful = true broken("PROBLEM test: out of the world and back, the same") for
 ruined = true broken("unpack failed") ruined = nil
 fenced = true broken("gave up, the reason") fenced = nil
 blind = true broken("test skipped: a zombie notices it. not within 25 s") blind = nil
+clinging = true broken("PROBLEM test: zombies let go of one who is gone. 1 still want it") clinging = nil
 blind, asleep = true, true broken("asleep by the will of another mod") blind, asleep = nil, nil
 
 -- The measurement
+npc = P.spawn(square(3, 3, 0))
+check(not T.Bench.start(), "no measuring with NPCs about")
+P.remove(npc, "test")
 check(T.Bench.start(), "measures")
 check(until_(function() return RemainNative.count() == 10 end, 9000), "ten bodies")
-check(until_(function() return not T.Bench.running end, 9000) and begun == 5 and journal("MEASURED 10 bodies"), "five stages")
+check(until_(function() return not T.Bench.running end, 9000) and begun == 7 and journal("MEASURED 10 bodies"), "seven stages")
 check(RemainNative.count() == 0 and #T.people == 0, "cleans up too")
+check(collected and journal("memory: 0 of 16 removed"), "nothing stays in the memory")
+hoards = true
+T.Bench.start()
+check(until_(function() return not T.Bench.running end, 9000) and journal("WARN memory: 9 of 16"), "says so when something does")
+hoards = nil
+check(files["zombies_" .. J.slot .. ".txt"]:find("z1 - | idle", 1, true), "the zombies have their own log")
 T.Bench.start() tick(300)
 gameSpeed = 2 tick(2) gameSpeed = 1
 check(not T.Bench.running and RemainNative.count() == 0 and journal("the speed of the game was changed"), "stops when time is sped up")
+
+-- Nothing of ours holds a body that is gone: neither the journal nor anything else reachable from our table
+local function holds(t, what, seen)
+    if t == what then return true end
+    if type(t) ~= "table" or seen[t] then return false end
+    seen[t] = true
+    for k, v in pairs(t) do if holds(k, what, seen) or holds(v, what, seen) then return true end end
+    return false
+end
+npc = P.spawn(square(3, 3, 0))
+P.go(npc, square(9, 3, 0), "walk") tick(20)
+check(holds(T, npc.body, {}), "ours while it lives")
+P.remove(npc, "test")
+check(not holds(T, npc.body, {}) and not holds(ISTimedActionQueue.queues, npc.body, {}), "let go of afterwards")
 
 -- The window and the menu
 fire("OnKeyPressed", 37)
