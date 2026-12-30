@@ -126,6 +126,7 @@ local function bring(r, square)
     local now = S.outline(body)
     T.log(string.format("is back at %.1f,%.1f,%d after %.1f h: %s", x, y, r.z, hoursNow() - r.hours, now), npc)
     if now ~= r.outline then T.log("PROBLEM not the same as before: " .. tostring(r.outline), npc) end
+    T.Look.skills(npc)          -- those saved before 0.1.0 have none
     local o = r.order or {}
     if o.kind == "go" then
         local goal = getCell():getGridSquare(o.x, o.y, o.z)

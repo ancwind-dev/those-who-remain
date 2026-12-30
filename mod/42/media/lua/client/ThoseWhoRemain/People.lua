@@ -1,12 +1,14 @@
--- The hands and feet of our people: a body gets an order ("hold" or "go") and carries it out with the game's own actions:
+-- The hands and feet of our people: a body gets an order ("hold", "go" or "fight": Fight.lua) and carries it out with the game's own actions:
 -- it walks or runs, opens doors, gets in through windows and over fences, finds a way round what holds it up.
--- There is no head yet (step 3 of the roadmap): zombies notice and hunt such a body, and it does not care.
+-- There is no head yet (step 3 of the roadmap): zombies notice and hunt such a body, and it does not care. It strikes back
+-- when somebody hits it with a weapon or a fist, and that is all.
 -- Everything it does is written to the journal with the reason (ThoseWhoRemain/Journal).
 
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Windows"
 require "ThoseWhoRemain/Look"
 require "ThoseWhoRemain/Save"
+require "ThoseWhoRemain/Fight"
 require "TimedActions/ISTimedActionQueue"
 require "TimedActions/WalkToTimedAction"
 
@@ -99,6 +101,10 @@ end
 local function halt(npc)
     if busy(npc) then ISTimedActionQueue.clear(npc.body) end
     npc.action = nil
+    if npc.order.stance then
+        npc.order.stance = false
+        RemainNative.stance(npc.body, nil)
+    end
     T.Windows.letGo(npc.body)
 end
 
@@ -107,6 +113,10 @@ local function takeOut(npc)
         if T.people[i] == npc then table.remove(T.people, i) end
     end
     ISTimedActionQueue.queues[npc.body] = nil
+    for _, other in ipairs(T.people) do
+        if other.order.foe == npc.body then P.hold(other) end
+        if other.struckBy == npc.body then other.struckBy = nil end
+    end
     if T.panel and T.panel.chosen == npc then T.panel.chosen = nil end
     RemainNative.despawn(npc.body)
 end
@@ -156,12 +166,17 @@ local function setState(npc, state, why)
     npc.state = state
 end
 
-local function setOrder(npc, order)
-    halt(npc)
-    npc.order = order
+-- What has been tried on the way so far
+local function forget(npc)
     npc.fails, npc.slips, npc.slipped = 0, 0, nil
     npc.detour, npc.bog, npc.moved = nil, nil, nil
     npc.entry, npc.triedWindows, npc.windowsTried, npc.deadEnds, npc.gotInto = nil, nil, nil, nil, nil
+end
+
+local function setOrder(npc, order)
+    halt(npc)
+    npc.order = order
+    forget(npc)
     local here = npc.body:getCurrentSquare()
     order.from = here and here:getRoom() or nil
 end
@@ -202,6 +217,20 @@ end
 function P.hold(npc)
     setOrder(npc, { kind = "hold" })
     T.log("order: stay", npc)
+end
+
+-- why: "told to" or "struck first"
+function P.fight(npc, foe, why)
+    if foe == npc.body or foe:isDead() then return false end
+    local before = why == "struck first" and npc.order.kind == "go" and npc.order or nil
+    setOrder(npc, T.Fight.order(foe))
+    npc.order.before, npc.order.pace = before, npc.pace
+    npc.struckBy = nil
+    local held = npc.body:getPrimaryHandItem()
+    T.log(string.format("fight: %s, %s, %.1f tiles away, in hand %s", npc.order.name, why, distance(npc.body, foe:getX(), foe:getY()),
+        held and held:getType() or "nothing"), npc)
+    if foe:isGodMod() then T.log("WARN " .. npc.order.name .. " cannot be hurt, a cheat of the debug mode is on: blows will do nothing", npc) end
+    return true
 end
 
 function P.setPace(npc, pace)
@@ -269,12 +298,41 @@ end
 
 local function obey(npc, now)
     local body, order = npc.body, npc.order
-    if order.kind ~= "go" then
+    if npc.struckBy then
+        if not P.fight(npc, npc.struckBy, "struck first") then npc.struckBy = nil end
+        order = npc.order
+    end
+    if order.kind == "fight" then
+        local result = T.Fight.step(npc, now, halt)
+        if result == "over" then
+            P.setPace(npc, order.pace)
+            local before = order.before
+            local square = before and getCell():getGridSquare(before.x, before.y, before.z)
+            if not square or not P.go(npc, square) then P.hold(npc) end
+            return
+        end
+        if result == "near" then
+            npc.moved = nil
+            setState(npc, "fighting", order.name)
+            return
+        end
+        local moved = T.Fight.follow(npc, now)
+        if moved then
+            if moved == "elsewhere" then
+                if npc.entry or npc.detour then halt(npc) end
+                forget(npc)
+                order.from = body:getCurrentSquare() and body:getCurrentSquare():getRoom() or nil
+            end
+            local square = getCell():getGridSquare(order.x, order.y, order.z)
+            if busy(npc) and square then walk(npc, square) end
+        end
+        if not order.x then return end
+    elseif order.kind ~= "go" then
         setState(npc, "holding", order.gaveUp and "no way there" or nil)
         return
     end
     local here, goal = body:getCurrentSquare(), getCell():getGridSquare(order.x, order.y, order.z)
-    if distance(body, order.x + 0.5, order.y + 0.5) < 0.9 and math.floor(body:getZ()) == order.z
+    if order.kind == "go" and distance(body, order.x + 0.5, order.y + 0.5) < 0.9 and math.floor(body:getZ()) == order.z
             and here and goal and here:getRoom() == goal:getRoom() then    -- not yet there on the other side of the wall
         setOrder(npc, { kind = "hold" })
         T.log("arrived", npc)
@@ -300,7 +358,7 @@ local function obey(npc, now)
         if npc.slipped and npc.slips < P.MAX_SLIPS then
             npc.slips = npc.slips + 1
             T.note(npc, string.format("slipped off the fence, once more (%d)", npc.slips))
-        else
+        elseif order.kind == "go" or distance(body, order.x + 0.5, order.y + 0.5) > 1.5 then
             npc.fails = npc.fails + 1
             T.note(npc, string.format("the walk ended %.1f tiles short of the goal (%d)%s", distance(body, order.x + 0.5, order.y + 0.5), npc.fails, shutDoor(body)))
         end
@@ -363,7 +421,8 @@ function P.snapshot(npc)
     local near = RemainNative.threats(b, P.LOOK_TILES)
     return string.format("at %.1f,%.1f,%d; %s, order %s%s, %s; body %s; health %.0f; action %s; fails %d; zombies: %s",
         b:getX(), b:getY(), math.floor(b:getZ()), tostring(npc.state), o.kind,
-        o.kind == "go" and string.format(" %d,%d,%d", o.x, o.y, o.z) or "", npc.pace,
+        o.kind == "go" and string.format(" %d,%d,%d", o.x, o.y, o.z)
+            or o.kind == "fight" and string.format(" %s, %.1f tiles away", o.name, distance(b, o.foe:getX(), o.foe:getY())) or "", npc.pace,
         tostring(b:getCurrentActionContextStateName()), b:getBodyDamage():getOverallBodyHealth(),
         npc.action and tostring(npc.action.Type) or "none", npc.fails, near == "" and "none" or near)
 end
@@ -408,7 +467,7 @@ local function watch(npc, now)
         end
     end
     if now >= npc.nextSnapshot then
-        npc.nextSnapshot = now + (npc.order.kind == "go" and P.WALK_SNAPSHOT_MS or P.SNAPSHOT_MS)
+        npc.nextSnapshot = now + (npc.order.kind ~= "hold" and P.WALK_SNAPSHOT_MS or P.SNAPSHOT_MS)
         T.Journal.fact(npc, "now", P.snapshot(npc))
     end
 end
@@ -428,7 +487,10 @@ local function think(npc, player, now)
         if not npc.dead then
             npc.dead = true
             halt(npc)
-            T.log("died. " .. P.snapshot(npc), npc)
+            local o = npc.order
+            T.log("died. " .. (o.kind == "fight" and "Fought " .. o.name .. ": " .. T.Fight.score(npc, o, now) .. ". " or "") .. P.snapshot(npc), npc)
+            npc.struckBy = nil
+            npc.order = { kind = "hold" }       -- it holds the foe, and that one may be gone tomorrow
         end
         return
     end

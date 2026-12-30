@@ -23,6 +23,17 @@ final class Npc {
     /** Why it does not run or sprint although it should, "" when it does: said once. */
     String gait = "";
 
+    /** In the fighting stance against this one: Fight. Null: it goes about as usual. */
+    IsoGameCharacter foe;
+    /** Steps in the stance, seen towards the foe: 1 closer, -1 back; and to one side or the other. */
+    float ahead;
+    float side;
+    /** Strike as soon as possible, until this time (System.nanoTime); 0: no wish to. */
+    long wish;
+    boolean shove;
+    int strikes;
+    long struck;
+
     long updates;
     long draws;
 

@@ -19,6 +19,7 @@ public final class PatchRun {
         "zombie.characters.IsoPlayer", 6,
         "zombie.characters.IsoGameCharacter", 1,
         "zombie.characters.IsoZombie", 1,
+        "zombie.CombatManager", 1,
         "zombie.characters.component.AIComponent", 1,
         "zombie.characters.component.CharacterInputComponent", 1,
         "zombie.iso.fboRenderChunk.FBORenderCell", 1,

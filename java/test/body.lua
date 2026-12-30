@@ -143,16 +143,91 @@ check(#T.people == 1 and T.people[1] == good and #T.Save.stored == 1 and T.Save.
 T.Save.stored = {}
 P.remove(good, "test")
 
+-- Fights: runs up, strikes, wins, and the foe strikes back although nobody told it to
+player.x, player.y = 90, 5
+local function pair(gap)
+    local one, two = P.spawn(square(80, 5, 0)), P.spawn(square(80 + gap, 5, 0))
+    return one, two
+end
+local a, b = pair(12)
+check(a.body.skills.Strength == 5 and a.body.skills.LongBlade == nil == (a.body.hand:getType() == "Nonsense") and a.body.skills.Nimble >= 1, "has the skills of a survivor")
+check(P.fight(a, b.body, "told to") and a.order.kind == "fight", "takes the order")
+check(not P.fight(a, a.body, "told to"), "not against itself")
+tick(30)
+check(a.pace == "run" and not a.body.foe and current[a.body], "runs up")
+check(until_(function() return a.body.foe == b.body end, 2000) and P.distance(a.body, b.body.x, b.body.y) <= 3.01, "raises the weapon close by")
+b.body.health = 60
+check(until_(function() return b.order.kind == "fight" end, 2000) and b.order.foe == a.body, "strikes back")
+a.body.health = 1000
+check(until_(function() return b.body:isDead() end, 9000), "kills")
+tick(20)
+check(a.order.kind == "hold" and not a.body.foe and a.pace == "walk" and journal("won: ") and journal("died. Fought "), "and that is the end of it")
+live[b.body] = nil tick(20)
+check(#T.people == 1, "the dead one is gone")
+
+-- A foe that is taken away, or runs away, or cannot be hurt
+b = P.spawn(square(85, 5, 0))
+P.fight(a, b.body, "told to") tick(30)
+P.remove(b, "test")
+check(a.order.kind == "hold" and not a.body.foe, "nobody left to fight")
+player.x, player.god = 88, true
+P.fight(a, player, "told to")
+check(journal("WARN the player cannot be hurt"), "says that a god cannot be hurt")
+check(until_(function() return a.body.foe == player end, 2000), "close to the player")
+player.x = 75
+check(until_(function() return not a.body.foe end, 200) and a.order.x == 75, "runs after them")
+check(until_(function() return a.body.foe == player end, 3000), "and catches up")
+-- Out of breath: keeps away, but not for ever; with its back to the wall it strikes
+harmless, player.god = true, nil
+a.body.tired = 4 tick(100)
+check(a.order.rest > 0 and P.distance(a.body, player.x, player.y) > 1.8, "keeps away to get its breath")
+local n = a.body.strikes
+check(until_(function() return a.body.strikes > n end, 2000), "fights on")
+walled = true
+check(until_(function() return a.order.backAt and a.body.side ~= 0 end, 3000), "steps aside at a wall")
+walled, harmless, a.body.tired = nil, nil, nil
+-- One on the ground is kicked
+player.down = true
+check(until_(function() return a.body.shove end, 2000), "kicks")
+player.down, player.health = nil, 100
+-- Through a window after somebody
+window.open, window.smashed, jammed = false, nil, nil
+square(100, 10, 0).window = window
+P.hold(a) a.body.x, a.body.y = 95.5, 10.5
+player.x, player.y = 104, 10
+P.fight(a, player, "told to")
+check(until_(function() return a.body.foe == player end, 9000) and a.body.x >= 100, "gets into the house for it")
+P.hold(a)
+check(not a.body.foe and a.order.kind == "hold", "stops when told to")
+-- Struck on its way: deals with that, then goes on
+player.x = 200
+a.body.x, a.body.y = 80, 5 player.x, player.y = 85, 5
+b = P.spawn(square(82, 5, 0))
+P.go(b, square(95, 5, 0), "walk") tick(5)
+fire("OnWeaponHitCharacter", a.body, b.body, a.body.hand, 1) tick(10)
+check(b.order.kind == "fight" and b.order.before, "struck on its way")
+a.body.health = 0 tick(20)
+check(b.order.kind == "go" and b.order.x == 95 and b.pace == "walk", "goes on afterwards")
+live[a.body] = nil tick(20)
+P.fight(b, player, "told to") tick(5)
+fire("OnSave")
+check(disk[1].order.kind == "hold" and not disk[1].order.foe, "a fight is not saved")
+P.remove(b, "test")
+check(J.problems > 0 and not journal("ERROR in state fighting"), "no errors in the fights")
+player.health = 100
+fire("OnSave")
+
 -- The self-test: all is well, and nothing of it stays or is written
 player.x, player.y = 0.5, 0.5
 local before = J.problems
+corpses = true
 check(T.SelfTest.start() and not T.SelfTest.start() and not T.Bench.start(), "one at a time")
 tick(50)
 fire("OnSave")
 check(#disk == 0, "a test body is not saved")
 check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
-check(T.SelfTest.last:find("9 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
+check(T.SelfTest.last:find("11 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
 -- ... and it finds what is wrong
 local function broken(what)
@@ -167,6 +242,8 @@ leaks = 3 broken("leaks 3") leaks = 0
 forgetful = true broken("PROBLEM test: out of the world and back, the same") forgetful = nil
 ruined = true broken("unpack failed") ruined = nil
 fenced = true broken("gave up, the reason") fenced = nil
+harmless = true broken("PROBLEM test: two of them fight. not within 45 s") harmless = nil
+corpses = nil broken("PROBLEM test: one who is killed leaves a body with things. not within 20 s") corpses = true
 blind = true broken("test skipped: a zombie notices it. not within 25 s") blind = nil
 clinging = true broken("PROBLEM test: zombies let go of one who is gone. 1 still want it") clinging = nil
 blind, asleep = true, true broken("asleep by the will of another mod") blind, asleep = nil, nil
@@ -217,7 +294,8 @@ press("Spawn") fire("OnMouseDown") check(#T.people == 1 and w.chosen == T.people
 square(4, 4, 0).taken = nil
 now = now + 1000 w:prerender() w:render()
 press("Run") fire("OnMouseDown") check(w.chosen.order.kind == "go" and w.chosen.pace == "run", "sent by click")
-press("Come") press("Hold") press("Details") press("Report") press("Mark") tick(2)
+press("Come") press("FightMe") check(w.chosen.order.foe == player, "attacks the player") now = now + 1000 w:prerender() w:render()
+press("Hold") press("Fight") fire("OnMouseDown") press("Hold") press("Details") press("Report") press("Mark") tick(2)
 check(journal("=== MARK 1"), "marked")
 local test = press("Test") now = now + 1000 w:prerender()
 check(T.SelfTest.running and test.title == "IGUI_TWR_TestStop", "the button stops it")

@@ -1,5 +1,5 @@
 -- The body tests itself: one button in the debug window, about a minute, and the journal says what works and what does
--- not ("test ok", "PROBLEM test"). It makes one NPC and one zombie near the player and takes both away again; neither is
+-- not ("test ok", "PROBLEM test"). It makes two NPCs and one zombie near the player and takes them away again; none is
 -- ever written to the save. Best outside, on open ground, with no zombies about.
 
 require "ThoseWhoRemain/People"
@@ -110,6 +110,55 @@ local STEPS = {
         if RemainNative.updates(t.npc.body) < 20 or RemainNative.draws(t.npc.body) < 20 then return "fail", RemainNative.describe(t.npc.body) end
         return "ok", string.format("%.0f KB", RemainNative.packedBytes(t.record.body) / 1024)
     end },
+    { name = "two of them fight", limit = 45, check = function(t, seconds)
+        if not t.other then
+            local b = t.npc.body
+            local square = squareAround(b:getX(), b:getY(), t.z, { 2, 5 }, t.room)
+            if not square then return "skip", "no free ground for another one" end
+            t.other = T.People.spawn(square)
+            if not t.other then return "fail", tostring(RemainNative.lastError()) end
+            t.other.test = true
+            T.People.fight(t.npc, t.other.body, "told to")
+            return nil
+        end
+        if seconds < 1 then return nil end
+        for _, pair in ipairs({ { t.npc, t.other }, { t.other, t.npc } }) do
+            local by, hurt = pair[1], pair[2]
+            local health = hurt.body:getBodyDamage():getOverallBodyHealth()
+            if health < 99.5 then
+                local text = string.format("%s struck %d times, %s has health %.0f after %.0f s", by.name, RemainNative.strikes(by.body), hurt.name, health, seconds)
+                for _, npc in ipairs(pair) do
+                    T.People.hold(npc)
+                    npc.struckBy = nil
+                    if not npc.body:isDead() then npc.body:getBodyDamage():RestoreToFullHealth() end
+                end
+                return "ok", text
+            end
+        end
+        return nil
+    end },
+    { name = "one who is killed leaves a body with things", limit = 20, check = function(t)
+        if not t.other then return "skip", "there was no other one" end
+        if not t.killed then
+            t.killed, t.things = true, t.other.body:getInventory():getItems():size()
+            t.fell = { x = math.floor(t.other.body:getX()), y = math.floor(t.other.body:getY()) }
+            if not t.other.body:isDead() then t.other.body:Kill(t.npc.body) end
+            return nil
+        end
+        if RemainNative.isBody(t.other.body) then return nil end
+        for x = t.fell.x - 2, t.fell.x + 2 do
+            for y = t.fell.y - 2, t.fell.y + 2 do
+                local square = getCell():getGridSquare(x, y, t.z)
+                local corpse = square and square:getDeadBody()
+                if corpse then
+                    local left = corpse:getContainer() and corpse:getContainer():getItems():size() or 0
+                    square:removeCorpse(corpse, false)
+                    return left > 0 and "ok" or "fail", string.format("%d things, %d when alive", left, t.things)
+                end
+            end
+        end
+        return nil
+    end },
     { name = "a zombie notices it", limit = 25, late = "skip", check = function(t)
         local body = t.npc.body
         if t.npc.chasers > 0 then return "ok", RemainNative.threats(body, 14) end     -- one from around here will do
@@ -152,7 +201,9 @@ local function clean(t)
             if T.Save.stored[i] == t.record then table.remove(T.Save.stored, i) end
         end
     end
-    if t.npc and not t.npc.removed and RemainNative.isBody(t.npc.body) then T.People.remove(t.npc, "end of the self-test") end
+    for _, npc in ipairs({ t.npc or t.other, t.other }) do
+        if not npc.removed and RemainNative.isBody(npc.body) then T.People.remove(npc, "end of the self-test") end
+    end
     if t.zombie and not t.zombie:isDead() then
         t.zombie:removeFromWorld()
         t.zombie:removeFromSquare()

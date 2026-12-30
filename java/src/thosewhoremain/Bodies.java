@@ -13,12 +13,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import zombie.ai.AIBrainPlayerControlVars;
+import zombie.CombatManager;
 import zombie.ai.states.OpenWindowState;
 import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
 import zombie.characters.SurvivorDesc;
 import zombie.characters.SurvivorFactory;
+import zombie.characters.animals.IsoAnimal;
 import zombie.characters.component.AIComponent;
 import zombie.characters.component.CharacterInputComponent;
 import zombie.core.skinnedmodel.advancedanimation.AdvancedAnimator;
@@ -28,6 +30,7 @@ import zombie.inventory.InventoryItem;
 import zombie.iso.IsoCamera;
 import zombie.iso.IsoCell;
 import zombie.iso.IsoGridSquare;
+import zombie.iso.IsoMovingObject;
 import zombie.iso.IsoWorld;
 import zombie.iso.fboRenderChunk.FBORenderCell;
 import zombie.iso.fboRenderChunk.FBORenderTracerEffects;
@@ -235,7 +238,7 @@ public final class Bodies {
         // Told to go elsewhere the game turns the body on the spot first; a player who runs turns in the stride
         if (n.run && n.ran && !moving && body.hasPath() && !way.stopping) moving = true;
         n.ran = n.run && moving;
-        vars.aiming = false;
+        if (Fight.controls(n, body, vars)) return;
         vars.justMoved = moving;
         vars.strafeX = 0;
         vars.strafeY = 0;
@@ -299,6 +302,15 @@ public final class Bodies {
         } catch (Throwable t) {
             Log.error("the window did not open", t);
         }
+    }
+
+    /** May this blow, or this car, do harm? Only a no between players is looked at again, and only when one is ours. */
+    public static boolean mayHurt(IsoMovingObject from, IsoMovingObject to, boolean allowed) {
+        if (allowed || BODIES.isEmpty()) return allowed;
+        IsoPlayer a = CombatManager.getPVPPlayerFromObject(from), b = CombatManager.getPVPPlayerFromObject(to);
+        if (a == null || b == null || a instanceof IsoAnimal || b instanceof IsoAnimal || !isBody(a) && !isBody(b)) return false;
+        Hooks.pvp++;
+        return !b.isGodMod();
     }
 
     private static Npc npcOf(IsoGameCharacter character) {
@@ -433,6 +445,9 @@ public final class Bodies {
         SurvivorDesc desc = body.getDescriptor();
         IsoWorld.instance.survivorDescriptors.values().removeIf(d -> d == desc);
         IsoGameCharacter.getSurvivorMap().values().removeIf(d -> d == desc);
+        for (Npc other : BODIES.values()) if (other.foe == body) Fight.stance(other, null);
+        for (IsoPlayer other : BODIES.keySet()) if (other.getAttackedBy() == body) other.setAttackedBy(null);
+        for (IsoPlayer other : IsoPlayer.players) if (other != null && other.getAttackedBy() == body) other.setAttackedBy(null);
         LEAVING.put(body, System.nanoTime());
         GONE.add(new WeakReference<>(body));
     }

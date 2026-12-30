@@ -12,6 +12,8 @@ local L = {
     -- When the outfit's own list has nothing for the hand
     WEAPONS = { "Base.BaseballBat", "Base.Crowbar", "Base.HandAxe", "Base.HuntingKnife", "Base.Machete", "Base.Hammer" },
     TRIES = 20,
+    SKILL = { 2, 5 },       -- with the weapon it carries
+    NIMBLE = { 1, 3 },
     WORN = { 40, 95 },      -- condition of the weapon, percent
     FOOD = { "Base.TinnedBeans", "Base.CannedChili", "Base.CannedCorn", "Base.BeefJerky", "Base.Crisps" },
 }
@@ -57,6 +59,31 @@ local function pack(body)
     return bag and bag:getType() or "no bag"
 end
 
+-- A new body can do nothing at all, not even what every new player can (the game gives those 5 and 5). One who has lived so
+-- long is a fair hand with what they carry. One that has skills already keeps them
+function L.skills(npc)
+    local body = npc.body
+    if body:getPerkLevel(Perks.Strength) > 0 or body:getPerkLevel(Perks.Fitness) > 0 then return end
+    local function learn(perk, level)
+        body:setPerkLevelDebug(perk, level)
+        body:getXp():setXPToLevel(perk, level)
+        return level
+    end
+    learn(Perks.Strength, 5)
+    learn(Perks.Fitness, 5)
+    local nimble = learn(Perks.Nimble, ZombRand(L.NIMBLE[1], L.NIMBLE[2] + 1))
+    local said, item = "", body:getPrimaryHandItem()
+    if item and instanceof(item, "HandWeapon") then
+        for category, perk in pairs({ AXE = "Axe", BLUNT = "Blunt", SMALL_BLUNT = "SmallBlunt", LONG_BLADE = "LongBlade", SMALL_BLADE = "SmallBlade",
+                SPEAR = "Spear" }) do
+            if item:getScriptItem():containsWeaponCategory(WeaponCategory[category]) then
+                said = said .. string.format(", %s %d", perk, learn(Perks[perk], ZombRand(L.SKILL[1], L.SKILL[2] + 1)))
+            end
+        end
+    end
+    T.note(npc, string.format("skills: strength 5, fitness 5, nimble %d%s", nimble, said))
+end
+
 function L.make(npc)
     local body = npc.body
     local outfit = RemainNative.outfitForNow(one(L.OUTFITS))
@@ -65,4 +92,5 @@ function L.make(npc)
     npc.outfit = outfit
     local armed = arm(body, L.pickWeapon(outfit))
     T.note(npc, string.format("looks: %s, %d pieces, %s; in hand %s", outfit, body:getWornItems():size(), pack(body), armed))
+    L.skills(npc)
 end

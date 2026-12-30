@@ -6,6 +6,7 @@ import me.zed_0xff.zombie_buddy.Exposer;
 import se.krka.kahlua.vm.KahluaTable;
 import zombie.Lua.LuaManager;
 import zombie.ZomboidFileSystem;
+import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.core.Core;
 import zombie.inventory.InventoryItem;
@@ -17,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 5;
+    public static final int API_VERSION = 6;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -116,6 +117,44 @@ public final class RemainNative {
     /** Whether others push the body aside, and it them. */
     public static void solid(IsoPlayer body, boolean on) {
         body.setSolid(on);
+    }
+
+    // ----- fighting -----
+
+    /** Face this one from now on, weapon raised; null: no longer. While the body walks along a path it does neither. */
+    public static void stance(IsoPlayer body, IsoGameCharacter foe) {
+        Npc n = Bodies.npc(body);
+        if (n != null) Fight.stance(n, foe);
+    }
+
+    /** Steps in the stance until told otherwise: ahead 1 closer to the foe, -1 back; side 1 or -1 round it. */
+    public static void step(IsoPlayer body, double ahead, double side) {
+        Npc n = Bodies.npc(body);
+        if (n == null) return;
+        n.ahead = (float) ahead;
+        n.side = (float) side;
+    }
+
+    /** Strike within the next moment, as soon as the game lets it. shove: with the hands, one on the ground is kicked. */
+    public static void strike(IsoPlayer body, boolean shove) {
+        Npc n = Bodies.npc(body);
+        if (n != null) Fight.wish(n, shove);
+    }
+
+    /** How often it has struck so far. */
+    public static double strikes(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        return n == null ? 0 : n.strikes;
+    }
+
+    /** In the middle of a blow. */
+    public static boolean striking(IsoPlayer body) {
+        return Fight.striking(body);
+    }
+
+    /** Nothing stands on the straight line between them. */
+    public static boolean clearWay(IsoPlayer body, IsoGameCharacter foe) {
+        return Fight.clear(body, foe);
     }
 
     // ----- looks -----
