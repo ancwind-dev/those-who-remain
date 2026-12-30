@@ -405,7 +405,16 @@ public final class Bodies {
         body.removeFromWorld();
         body.removeFromSquare();
         Sight.forget(body);
-        FBORenderTracerEffects.getInstance().releaseWeaponTransform(body);   // kept for ever otherwise
+        letGo(body);
+    }
+
+    /**
+     * The game never takes a player out of these lists, it does so only for its zombies: with all it carries the body would
+     * stay in the memory for ever (seen in game, 0.0.4: 16 of 16). Its last sounds are still played, from another list.
+     */
+    private static void letGo(IsoPlayer body) {
+        body.getEmitter().unregister();
+        FBORenderTracerEffects.getInstance().releaseWeaponTransform(body);
         GONE.add(new WeakReference<>(body));
     }
 
@@ -464,12 +473,14 @@ public final class Bodies {
                 body.getInventory().removeItemsFromProcessItems();
                 Sight.forget(body);
             }
+            letGo(body);
             gone++;
         }
         return gone;
     }
 
     static void reset() {
+        for (IsoPlayer body : BODIES.keySet()) letGo(body);
         BODIES.clear();
         GONE.clear();
         Watch.reset();

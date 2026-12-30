@@ -1,7 +1,7 @@
 name=Those Who Remain
 id=ThoseWhoRemain
 author=anchorwind
-modversion=0.0.5
+modversion=0.0.6
 versionMin=42.23
 description=Prototype: the body of a survivor NPC. Debug menu only, single player only. Requires ZombieBuddy.
 tags=Build 42
