@@ -49,7 +49,7 @@ local function padded(name)
 end
 
 function J.line(entry)
-    return entry.mark .. " " .. J.stamp(entry.at) .. " | " .. padded(entry.npc and entry.npc.name or "-") .. " | " .. entry.text
+    return entry.mark .. " " .. J.stamp(entry.at) .. " | " .. padded(entry.who or "-") .. " | " .. entry.text
         .. (entry.times > 1 and "  (x" .. entry.times .. ")" or "")
 end
 
@@ -57,15 +57,17 @@ end
 local function add(npc, text, matters)
     -- The game's own things without their module; those of other mods keep it
     text = tostring(text):gsub("^Base%.", ""):gsub("([^%w_])Base%.", "%1")
+    -- The name only: hundreds of lines are kept, and an NPC in one of them would hold its removed body in the memory
+    local who = npc and npc.name
     local problem = isProblem(text)
     if problem then J.problems = J.problems + 1 end
     J.serial = J.serial + 1
     local last = J.recent[#J.recent]
-    if last and last.waits and last.npc == npc and last.text == text then
+    if last and last.waits and last.who == who and last.text == text then
         last.times, last.serial = last.times + 1, J.serial
         return
     end
-    local entry = { npc = npc, text = text, at = J.now(), problem = problem, matters = matters, mark = problem and "!" or matters and "*" or " ",
+    local entry = { who = who, text = text, at = J.now(), problem = problem, matters = matters, mark = problem and "!" or matters and "*" or " ",
         times = 1, serial = J.serial }
     table.insert(J.recent, entry)
     -- Not one by one: each time all the others move up

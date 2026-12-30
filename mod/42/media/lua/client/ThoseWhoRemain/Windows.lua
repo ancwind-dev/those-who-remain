@@ -217,6 +217,19 @@ function W.step(npc, now, start, walk)
         if result then return result end
     end
     if window:getObjectIndex() == -1 then return drop(npc, "it is gone") end
+    -- Hit or bitten meanwhile: that try does not count, and the next one waits for the body
+    if tostring(body:getCurrentActionContextStateName()):find("^hitreaction") then
+        if not e.hit then
+            e.hit = true
+            T.note(npc, "window: I am being hit, it has to wait")
+            if e.pullAt or e.smashAt and not window:isSmashed() then e.work = math.max(0, e.work - 1) end
+            if e.pullAt then e.pulls = math.max(0, e.pulls - 1) end
+            e.walks = math.max(0, e.walks - 1)
+            e.pullAt, e.smashAt = nil, nil
+        end
+        return "busy"
+    end
+    e.hit = nil
     if e.pullAt and pulling(npc, e, now) then
         if now - e.pullAt < W.PULL_MS + W.STATE_MS then return "busy" end
         return drop(npc, "stuck pulling at it", true)

@@ -31,7 +31,7 @@ function square(x, y, z)
     if not squares[key] then
         local room = x >= 100 and house or nil
         squares[key] = { getX = function() return x end, getY = function() return y end, getZ = function() return z end,
-            isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end,
+            isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end, getIsoDoor = function() return nil end,
             getBuilding = function() return room and "house" or nil end }
     end
     return squares[key]
@@ -187,7 +187,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 4 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 5 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -200,6 +200,7 @@ RemainNative = {
     strays = function() local n = 0 for _, z in ipairs(zombies) do if z.target and not live[z.target] then n = n + 1 end end return n end, isBody = function(b) return live[b] ~= nil end,
     count = function() local n = 0 for _ in pairs(live) do n = n + 1 end return n end, sweep = function() return 0 end, reset = function() live = {} end,
     pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
+    equip = function(b, item, both) b.hand = item if both then b.other = item end end,
     outfitForNow = function(o) return o .. "_Late" end, wearOut = function() end,
     dress = function(b) table.insert(b.worn, instanceItem("Base.Jacket")) table.insert(b.things, b.worn[1]) return true end,
     look = function(b) local n = 0 for _, z in ipairs(zombies) do if z.target == b then n = n + 1 end end return n end, threats = function() return "" end,

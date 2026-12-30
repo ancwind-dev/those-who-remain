@@ -107,6 +107,7 @@ local function takeOut(npc)
         if T.people[i] == npc then table.remove(T.people, i) end
     end
     ISTimedActionQueue.queues[npc.body] = nil
+    if T.panel and T.panel.chosen == npc then T.panel.chosen = nil end
     RemainNative.despawn(npc.body)
 end
 
@@ -251,6 +252,21 @@ local function giveUp(npc, why)
     T.log("gave up: " .. why, npc)
 end
 
+-- A shut door next to the body, in words, or "": the likely reason why a walk ends early
+local function shutDoor(body)
+    for x = math.floor(body:getX()) - 1, math.floor(body:getX()) + 1 do
+        for y = math.floor(body:getY()) - 1, math.floor(body:getY()) + 1 do
+            local square = getCell():getGridSquare(x, y, math.floor(body:getZ()))
+            local door = square and square:getIsoDoor()
+            if door and not door:IsOpen() then
+                return string.format("; a shut door at %d,%d: %s", x, y, door:isBarricaded() and "barricaded" or door:isLockedByKey() and "locked, needs a key"
+                    or door:isLocked() and "locked" or door:isObstructed() and "something stands before it" or "not locked")
+            end
+        end
+    end
+    return ""
+end
+
 local function obey(npc, now)
     local body, order = npc.body, npc.order
     if order.kind ~= "go" then
@@ -286,7 +302,7 @@ local function obey(npc, now)
             T.note(npc, string.format("slipped off the fence, once more (%d)", npc.slips))
         else
             npc.fails = npc.fails + 1
-            T.note(npc, string.format("the walk ended %.1f tiles short of the goal (%d)", distance(body, order.x + 0.5, order.y + 0.5), npc.fails))
+            T.note(npc, string.format("the walk ended %.1f tiles short of the goal (%d)%s", distance(body, order.x + 0.5, order.y + 0.5), npc.fails, shutDoor(body)))
         end
         npc.slipped = nil
     end

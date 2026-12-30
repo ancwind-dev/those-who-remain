@@ -8,6 +8,7 @@ import zombie.Lua.LuaManager;
 import zombie.ZomboidFileSystem;
 import zombie.characters.IsoPlayer;
 import zombie.core.Core;
+import zombie.inventory.InventoryItem;
 import zombie.iso.IsoWorld;
 
 /**
@@ -16,7 +17,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 4;
+    public static final int API_VERSION = 5;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -105,6 +106,11 @@ public final class RemainNative {
     /** "walk", "run" or "sprint". */
     public static void pace(IsoPlayer body, String pace) {
         Bodies.pace(body, pace);
+    }
+
+    /** Take this in the hand, or in both. */
+    public static void equip(IsoPlayer body, InventoryItem item, boolean both) {
+        Bodies.equip(body, item, both);
     }
 
     /** Whether others push the body aside, and it them. */

@@ -61,6 +61,16 @@ check(until_(function() return npc.order.kind == "hold" end, 9000) and not npc.o
 check(window.open and not window.smashed, "opened, not broken")
 P.go(npc, square(95, 10, 0), "run")
 check(until_(function() return npc.order.kind == "hold" end, 9000) and npc.body.x < 100, "and out again")
+-- Bitten at the window: it waits, and that is no failure
+window.open = false
+P.go(npc, square(105, 10, 0), "run")
+check(until_(function() return npc.entry and npc.entry.pullAt end, 9000), "at the window")
+npc.body.state = "hitreaction-bite" tick(300)
+check(npc.entry and npc.entry.hit and npc.entry.work == 0 and journal("I am being hit"), "waits while it is hit")
+npc.body.state = nil
+check(until_(function() return npc.order.kind == "hold" end, 9000) and npc.body.x > 104 and not window.smashed, "then goes on")
+P.go(npc, square(95, 10, 0), "run")
+check(until_(function() return npc.order.kind == "hold" end, 9000) and npc.body.x < 100, "out once more")
 -- A stuck one is broken and cleared
 window.open, jammed = false, true
 P.go(npc, square(105, 10, 0), "run")
@@ -178,6 +188,20 @@ check(files["zombies_" .. J.slot .. ".txt"]:find("z1 - | idle", 1, true), "the z
 T.Bench.start() tick(300)
 gameSpeed = 2 tick(2) gameSpeed = 1
 check(not T.Bench.running and RemainNative.count() == 0 and journal("the speed of the game was changed"), "stops when time is sped up")
+
+-- Nothing of ours holds a body that is gone: neither the journal nor anything else reachable from our table
+local function holds(t, what, seen)
+    if t == what then return true end
+    if type(t) ~= "table" or seen[t] then return false end
+    seen[t] = true
+    for k, v in pairs(t) do if holds(k, what, seen) or holds(v, what, seen) then return true end end
+    return false
+end
+npc = P.spawn(square(3, 3, 0))
+P.go(npc, square(9, 3, 0), "walk") tick(20)
+check(holds(T, npc.body, {}), "ours while it lives")
+P.remove(npc, "test")
+check(not holds(T, npc.body, {}) and not holds(ISTimedActionQueue.queues, npc.body, {}), "let go of afterwards")
 
 -- The window and the menu
 fire("OnKeyPressed", 37)

@@ -4,7 +4,7 @@
 ThoseWhoRemain = ThoseWhoRemain or {}
 local T = ThoseWhoRemain
 
-T.NATIVE_API = 4
+T.NATIVE_API = 5
 
 -- nil when everything needed is there, otherwise a translation key saying what is missing
 function T.problem()

@@ -21,11 +21,13 @@ import zombie.characters.SurvivorDesc;
 import zombie.characters.SurvivorFactory;
 import zombie.characters.component.AIComponent;
 import zombie.characters.component.CharacterInputComponent;
+import zombie.inventory.InventoryItem;
 import zombie.iso.IsoCamera;
 import zombie.iso.IsoCell;
 import zombie.iso.IsoGridSquare;
 import zombie.iso.IsoWorld;
 import zombie.iso.fboRenderChunk.FBORenderCell;
+import zombie.iso.fboRenderChunk.FBORenderTracerEffects;
 import zombie.iso.objects.IsoWindow;
 import zombie.pathfind.PathFindBehavior2;
 import zombie.scripting.objects.MoodleType;
@@ -350,10 +352,11 @@ public final class Bodies {
         boolean done = false;
         try {
             body.setNpc(true);
-            body.playerIndex = 0;
+            body.playerIndex = INSIDE;     // see equip
             IsoPlayer.setInstance(body);   // the game loads a player as "the player", and saves it so too
             ByteBuffer in = ByteBuffer.wrap(packed.bytes);
             body.load(in, packed.world, false);
+            body.playerIndex = 0;
             if (in.hasRemaining()) Log.warn("a body left " + in.remaining() + " of " + packed.bytes.length + " bytes unread");
             body.setPosition(x, y, z);
             body.setNextX(x);
@@ -380,6 +383,21 @@ public final class Bodies {
         }
     }
 
+    /**
+     * The game tells its Lua of it by the number of the player. Outside of an update a body has the player's own: its knife
+     * would end the player's fishing (FishingHandler.lua).
+     */
+    static void equip(IsoPlayer body, InventoryItem item, boolean both) {
+        int index = body.playerIndex;
+        body.playerIndex = INSIDE;
+        try {
+            body.setPrimaryHandItem(item);
+            if (both) body.setSecondaryHandItem(item);
+        } finally {
+            body.playerIndex = index;
+        }
+    }
+
     static void despawn(IsoPlayer body) {
         if (BODIES.remove(body) == null) return;
         body.getInventory().removeItemsFromProcessItems();
@@ -387,6 +405,7 @@ public final class Bodies {
         body.removeFromWorld();
         body.removeFromSquare();
         Sight.forget(body);
+        FBORenderTracerEffects.getInstance().releaseWeaponTransform(body);   // kept for ever otherwise
         GONE.add(new WeakReference<>(body));
     }
 
