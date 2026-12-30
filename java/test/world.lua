@@ -2,7 +2,7 @@
 now = 1000
 gameSpeed = 1
 handlers = { OnMainMenuEnter = {}, OnTick = {}, OnGameStart = {}, OnFillWorldObjectContextMenu = {}, OnMouseDown = {}, OnRightMouseDown = {},
-    OnKeyPressed = {}, OnSave = {}, OnWeaponHitCharacter = {} }
+    OnKeyPressed = {}, OnSave = {}, OnWeaponHitCharacter = {}, OnWeaponSwing = {} }
 Events = {}
 for name, handled in pairs(handlers) do Events[name] = { Add = function(f) table.insert(handled, f) end } end
 function fire(name, ...) for _, f in ipairs(handlers[name]) do f(...) end end
@@ -196,7 +196,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 6 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 7 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -212,7 +212,7 @@ RemainNative = {
     pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
     stance = function(b, foe) assert(not foe or not current[b], "raises the weapon while it walks") b.foe, b.ahead, b.side, b.wish = foe, 0, 0, nil end,
     step = function(b, ahead, side) assert(ahead and side) b.ahead, b.side = ahead, side end,
-    strike = function(b, shove) assert(type(shove) == "boolean") b.wish, b.shove = 20, shove end, strikes = function(b) return b.strikes or 0 end,
+    strike = function(b, shove) assert(type(shove) == "boolean") b.wish, b.shove = 20, shove end, strikes = function(b) return b.strikes or 0 end, landed = function(b) return b.landed or 0 end,
     striking = function(b) return (b.swing or 0) > 0 end, clearWay = function(b, foe) return (b.x >= 100) == (foe.x >= 100) end,
     equip = function(b, item, both) b.hand = item if both then b.other = item end end,
     outfitForNow = function(o) return o .. "_Late" end, wearOut = function() end,
@@ -254,10 +254,12 @@ local function fight(b)
     b.delay = math.max(0, (b.delay or 0) - 1)
     if (b.swing or 0) > 0 then
         b.swing = b.swing - 1
+        if b.swing == 15 and not harmless then b.landed = (b.landed or 0) + 1 end
         if b.swing == 15 and foe and not foe.god then
             local gap = math.sqrt((foe.x - b.x) ^ 2 + (foe.y - b.y) ^ 2)
             if gap <= 1.25 and not harmless then
                 if not b.shove then foe.health = foe.health - 20 end
+                if foe.health <= 0 and foe.removeFromWorld then foe:removeFromWorld() end
                 fire("OnWeaponHitCharacter", b, foe, b.hand, 1)
             end
         end
@@ -272,7 +274,7 @@ local function fight(b)
     end
     if b.wish then
         b.wish = b.wish - 1
-        if b.delay == 0 then b.wish, b.swing, b.strikes = nil, 30, (b.strikes or 0) + 1 elseif b.wish == 0 then b.wish = nil end
+        if b.delay == 0 then b.wish, b.swing, b.strikes = nil, 30, (b.strikes or 0) + 1 fire("OnWeaponSwing", b, b.hand) elseif b.wish == 0 then b.wish = nil end
     end
 end
 

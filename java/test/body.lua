@@ -158,6 +158,7 @@ check(a.pace == "run" and not a.body.foe and current[a.body], "runs up")
 check(until_(function() return a.body.foe == b.body end, 2000) and P.distance(a.body, b.body.x, b.body.y) <= 3.01, "raises the weapon close by")
 b.body.health = 60
 check(until_(function() return b.order.kind == "fight" end, 2000) and b.order.foe == a.body, "strikes back")
+check((a.body.landed or 0) == 0, "at the first blow already, before it hits")
 a.body.health = 1000
 check(until_(function() return b.body:isDead() end, 9000), "kills")
 tick(20)
@@ -177,6 +178,15 @@ check(until_(function() return a.body.foe == player end, 2000), "close to the pl
 player.x = 75
 check(until_(function() return not a.body.foe end, 200) and a.order.x == 75, "runs after them")
 check(until_(function() return a.body.foe == player end, 3000), "and catches up")
+-- Hit by a blow: back a step first, no blow of its own at once, and then it strikes back
+player.x, player.god, harmless = a.body.x + 0.6, nil, true
+check(until_(function() return not RemainNative.striking(a.body) and a.body.foe == player end, 2000), "between two blows")
+a.body.wish = nil
+fire("OnWeaponHitCharacter", player, a.body, player.hand, 1) tick(8)
+check(a.order.reel > 0 and (a.body.ahead == -1 or RemainNative.striking(a.body)) and a.order.blows > 0, "gives ground when hit")
+n0 = a.body.strikes
+check(until_(function() return a.body.strikes > n0 end, 400), "and strikes back")
+player.x, harmless = 75, nil
 -- Out of breath: keeps away, but not for ever; with its back to the wall it strikes
 harmless, player.god = true, nil
 a.body.tired = 4 tick(100)
@@ -227,7 +237,7 @@ fire("OnSave")
 check(#disk == 0, "a test body is not saved")
 check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
-check(T.SelfTest.last:find("11 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
+check(T.SelfTest.last:find("12 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
 -- ... and it finds what is wrong
 local function broken(what)

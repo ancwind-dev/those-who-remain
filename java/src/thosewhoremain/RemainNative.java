@@ -18,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 6;
+    public static final int API_VERSION = 7;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -145,6 +145,12 @@ public final class RemainNative {
     public static double strikes(IsoPlayer body) {
         Npc n = Bodies.npc(body);
         return n == null ? 0 : n.strikes;
+    }
+
+    /** How many of them came to where a blow lands, whether they met somebody or not: the rest was cut short. */
+    public static double landed(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        return n == null ? 0 : n.landed;
     }
 
     /** In the middle of a blow. */

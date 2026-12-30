@@ -33,6 +33,10 @@ final class Npc {
     boolean shove;
     int strikes;
     long struck;
+    /** A blow has begun and not yet come to where it lands. */
+    boolean swings;
+    /** So many came there, whether they met somebody or not. */
+    int landed;
 
     long updates;
     long draws;

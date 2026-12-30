@@ -14,6 +14,7 @@ local F = {
     KICK = 0.55,            -- one on the ground is kicked from this near
     PAUSE = { 150, 700 },   -- ms between the end of one blow and the wish for the next: nobody is a machine
     FLINCH = 200,           -- the foe has come within reach: no longer than this
+    REEL = { 250, 600 },    -- ms after a blow has hit it: back, and no blow of its own; then it strikes back
     BACK = 0.3,             -- while waiting stay so far out of one's own reach ...
     LOOSE = 0.8,            -- ... and no further
     BREATHLESS = 3,         -- the game's sign for being out of breath, from this level on ...
@@ -51,13 +52,13 @@ local function reachOf(body)
 end
 
 function F.order(foe)
-    return { kind = "fight", foe = foe, name = F.nameOf(foe), pause = 0, rest = 0, on = 0, side = 0, hits = 0, blows = 0 }
+    return { kind = "fight", foe = foe, name = F.nameOf(foe), reel = 0, pause = 0, rest = 0, on = 0, side = 0, hits = 0, blows = 0 }
 end
 
 -- How it went, in words
 function F.score(npc, o, now)
-    return string.format("%d strikes, %d of them hit, was hit %d times, %.0f s, health %.0f, in hand %s", RemainNative.strikes(npc.body) - (o.first or 0),
-        o.hits, o.blows, (now - (o.since or now)) / 1000, npc.body:getBodyDamage():getOverallBodyHealth(), inHand(npc.body) and inHand(npc.body):getType() or "nothing")
+    return string.format("%d strikes, %d came through, %d hit, was hit %d times, %.0f s, health %.0f, in hand %s", RemainNative.strikes(npc.body) - (o.first or 0),
+        RemainNative.landed(npc.body) - (o.landed or 0), o.hits, o.blows, (now - (o.since or now)) / 1000, npc.body:getBodyDamage():getOverallBodyHealth(), inHand(npc.body) and inHand(npc.body):getType() or "nothing")
 end
 
 local function setStance(npc, o, on)
@@ -84,11 +85,14 @@ local function exchange(npc, o, now, gap)
     local striking = RemainNative.striking(body)
     local ready = not striking and body:getMeleeDelay() <= 0
     local ahead, side = 0, 0
+    if o.struck then o.struck, o.reel = nil, now + ZombRand(F.REEL[1], F.REEL[2]) end
     if striking then
         o.pause = now + ZombRand(F.PAUSE[1], F.PAUSE[2])
         o.side = ZombRand(4) - 1
         if o.side > 1 then o.side = 0 end
         if gap > reach * 0.8 then ahead = 1 end
+    elseif now < o.reel then
+        ahead, side = -1, o.side
     elseif foe:isOnFloor() then
         if gap > F.KICK then ahead = 1 elseif ready then RemainNative.strike(body, true) end
     elseif now < o.rest then
@@ -105,7 +109,7 @@ local function exchange(npc, o, now, gap)
     if ahead == -1 then
         if cornered(npc, o, now) then
             ahead, side = 0, o.side ~= 0 and o.side or 1
-            if gap <= reach and ready then RemainNative.strike(body, false) end
+            if gap <= reach and ready and now >= o.reel then RemainNative.strike(body, false) end
         end
     else
         o.backAt = nil
@@ -125,7 +129,7 @@ end
 function F.step(npc, now, halt)
     local body, o = npc.body, npc.order
     local foe = o.foe
-    if not o.since then o.since, o.first, o.seen = now, RemainNative.strikes(body), now end
+    if not o.since then o.since, o.first, o.landed, o.seen = now, RemainNative.strikes(body), RemainNative.landed(body), now end
     if foe:isDead() then
         T.log("won: " .. o.name .. " is dead. " .. F.score(npc, o, now), npc)
         return "over"
@@ -190,9 +194,19 @@ Events.OnWeaponHitCharacter.Add(function(from, to, weapon, damage)
     if hurt then
         if hurt.order.kind == "fight" then
             hurt.order.blows = hurt.order.blows + 1
+            hurt.order.struck = true
         elseif from and from ~= to and not to:isDead() then
             hurt.struckBy = from        -- strikes back at its next thought
         end
         T.log("was hit by " .. (from and F.nameOf(from) or "nobody") .. ": " .. how, hurt)
     end
+end)
+
+-- One of ours strikes at another one who stands by: that is enough, it need not hit
+Events.OnWeaponSwing.Add(function(from)
+    if not T.running or #T.people == 0 then return end
+    local by = npcOf(from)
+    if not by or by.order.kind ~= "fight" then return end
+    local at = npcOf(by.order.foe)
+    if at and at.order.kind ~= "fight" and not at.body:isDead() then at.struckBy = from end
 end)

@@ -3,33 +3,44 @@ package thosewhoremain;
 import java.util.List;
 import java.util.Locale;
 import zombie.AttackType;
+import zombie.CombatManager;
 import zombie.ai.AIBrainPlayerControlVars;
-import zombie.ai.states.PlayerHitReactionPVPState;
 import zombie.ai.states.PlayerHitReactionState;
 import zombie.ai.states.SwipeStatePlayer;
 import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.core.skinnedmodel.animation.AnimationPlayer;
 import zombie.inventory.InventoryItem;
+import zombie.inventory.types.HandWeapon;
 import zombie.iso.Vector2;
 import zombie.pathfind.PolygonalMap2;
+import zombie.scripting.objects.ItemTag;
 
 /**
  * The fighting stance of a body: what a player does with the right mouse button held. It looks at its foe, steps in any
  * direction without turning away, and strikes. When to do what is decided in Lua (Fight.lua), a few times a second; here
  * it is carried out in every update. The blow itself, whom it hits and what it does to them is the game's: AttemptAttack,
- * under the conditions the game sets the player in IsoPlayer.updateInternal2, where this branch is closed to an NPC.
+ * under the conditions the game sets the player in IsoPlayer.updateInternal2, where this branch is closed to an NPC; and
+ * CombatManager.attackCollisionCheck when the weapon is there, which the game asks for a real player only.
  */
 final class Fight {
-    /** While its animation is one of these a body can neither aim nor step nor strike: how the game's names for them begin. */
+    /**
+     * While its animation is one of these a body can neither aim nor step nor strike: how the game's names for them begin.
+     * Not so REELING, the answer to a blow by a human: there the game lets a player go on with all three (0.1.0 did not and
+     * its NPCs stood still under the blows).
+     */
     private static final List<String> HELPLESS = List.of("hitreaction", "knockeddown", "onground", "getup", "fall", "bumped",
         "collide", "death", "climb");
+    private static final String REELING = "hitreactionpvp";
     /** A wish to strike is forgotten after this: the foe has moved on. */
     private static final long WISH = 300_000_000L;
     /** Facing the foe well enough to strike: the cosine. */
     private static final float FACING = 0.85f;
     /** The game was told to strike and has not begun after this: something came in between. */
     private static final long STUCK = 1_500_000_000L;
+
+    /** The game's own mark that a blow has been heard. */
+    private static final String HEARD = "PlayedSwingSound";
 
     static final Vector2 STEP = new Vector2();
 
@@ -53,6 +64,10 @@ final class Fight {
         vars.initiateAttack = body.isInitiateAttack();
         vars.aiming = false;
         freeStuck(n, body, vars);
+        if (n.swings && !striking(body)) {
+            n.swings = false;
+            n.note(String.format(Locale.ROOT, "blow %d was cut short", n.strikes));
+        }
         IsoGameCharacter foe = n.foe;
         if (foe == null || body.hasPath()) return false;
         if (foe.isDead() || foe.getCurrentSquare() == null) {
@@ -94,9 +109,8 @@ final class Fight {
 
     private static boolean helpless(IsoPlayer body) {
         String state = body.getCurrentActionContextStateName();
-        if (state != null) for (String begin : HELPLESS) if (state.startsWith(begin)) return true;
-        return body.isKnockedDown() || body.isOnFloor() || body.isCurrentState(PlayerHitReactionState.instance())
-            || body.isCurrentState(PlayerHitReactionPVPState.instance());
+        if (state != null && !state.equals(REELING)) for (String begin : HELPLESS) if (state.startsWith(begin)) return true;
+        return body.isKnockedDown() || body.isOnFloor() || body.isCurrentState(PlayerHitReactionState.instance());
     }
 
     /** What the game asks of a player who presses the button. */
@@ -107,6 +121,7 @@ final class Fight {
     private static void strike(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars, float far) {
         n.wish = 0;
         if (n.shove) body.setDoShove(true);
+        body.clearVariable(HEARD);
         body.AttemptAttack(0);
         vars.initiateAttack = body.isInitiateAttack();
         if (!body.isAttackStarted()) {
@@ -115,6 +130,9 @@ final class Fight {
             return;
         }
         n.strikes++;
+        n.swings = true;
+        // SwipeStatePlayer.enter plays these for a real player only
+        if (body.isDoShove()) body.playSound(body.isAimAtFloor() ? "AttackStomp" : "AttackShove");
         n.struck = System.nanoTime();
         InventoryItem held = body.getPrimaryHandItem();
         n.note(String.format(Locale.ROOT, "strike %d at %.2f tiles: %s%s", n.strikes, far,
@@ -131,7 +149,39 @@ final class Fight {
         body.setAttackType(AttackType.NONE);
         body.setDoShove(false);
         vars.initiateAttack = false;
+        n.swings = false;
         n.note("my blow never came, I can strike again");
+    }
+
+    /** What SwipeStatePlayer does for a real player when the weapon has come to where the blow lands: whom does it meet? */
+    static void lands(Npc n, IsoPlayer body, SwipeStatePlayer swing, AttackType type) {
+        if (body.get(SwipeStatePlayer.ATTACKED)) return;    // once for each blow
+        CombatManager combat = CombatManager.getInstance();
+        HandWeapon weapon = combat.getWeapon(body);
+        if (weapon == null || weapon.hasTag(ItemTag.FAKE_WEAPON)) return;
+        n.swings = false;
+        int index = body.playerIndex;
+        body.playerIndex = Bodies.INSIDE;   // a weapon may break in its hands: see Bodies.equip
+        try {
+            combat.attackCollisionCheck(body, weapon, swing, type);
+        } finally {
+            body.playerIndex = index;
+        }
+        n.landed++;
+        if (body.getLastHitCount() > 0) return;
+        IsoGameCharacter foe = n.foe;
+        n.note(String.format(Locale.ROOT, "blow %d met nobody%s", n.strikes, foe == null ? ""
+            : String.format(Locale.ROOT, ", the foe is at %.2f tiles", Math.hypot(foe.getX() - body.getX(), foe.getY() - body.getY()))));
+    }
+
+    /** What SwipeStatePlayer does for a real player: one sound for each blow. */
+    static void heard(IsoPlayer body, String sound) {
+        if (body.getVariableBoolean(HEARD)) return;
+        body.setVariable(HEARD, true);
+        HandWeapon weapon = CombatManager.getInstance().getWeapon(body);
+        if (weapon == null) return;
+        String own = sound == null || sound.isBlank() ? null : weapon.getSoundByID(sound);
+        body.playSound(own != null ? own : weapon.getSwingSound());
     }
 
     static boolean striking(IsoPlayer body) {

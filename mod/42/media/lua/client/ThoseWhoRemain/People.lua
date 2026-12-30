@@ -427,14 +427,15 @@ function P.snapshot(npc)
         npc.action and tostring(npc.action.Type) or "none", npc.fails, near == "" and "none" or near)
 end
 
-local STEPS = { idle = true, movement = true }
+-- Changes from one to another of the same kind say nothing
+local STEPS = { idle = "feet", movement = "feet", aim = "stance", strafe = "stance" }
 
 -- What happened to the body since the last look
 local function watch(npc, now)
     local body = npc.body
     local state = tostring(body:getCurrentActionContextStateName())
     if state ~= npc.bodyState then
-        if npc.bodyState and not (STEPS[state] and STEPS[npc.bodyState]) then T.note(npc, "body: " .. npc.bodyState .. " -> " .. state) end
+        if npc.bodyState and not (STEPS[state] and STEPS[state] == STEPS[npc.bodyState]) then T.note(npc, "body: " .. npc.bodyState .. " -> " .. state) end
         npc.bodyState = state
     end
     local damage = body:getBodyDamage()

@@ -13,8 +13,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import zombie.ai.AIBrainPlayerControlVars;
+import zombie.AttackType;
 import zombie.CombatManager;
 import zombie.ai.states.OpenWindowState;
+import zombie.ai.states.SwipeStatePlayer;
 import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
@@ -56,7 +58,7 @@ import zombie.scripting.objects.MoodleType;
  */
 public final class Bodies {
     /** The fourth split-screen slot: nobody's in single player. */
-    private static final int INSIDE = 3;
+    static final int INSIDE = 3;
     /** Bytes for the points of one way, 16 each: the game's own 3072 are too few. */
     private static final int PATH_BYTES = 65536;
 
@@ -311,6 +313,28 @@ public final class Bodies {
         if (a == null || b == null || a instanceof IsoAnimal || b instanceof IsoAnimal || !isBody(a) && !isBody(b)) return false;
         Hooks.pvp++;
         return !b.isGodMod();
+    }
+
+    /** In the middle of a blow of one of ours: whom does it meet? */
+    public static void blowLands(SwipeStatePlayer swing, IsoGameCharacter by, AttackType type) {
+        Npc n = npcOf(by);
+        if (n == null) return;
+        Hooks.blow++;
+        try {
+            Fight.lands(n, (IsoPlayer) by, swing, type);
+        } catch (Throwable t) {
+            Log.error("a blow", t);
+        }
+    }
+
+    public static void swingHeard(IsoGameCharacter by, String sound) {
+        if (npcOf(by) == null) return;
+        Hooks.swing++;
+        try {
+            Fight.heard((IsoPlayer) by, sound);
+        } catch (Throwable t) {
+            Log.error("the sound of a blow", t);
+        }
     }
 
     private static Npc npcOf(IsoGameCharacter character) {

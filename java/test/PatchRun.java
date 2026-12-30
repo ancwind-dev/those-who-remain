@@ -24,6 +24,7 @@ public final class PatchRun {
         "zombie.characters.component.CharacterInputComponent", 1,
         "zombie.iso.fboRenderChunk.FBORenderCell", 1,
         "zombie.ai.states.OpenWindowState", 2,
+        "zombie.ai.states.SwipeStatePlayer", 2,
         "zombie.pathfind.nativeCode.PathfindNativeThread", 1);
     private static Instrumentation inst;
 
