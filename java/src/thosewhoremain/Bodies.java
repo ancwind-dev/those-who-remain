@@ -21,6 +21,9 @@ import zombie.characters.SurvivorDesc;
 import zombie.characters.SurvivorFactory;
 import zombie.characters.component.AIComponent;
 import zombie.characters.component.CharacterInputComponent;
+import zombie.core.skinnedmodel.advancedanimation.AdvancedAnimator;
+import zombie.core.skinnedmodel.advancedanimation.AnimLayer;
+import zombie.core.skinnedmodel.advancedanimation.SubLayerSlot;
 import zombie.inventory.InventoryItem;
 import zombie.iso.IsoCamera;
 import zombie.iso.IsoCell;
@@ -75,6 +78,7 @@ public final class Bodies {
 
     private static Field pathBuffer;
     private static boolean pathFailed;
+    private static Field[] layerFields;
     private static Method renderPlayer;
     private static boolean renderFailed;
     private static boolean sightFailed;
@@ -452,13 +456,40 @@ public final class Bodies {
             it.remove();
             if (drawn) continue;
             try {
+                AdvancedAnimator animator = body.getAdvancedAnimator();
+                animator.reset();   // first, as in IsoPlayer.Reset
                 body.releaseAnimationPlayer();
+                releaseLayers(animator);
                 given++;
             } catch (Throwable t) {
                 Log.error("the skeleton of a removed body", t);
             }
         }
         return given;
+    }
+
+    /**
+     * The layers of its animation are lent too, and every layer names the body. The game takes them back from nobody: it
+     * uses its zombies again, layers and all. The animator must forget them, they will be another character's.
+     */
+    @SuppressWarnings("unchecked")
+    static void releaseLayers(AdvancedAnimator animator) throws ReflectiveOperationException {
+        if (layerFields == null) layerFields = findLayers();
+        AnimLayer root = (AnimLayer) layerFields[0].get(animator);
+        List<SubLayerSlot> all = (List<SubLayerSlot>) layerFields[1].get(animator);
+        List<SubLayerSlot> above = new ArrayList<>(all);
+        all.clear();
+        layerFields[0].set(animator, null);
+        for (SubLayerSlot slot : above) slot.release();   // with the layer in it
+        if (root != null) root.release();
+    }
+
+    /** Private in the game; the offline check looks them up too. */
+    public static Field[] findLayers() throws NoSuchFieldException {
+        Field root = AdvancedAnimator.class.getDeclaredField("rootLayer"), above = AdvancedAnimator.class.getDeclaredField("subLayers");
+        root.setAccessible(true);
+        above.setAccessible(true);
+        return new Field[] { root, above };
     }
 
     /** The memory gives up what nobody holds any more; not on this thread, it takes a moment. */

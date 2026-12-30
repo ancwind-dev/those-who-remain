@@ -15,8 +15,9 @@ import java.util.TreeMap;
 /**
  * Who keeps the objects of a class in the memory? Reads a heap dump (jcmd PID GC.heap_dump FILE) and prints for each object
  * the shortest chain of references from a root of the JVM, the same chains together. Weak and soft references do not count.
- *   java -Xmx6g tools/HeapWho.java dump.hprof zombie.characters.IsoPlayer [field ...]
- * Fields named after it are taken as empty: who would still hold them if that one let go?
+ *   java -Xmx6g tools/HeapWho.java dump.hprof zombie.characters.IsoPlayer [field or class ...]
+ * Fields named after it are taken as empty, objects of those classes (full names, with dots) as holding nothing: who would
+ * still hold them if that one let go? Give the narrowest name: one field name, like inUse, may hide several holders.
  */
 public final class HeapWho {
     static MemorySegment m;
@@ -123,7 +124,7 @@ public final class HeapWho {
         for (Cls k = c; k != null; k = CLASSES.get(k.parent)) {
             ref |= k.name.equals("java.lang.ref.Reference");
             for (int i = 0; i < k.fields.length; i++) {
-                if (k.types[i] == 2 && !IGNORED.contains(k.fields[i]) && !(k.name.equals("java.lang.ref.Reference"))) {
+                if (k.types[i] == 2 && !IGNORED.contains(c.name) && !IGNORED.contains(k.fields[i]) && !(k.name.equals("java.lang.ref.Reference"))) {
                     at.add(off);
                     names.add(k.fields[i]);
                 }
