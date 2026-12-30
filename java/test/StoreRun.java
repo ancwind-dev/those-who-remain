@@ -27,6 +27,19 @@ public final class StoreRun {
         return b;
     }
 
+    /** Removed bodies give their skeletons back, all of them, and only after a while. The game's own class, never set up. */
+    private static void skeletons() throws Exception {
+        var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        f.setAccessible(true);
+        var unsafe = (sun.misc.Unsafe) f.get(null);
+        long now = 1_000_000_000_000L;
+        for (int i = 0; i < 16; i++) {
+            Bodies.LEAVING.put((zombie.characters.IsoPlayer) unsafe.allocateInstance(zombie.characters.IsoPlayer.class), now);
+        }
+        check(Bodies.returnSkeletons(now + 1_000_000_000L) == 0 && Bodies.LEAVING.size() == 16, "skeletons wait for the last frames");
+        check(Bodies.returnSkeletons(now + 4_000_000_000L) == 16 && Bodies.LEAVING.isEmpty(), "every skeleton is given back");
+    }
+
     private static KahluaTable npc(String name, int length) {
         KahluaTable searched = TABLES.get();
         for (int i = 0; i < 5000; i++) searched.rawset("12,34,0 crate " + i, true);
@@ -64,6 +77,7 @@ public final class StoreRun {
     }
 
     public static void main(String[] args) throws Exception {
+        skeletons();
         Path folder = Files.createTempDirectory("twrstore");
         try {
             run(folder);

@@ -60,7 +60,7 @@ public final class Bodies {
     private static final List<WeakReference<IsoPlayer>> GONE = new ArrayList<>();
 
     /** The bodies taken away whose skeleton is still to be given back, and since when (System.nanoTime). */
-    private static final Map<IsoPlayer, Long> LEAVING = new IdentityHashMap<>();
+    static final Map<IsoPlayer, Long> LEAVING = new IdentityHashMap<>();
     /** The last frames with the body are drawn on another thread, so its skeleton goes back only after this. */
     private static final long SKELETON_WAIT = 3_000_000_000L;
     /** Still drawn after so long (its world was closed): forgotten without it. */
@@ -305,7 +305,7 @@ public final class Bodies {
 
     /** Outside of any update: nobody of ours may be taken for the player or be followed by the camera. */
     static void checkPlayer() {
-        if (!LEAVING.isEmpty()) returnSkeletons();
+        if (!LEAVING.isEmpty()) returnSkeletons(System.nanoTime());
         if (BODIES.isEmpty()) return;
         if (isBody(IsoPlayer.getInstance()) || npcOf(IsoCamera.getCameraCharacter()) != null) leaks++;
         for (IsoPlayer p : IsoPlayer.players) if (isBody(p)) leaks++;
@@ -441,21 +441,24 @@ public final class Bodies {
     }
 
     /** The game lends every character a skeleton and takes it back from zombies only (IsoZombie.resetForReuse). */
-    private static void returnSkeletons() {
-        long now = System.nanoTime();
+    static int returnSkeletons(long now) {
+        int given = 0;
         for (Iterator<Map.Entry<IsoPlayer, Long>> it = LEAVING.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<IsoPlayer, Long> e = it.next();
             long waited = now - e.getValue();
-            boolean drawn = e.getKey().hasActiveModel();
+            IsoPlayer body = e.getKey();   // the entry is no good after remove()
+            boolean drawn = body.hasActiveModel();
             if (waited < SKELETON_WAIT || drawn && waited < SKELETON_LOST) continue;
             it.remove();
             if (drawn) continue;
             try {
-                e.getKey().releaseAnimationPlayer();
+                body.releaseAnimationPlayer();
+                given++;
             } catch (Throwable t) {
                 Log.error("the skeleton of a removed body", t);
             }
         }
+        return given;
     }
 
     /** The memory gives up what nobody holds any more; not on this thread, it takes a moment. */
