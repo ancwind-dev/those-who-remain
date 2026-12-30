@@ -67,7 +67,10 @@ final class Sight {
             double dx = z.getX() - body.getX();
             double dy = z.getY() - body.getY();
             double d = Math.hypot(dx, dy);
-            if (d < near || dx * body.getForwardDirectionX() + dy * body.getForwardDirectionY() >= cone * d) body.TestZombieSpotPlayer(z);
+            if (d < near || dx * body.getForwardDirectionX() + dy * body.getForwardDirectionY() >= cone * d) {
+                body.TestZombieSpotPlayer(z);
+                Watch.shown(z);
+            }
         }
     }
 
@@ -164,7 +167,7 @@ final class Sight {
     }
 
     /** Short and stable while the zombie lives; the game reuses the objects afterwards. */
-    private static String id(IsoZombie z) {
+    static String id(IsoZombie z) {
         return "z" + System.identityHashCode(z) % 10000;
     }
 

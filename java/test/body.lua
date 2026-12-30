@@ -169,6 +169,12 @@ check(T.Bench.start(), "measures")
 check(until_(function() return RemainNative.count() == 10 end, 9000), "ten bodies")
 check(until_(function() return not T.Bench.running end, 9000) and begun == 7 and journal("MEASURED 10 bodies"), "seven stages")
 check(RemainNative.count() == 0 and #T.people == 0, "cleans up too")
+check(collected and journal("memory: 0 of 16 removed"), "nothing stays in the memory")
+hoards = true
+T.Bench.start()
+check(until_(function() return not T.Bench.running end, 9000) and journal("WARN memory: 9 of 16"), "says so when something does")
+hoards = nil
+check(files["zombies_" .. J.slot .. ".txt"]:find("z1 - | idle", 1, true), "the zombies have their own log")
 T.Bench.start() tick(300)
 gameSpeed = 2 tick(2) gameSpeed = 1
 check(not T.Bench.running and RemainNative.count() == 0 and journal("the speed of the game was changed"), "stops when time is sped up")

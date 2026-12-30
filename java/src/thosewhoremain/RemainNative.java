@@ -16,7 +16,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 3;
+    public static final int API_VERSION = 4;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -254,6 +254,28 @@ public final class RemainNative {
     /** What stands around the player, and what is left of the bodies taken away. */
     public static String scene() {
         return Bodies.scene();
+    }
+
+    /** Ask the memory to give up what nobody holds; a few seconds later kept() tells how many removed bodies are left. */
+    public static void collect() {
+        Bodies.collect();
+    }
+
+    public static double kept() {
+        return Bodies.kept();
+    }
+
+    /** Look at the zombies around for their own log, and fetch its lines; null when there are no more. */
+    public static void watch() {
+        try {
+            Watch.look();
+        } catch (Throwable t) {
+            Log.error("the log of the zombies", t);
+        }
+    }
+
+    public static String takeZombie() {
+        return Watch.take();
     }
 
     /** How often this body was updated and drawn. */

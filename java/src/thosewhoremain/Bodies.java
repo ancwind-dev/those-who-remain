@@ -68,6 +68,7 @@ public final class Bodies {
     private static boolean pathFailed;
     private static Method renderPlayer;
     private static boolean renderFailed;
+    private static boolean sightFailed;
 
     private Bodies() {}
 
@@ -250,7 +251,13 @@ public final class Bodies {
     public static boolean targetVisible(IsoZombie zombie, boolean visible) {
         if (BODIES.isEmpty() || !(zombie.getTarget() instanceof IsoPlayer body) || !BODIES.containsKey(body)) return visible;
         Hooks.sight++;
-        return Sight.targetVisible(zombie, body);
+        try {
+            return Sight.targetVisible(zombie, body);
+        } catch (Throwable t) {   // out of here it would end the game
+            if (!sightFailed) Log.error("what a zombie sees of an NPC", t);
+            sightFailed = true;
+            return visible;
+        }
     }
 
     /** True: ours, this frame of opening a window is done: what OpenWindowState.execute does, less the player's part. */
@@ -383,6 +390,19 @@ public final class Bodies {
         GONE.add(new WeakReference<>(body));
     }
 
+    /** The memory gives up what nobody holds any more; not on this thread, it takes a moment. */
+    static void collect() {
+        Thread t = new Thread(System::gc, "TWR collect");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Removed bodies somebody still holds. */
+    static int kept() {
+        GONE.removeIf(r -> r.get() == null);
+        return GONE.size();
+    }
+
     /** What stands around the player, and whether anything is left of the bodies taken away: for the measurement. */
     static String scene() {
         IsoCell cell = IsoWorld.instance.currentCell;
@@ -433,6 +453,7 @@ public final class Bodies {
     static void reset() {
         BODIES.clear();
         GONE.clear();
+        Watch.reset();
         leaks = 0;
     }
 
