@@ -15,7 +15,8 @@ import java.util.TreeMap;
 /**
  * Who keeps the objects of a class in the memory? Reads a heap dump (jcmd PID GC.heap_dump FILE) and prints for each object
  * the shortest chain of references from a root of the JVM, the same chains together. Weak and soft references do not count.
- *   java -Xmx6g tools/HeapWho.java dump.hprof zombie.characters.IsoPlayer
+ *   java -Xmx6g tools/HeapWho.java dump.hprof zombie.characters.IsoPlayer [field ...]
+ * Fields named after it are taken as empty: who would still hold them if that one let go?
  */
 public final class HeapWho {
     static MemorySegment m;
@@ -23,6 +24,8 @@ public final class HeapWho {
     static final ValueLayout.OfLong L = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
     static final ValueLayout.OfShort S = ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
     static final int[] SIZE = { 0, 0, 8, 0, 1, 2, 4, 8, 1, 2, 4, 8 };
+
+    static final java.util.Set<String> IGNORED = new java.util.HashSet<>();
 
     static final class Cls {
         long id, parent;
@@ -76,14 +79,16 @@ public final class HeapWho {
                     c.id = id(p);
                     c.parent = id(p + 12);
                     p += 8 + 4 + 8 * 6 + 4;
-                    for (int n = u2(p), i = (int) (p += 2) * 0; i < n; i++) p += 3 + SIZE[u1(p + 2)];
                     int n = u2(p);
+                    p += 2;
+                    for (int i = 0; i < n; i++) p += 3 + SIZE[u1(p + 2)];
+                    n = u2(p);
                     p += 2;
                     c.statics = new String[n];
                     c.values = new long[n];
                     for (int i = 0; i < n; i++) {
                         int t = u1(p + 8);
-                        if (t == 2) {
+                        if (t == 2 && !IGNORED.contains(STRINGS.get(id(p)))) {
                             c.statics[i] = STRINGS.get(id(p));
                             c.values[i] = id(p + 9);
                         }
@@ -118,7 +123,7 @@ public final class HeapWho {
         for (Cls k = c; k != null; k = CLASSES.get(k.parent)) {
             ref |= k.name.equals("java.lang.ref.Reference");
             for (int i = 0; i < k.fields.length; i++) {
-                if (k.types[i] == 2 && !(k.name.equals("java.lang.ref.Reference"))) {
+                if (k.types[i] == 2 && !IGNORED.contains(k.fields[i]) && !(k.name.equals("java.lang.ref.Reference"))) {
                     at.add(off);
                     names.add(k.fields[i]);
                 }
@@ -132,9 +137,7 @@ public final class HeapWho {
     static int find(long id) { return id == 0 ? -1 : Arrays.binarySearch(ids, 0, count, id); }
 
     static void sort() {
-        Integer[] none = null;
-        long[] key = ids;
-        // Heap sort of two arrays at once would be slow: sort positions by radix instead
+        // Two arrays at once, 16 bits at a time
         long[] a = Arrays.copyOf(ids, count), b = Arrays.copyOf(offs, count), a2 = new long[count], b2 = new long[count];
         for (int shift = 0; shift < 48; shift += 16) {
             int[] n = new int[65537];
@@ -175,6 +178,7 @@ public final class HeapWho {
     }
 
     public static void main(String[] args) throws Exception {
+        IGNORED.addAll(Arrays.asList(args).subList(2, args.length));
         try (RandomAccessFile f = new RandomAccessFile(args[0], "r"); Arena arena = Arena.ofShared()) {
             m = f.getChannel().map(FileChannel.MapMode.READ_ONLY, 0, f.length(), arena);
             long p = 0;

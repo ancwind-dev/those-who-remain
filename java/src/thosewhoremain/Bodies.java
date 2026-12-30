@@ -59,6 +59,13 @@ public final class Bodies {
     /** The bodies taken away, as long as the memory still holds them: does the game go on with one? */
     private static final List<WeakReference<IsoPlayer>> GONE = new ArrayList<>();
 
+    /** The bodies taken away whose skeleton is still to be given back, and since when (System.nanoTime). */
+    private static final Map<IsoPlayer, Long> LEAVING = new IdentityHashMap<>();
+    /** The last frames with the body are drawn on another thread, so its skeleton goes back only after this. */
+    private static final long SKELETON_WAIT = 3_000_000_000L;
+    /** Still drawn after so long (its world was closed): forgotten without it. */
+    private static final long SKELETON_LOST = 60_000_000_000L;
+
     static String lastError;
     static long updates;
     /** Main thread time in updating and drawing our bodies. */
@@ -298,6 +305,7 @@ public final class Bodies {
 
     /** Outside of any update: nobody of ours may be taken for the player or be followed by the camera. */
     static void checkPlayer() {
+        if (!LEAVING.isEmpty()) returnSkeletons();
         if (BODIES.isEmpty()) return;
         if (isBody(IsoPlayer.getInstance()) || npcOf(IsoCamera.getCameraCharacter()) != null) leaks++;
         for (IsoPlayer p : IsoPlayer.players) if (isBody(p)) leaks++;
@@ -401,6 +409,7 @@ public final class Bodies {
     static void despawn(IsoPlayer body) {
         if (BODIES.remove(body) == null) return;
         body.getInventory().removeItemsFromProcessItems();
+        emptyHands(body);
         body.setSceneCulled(true);
         body.removeFromWorld();
         body.removeFromSquare();
@@ -410,12 +419,43 @@ public final class Bodies {
 
     /**
      * The game never takes a player out of these lists, it does so only for its zombies: with all it carries the body would
-     * stay in the memory for ever (seen in game, 0.0.4: 16 of 16). Its last sounds are still played, from another list.
+     * stay in the memory for ever (seen in game, 0.0.4 to 0.0.6: 16 of 16; tools/HeapWho.java names who holds them). Its
+     * last sounds are still played, from another list. What is left are a few scratch lists the game writes over by itself.
      */
     private static void letGo(IsoPlayer body) {
         body.getEmitter().unregister();
         FBORenderTracerEffects.getInstance().releaseWeaponTransform(body);
+        // A loaded body stands there under two numbers: its constructor's and the saved one
+        SurvivorDesc desc = body.getDescriptor();
+        IsoWorld.instance.survivorDescriptors.values().removeIf(d -> d == desc);
+        IsoGameCharacter.getSurvivorMap().values().removeIf(d -> d == desc);
+        LEAVING.put(body, System.nanoTime());
         GONE.add(new WeakReference<>(body));
+    }
+
+    /** What a body holds is on the game's list of working things until it is put down; no event for Lua, unlike equip. */
+    private static void emptyHands(IsoPlayer body) {
+        InventoryItem first = body.getPrimaryHandItem(), second = body.getSecondaryHandItem();
+        if (first != null) first.setEquipParent(null);
+        if (second != null && second != first) second.setEquipParent(null);
+    }
+
+    /** The game lends every character a skeleton and takes it back from zombies only (IsoZombie.resetForReuse). */
+    private static void returnSkeletons() {
+        long now = System.nanoTime();
+        for (Iterator<Map.Entry<IsoPlayer, Long>> it = LEAVING.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<IsoPlayer, Long> e = it.next();
+            long waited = now - e.getValue();
+            boolean drawn = e.getKey().hasActiveModel();
+            if (waited < SKELETON_WAIT || drawn && waited < SKELETON_LOST) continue;
+            it.remove();
+            if (drawn) continue;
+            try {
+                e.getKey().releaseAnimationPlayer();
+            } catch (Throwable t) {
+                Log.error("the skeleton of a removed body", t);
+            }
+        }
     }
 
     /** The memory gives up what nobody holds any more; not on this thread, it takes a moment. */
@@ -471,6 +511,7 @@ public final class Bodies {
             it.remove();
             if (!body.isDead()) {   // the dead are the game's own business: zombies eat them
                 body.getInventory().removeItemsFromProcessItems();
+                emptyHands(body);
                 Sight.forget(body);
             }
             letGo(body);

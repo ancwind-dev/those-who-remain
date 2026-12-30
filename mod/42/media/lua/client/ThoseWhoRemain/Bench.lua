@@ -12,7 +12,7 @@ local B = {
     SETTLE_MS = 5500,       -- models are loaded, all are on the way; the game keeps the sounds of the removed for 5 s
     MEASURE_MS = 6000,
     COLLECT_MS = 8000,      -- at the end: the memory is cleaned, and no removed body may be left in it
-    KEPT = 2,               -- but for so many: the game remembers the last one here and there
+    KEPT = 6,               -- but for so many: scratch lists of the game name the last few until it writes over them
     ROOM = { 2, 9 },        -- they stay so many tiles about the player
 }
 T.Bench = B
