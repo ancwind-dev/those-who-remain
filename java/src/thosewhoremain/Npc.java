@@ -77,6 +77,8 @@ final class Npc {
     /** Zombies between which and the body nothing blocks the sight; looked up again at this time. */
     final List<IsoZombie> inView = new ArrayList<>();
     long nextView;
+    /** ... by the clock on the wall. */
+    long viewedAt;
     /** How wide it sees at the moment, as a cosine, and the game's two eased values behind that: Sight.cone. */
     double cone = 1;
     float luma;

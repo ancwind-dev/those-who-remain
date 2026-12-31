@@ -109,14 +109,14 @@ function C.tick()
     local passed = math.min(250, now - c.at) / 1000
     c.at = now
     if getGameSpeed() == 0 then return end
-    c.seconds = c.seconds + passed
+    c.seconds = c.seconds + passed * getGameTime():getTrueMultiplier()
     local npc = c.npc
     if npc.removed or not here(npc) then return finish(c, "the NPC is gone") end
     if npc.dead or npc.body:isDead() then
         first(c, "Dead")
         return finish(c, "it died")
     end
-    if c.seconds < C.READY then return end
+    if c.seconds < C.READY then return T.Quiet.atMost(1) end
     if #c.runners == 0 then
         release(c)
         if #c.runners == 0 then return finish(c, "no zombie could be made") end
@@ -131,6 +131,8 @@ function C.tick()
     local key = s and STAGES[s.stage]
     if key == "Shut" and s.door and s.door:IsOpen() then key = "Open" end
     if key then first(c, key) end
+    -- The waiting may be shortened, but not what happens then
+    T.Quiet.atMost(key == "Hide" and not s.intruder and 2 or 1)
     if npc.breached then first(c, "In") end
     if o.kind == "fight" then first(c, "Fight") end
     if o.kind == "go" and (c.seen.Hide or c.seen.In) then first(c, "Back") end

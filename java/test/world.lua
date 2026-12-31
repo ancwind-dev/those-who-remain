@@ -11,6 +11,7 @@ function isClient() return false end
 function isServer() return false end
 function getTimestampMs() return now end
 function getGameSpeed() return gameSpeed end
+UIManager = { getSpeedControls = function() return { ButtonClicked = function(_, name) gameSpeed = assert(({ Play = 1, ["Fast Forward x 1"] = 2 })[name]) end } end }
 function getDebug() return true end
 function getText(key, ...) texts = (texts or 0) + 1 return key end
 seed = 7

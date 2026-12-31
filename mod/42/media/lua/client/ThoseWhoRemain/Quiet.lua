@@ -35,6 +35,13 @@ local function sweep(on)
     on.removed = on.removed + #strangers
 end
 
+-- Nobody can watch a fight at twenty times the speed: 1 as usual, 2 the first button for more
+function Q.atMost(speed)
+    if getGameSpeed() <= speed then return end
+    UIManager.getSpeedControls():ButtonClicked(speed == 1 and "Play" or "Fast Forward x 1")
+    T.note(nil, "quiet: time runs at speed " .. speed .. " again, for the test")
+end
+
 function Q.start()
     if Q.on then return end
     local player = getSpecificPlayer(0)

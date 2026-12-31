@@ -220,7 +220,7 @@ function S.step(npc, now, t)
         return false
     end
     if now >= (s.hearAt or 0) then
-        s.hearAt = now + S.HEAR_MS
+        s.hearAt = now + S.HEAR_MS / (P.hurry or 1)
         local heard, sound = RemainNative.heard(body, S.HEAR_TILES), RemainNative.sound(body)
         local inside = sound and sound.inside or false
         if inside then heard = math.max(1, heard) end

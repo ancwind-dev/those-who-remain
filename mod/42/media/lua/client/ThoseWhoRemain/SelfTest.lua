@@ -551,6 +551,7 @@ function S.tick()
     local passed = math.min(250, now - t.at) / 1000
     t.at = now
     if getGameSpeed() == 0 then return end
+    T.Quiet.atMost(1)
     t.seconds = t.seconds + passed
     if t.npc and (t.npc.dead or t.npc.body:isDead()) then
         t.fail = t.fail + 1

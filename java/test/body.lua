@@ -44,6 +44,7 @@ P.hold(npc)
 P.go(npc, square(20, 3, 0), "walk")
 tick(20)
 gameSpeed = 0 tick(1000) gameSpeed = 1
+gameSpeed = 40 tick(1) check(P.hurry == 4, "looks out more often when time flies") gameSpeed = 1
 check(J.problems == 0, "a pause is no problem")
 check(until_(function() return npc.order.kind == "hold" end, 3000), "goes on after it")
 
@@ -940,8 +941,10 @@ check(not T.Scene.start() and journal("scene: NoHouse") and not T.Quiet.on, "no 
 doors, wits, player.x, player.y, P.FAR_TILES = true, true, 60.5, 20.5, 68
 check(T.Scene.start() and not T.Scene.start() and not T.SelfTest.start(), "a scene")
 check(player.x > 80, "the player is put near it")
+gameSpeed = 3 tick(2) check(gameSpeed == 1, "not in a hurry")
 check(until_(function() return #zombies == 4 end, 400), "four of them")
 check(until_(function() return T.Scene.running.seen.Hide end, 3000) and T.Scene.running.seen.Shut and not door.open, "it hides")
+gameSpeed = 3 tick(2) check(gameSpeed == 2 and T.Scene.running, "the waiting may be shortened") gameSpeed = 1
 check(until_(function() return not T.Scene.running end, 9000) and journal("ran for the house yes, shut the door yes, hid yes, they broke in no, came back yes"), "ends by itself: " .. tostring(T.Scene.last))
 check(#zombies == 0 and #T.people == 0 and not T.Quiet.on and not player.ghost, "cleans up after the scene")
 door.open, player.x, player.y = nil, 60.5, 20.5

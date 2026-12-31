@@ -56,7 +56,9 @@ T.people = T.people or {}
 local clock, lastTick = 1000, 0
 local function passing()
     local real = getTimestampMs()
-    local times = math.max(1, math.min(P.MOST_TIMES, getGameTime():getTrueMultiplier()))
+    local fast = getGameTime():getTrueMultiplier()
+    local times = math.max(1, math.min(P.MOST_TIMES, fast))
+    P.hurry = math.max(1, fast / times)     -- the world is so many times faster still: look out so much more often
     clock = clock + math.max(0, math.min(P.LONGEST_TICK_MS, real - lastTick)) * times
     lastTick = real
     return clock

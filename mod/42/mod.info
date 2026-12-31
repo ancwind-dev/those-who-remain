@@ -1,7 +1,7 @@
 name=Those Who Remain
 id=ThoseWhoRemain
 author=anchorwind
-modversion=0.4.3
+modversion=0.4.4
 versionMin=42.23
 description=Prototype: the body of a survivor NPC that can fight hand to hand and with guns, and defends itself against zombies or hides from them in a house. Debug menu only, single player only. Requires ZombieBuddy.
 tags=Build 42

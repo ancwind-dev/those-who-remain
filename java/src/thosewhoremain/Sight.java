@@ -39,6 +39,8 @@ final class Sight {
     /** As far as this a zombie may notice a body, and the line between them is looked up so often. */
     private static final double VIEW_TILES = 20;
     private static final long VIEW_MS = 200;
+    /** With time sped up that is every frame: no more often than this by the clock on the wall. */
+    private static final long VIEW_REAL_MS = 30;
     /** A zombie that wants somebody else is written about only this close. */
     private static final double CLOSE_TILES = 4;
     /** One that is after somebody groans and stamps: heard so near without being seen, and a running one from further away. */
@@ -67,9 +69,10 @@ final class Sight {
             n.inView.clear();
             return;
         }
-        long now = System.currentTimeMillis();
-        if (now >= n.nextView) {
+        long now = Clock.millis(), real = System.currentTimeMillis();
+        if (now >= n.nextView && real - n.viewedAt >= VIEW_REAL_MS) {
             n.nextView = now + VIEW_MS;
+            n.viewedAt = real;
             n.inView.clear();
             for (IsoZombie z : cell.getZombieList()) {
                 if (distSq(z, body) < VIEW_TILES * VIEW_TILES && isEnemy(z, body) && sees(cell, body, z)) n.inView.add(z);

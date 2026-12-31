@@ -397,6 +397,7 @@ public final class RemainNative {
 
     /** Once per tick, from Lua. */
     public static void tick() {
+        Clock.tick();
         Bodies.checkPlayer();
         if (measuring) FRAMES.frame(System.nanoTime());
     }

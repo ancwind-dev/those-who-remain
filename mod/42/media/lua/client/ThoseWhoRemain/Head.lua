@@ -426,7 +426,7 @@ end
 -- A few times a second: may give a new order
 function H.step(npc, now)
     if asleep(npc) or now < (npc.nextMind or 0) then return end
-    npc.nextMind = now + H.LOOK_MS
+    npc.nextMind = now + H.LOOK_MS / (T.People.hurry or 1)
     notice(npc, now)
     local t = judge(npc, now)
     if #t.list == 0 and npc.order.kind == "hold" and not T.People.inBlow(npc.body) then return guard(npc, now) end

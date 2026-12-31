@@ -78,7 +78,7 @@ final class Fight {
 
     /** reach: not before the foe will be this near when the blow lands; 0: at once. */
     static void wish(Npc n, boolean shove, double reach) {
-        n.wish = System.nanoTime() + (reach > 0 ? AWAITED : WISH);
+        n.wish = Clock.nanos() + (reach > 0 ? AWAITED : WISH);
         n.shove = shove;
         n.reach = (float) reach;
     }
@@ -99,7 +99,7 @@ final class Fight {
 
     /** Eased a little, for the game moves its people in jerks. */
     private static void measure(Npc n, float far) {
-        long now = System.nanoTime();
+        long now = Clock.nanos();
         float passed = (now - n.farAt) / 1e9f;
         if (n.far < 0 || passed > 0.3f) n.closing = 0;
         else if (passed > 0.001f) n.closing += ((n.far - far) / passed - n.closing) * Math.min(1, passed / 0.08f);
@@ -117,8 +117,8 @@ final class Fight {
     }
 
     private static void learn(Npc n, HandWeapon weapon) {
-        float took = (System.nanoTime() - n.struck) / 1e9f;
-        if (took <= 0 || took > LONGEST) return;
+        float took = (Clock.nanos() - n.struck) / 1e9f;
+        if (Clock.times() > 1 || took <= 0 || took > LONGEST) return;
         LANDING.merge(weapon.getType(), took, (old, now) -> old + (now - old) * 0.3f);
     }
 
@@ -184,7 +184,7 @@ final class Fight {
         vars.justMoved = steps;
         n.moved = steps ? 0.5f : 0;
         if (n.wish != 0) {
-            if (System.nanoTime() > n.wish) n.wish = 0;
+            if (Clock.nanos() > n.wish) n.wish = 0;
             else if (faces && comes(n, body, far) && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
         }
         return true;
@@ -228,7 +228,7 @@ final class Fight {
         n.swings = true;
         // SwipeStatePlayer.enter plays these for a real player only
         if (body.isDoShove()) body.playSound(body.isAimAtFloor() ? "AttackStomp" : "AttackShove");
-        n.struck = System.nanoTime();
+        n.struck = Clock.nanos();
         if (gun != null && !body.isDoShove()) {
             n.note(String.format(Locale.ROOT, "shot %d at %.1f tiles with %s, %.0f of 100, at the %s", n.strikes, far, gun.getType(), chance,
                 n.head ? "head" : "chest"));
@@ -244,7 +244,7 @@ final class Fight {
     /** Hit in the moment of the blow, the swing never comes, and the game would wait for it for ever. */
     private static void freeStuck(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars) {
         if (!body.isAttackStarted() || body.isPerformingAttackAnimation() || body.isCurrentState(SwipeStatePlayer.instance())
-            || System.nanoTime() - n.struck < STUCK) return;
+            || Clock.nanos() - n.struck < STUCK) return;
         body.setAttackStarted(false);
         body.setInitiateAttack(false);
         body.setAttackType(AttackType.NONE);
