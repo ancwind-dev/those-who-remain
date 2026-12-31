@@ -67,6 +67,22 @@ public final class StoreRun {
         }
     }
 
+    /** The weapon goes up slower against a human: the blow lands REACT later, whatever the weapon and the frames. */
+    private static void raises() {
+        for (float duration : new float[] { 0.5f, 0.9f, 1.4f }) for (float own : new float[] { 0.8f, 1.2f }) for (float frame : new float[] { 0.004f, 0.016f, 0.05f }) {
+            float at = Raise.lands("Bob_Attack2H_Heavy01_Hit"), part = 0, time = 0;
+            while (part < at && time < 3) {
+                time += frame;
+                float speed = Raise.speed(part, at, duration, own, time - frame);
+                check(speed > 0 && speed <= own, "never faster than by itself");
+                part += speed * frame / duration;
+            }
+            float due = at * duration / own + Raise.REACT;
+            check(Math.abs(time - due) <= 2 * frame + 0.01f, "the blow lands after " + time + ", not " + due);
+        }
+        check(Raise.lands("Bob_AttackFloorStamp") == 0 && Raise.lands("Bob_IdleBat") == 0 && Raise.lands("Bob_AimShove") > 0, "knows a blow by its name");
+    }
+
     /** A step in the fighting stance: ahead is ahead, whichever way the body looks. The game's own class for the angle. */
     private static void steps() throws Exception {
         var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
@@ -126,6 +142,7 @@ public final class StoreRun {
     public static void main(String[] args) throws Exception {
         skeletons();
         steps();
+        raises();
         Path folder = Files.createTempDirectory("twrstore");
         try {
             run(folder);

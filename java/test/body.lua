@@ -186,6 +186,20 @@ fire("OnWeaponHitCharacter", player, a.body, player.hand, 1) tick(8)
 check(a.order.reel > 0 and (a.body.ahead == -1 or RemainNative.striking(a.body)) and a.order.blows > 0, "gives ground when hit")
 n0 = a.body.strikes
 check(until_(function() return a.body.strikes > n0 end, 400), "and strikes back")
+-- Hit while it raises the weapon, or has just made up its mind to: nothing comes of that blow
+harmless = nil
+player.health = 1000
+check(until_(function() return (a.body.swing or 0) > 20 end, 2000), "raises the weapon")
+local whole, came = player.health, a.body.landed
+fire("OnWeaponHitCharacter", player, a.body, player.hand, 1)
+check(until_(function() return not RemainNative.striking(a.body) end, 200) and player.health == whole and a.body.landed == came, "a hit breaks off its blow")
+a.body.wish = 20
+fire("OnWeaponHitCharacter", player, a.body, player.hand, 1)
+check(not a.body.wish, "and the one it was about to begin")
+check(until_(function() return (a.body.swing or 0) > 20 end, 2000), "raises it again")
+fire("OnWeaponHitCharacter", player, a.body, player.hand, 1)
+check(until_(function() return player.health < whole end, 200), "but not two blows in a row")
+player.health, harmless = 100, true
 player.x, harmless = 75, nil
 -- Out of breath: keeps away, but not for ever; with its back to the wall it strikes
 harmless, player.god = true, nil

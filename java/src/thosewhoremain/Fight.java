@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Locale;
 import zombie.AttackType;
 import zombie.CombatManager;
+import zombie.GameTime;
 import zombie.ai.AIBrainPlayerControlVars;
 import zombie.ai.states.PlayerHitReactionState;
 import zombie.ai.states.SwipeStatePlayer;
@@ -67,6 +68,7 @@ final class Fight {
         vars.initiateAttack = body.isInitiateAttack();
         vars.aiming = false;
         freeStuck(n, body, vars);
+        Raise.update(n, body, GameTime.getInstance().getTimeDelta());
         if (n.swings && !striking(body)) {
             n.swings = false;
             n.low = false;
@@ -91,6 +93,10 @@ final class Fight {
             dx /= far;
             dy /= far;
         }
+        if (n.swings && n.raises) {
+            dx = n.swingX;
+            dy = n.swingY;
+        }
         vars.aiming = true;
         vars.running = false;
         body.setForwardDirection(dx, dy);
@@ -105,7 +111,7 @@ final class Fight {
         n.moved = steps ? 0.5f : 0;
         if (n.wish != 0) {
             if (System.nanoTime() > n.wish) n.wish = 0;
-            else if (faces && ready(body)) strike(n, body, vars, far);
+            else if (faces && ready(body)) strike(n, body, vars, far, dx, dy);
         }
         return true;
     }
@@ -128,7 +134,7 @@ final class Fight {
         return !body.isAttackStarted() && body.getRecoilDelay() <= 0 && body.getMeleeDelay() <= 0 && body.CanAttack();
     }
 
-    private static void strike(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars, float far) {
+    private static void strike(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars, float far, float dx, float dy) {
         n.wish = 0;
         if (n.shove) body.setDoShove(true);
         n.low = Down.posture(n.foe) == Down.LIES;
@@ -143,6 +149,11 @@ final class Fight {
         }
         n.strikes++;
         n.swings = true;
+        n.broken = false;
+        n.raises = n.foe instanceof IsoPlayer;
+        n.raised = 0;
+        n.swingX = dx;
+        n.swingY = dy;
         // SwipeStatePlayer.enter plays these for a real player only
         if (body.isDoShove()) body.playSound(body.isAimAtFloor() ? "AttackStomp" : "AttackShove");
         n.struck = System.nanoTime();
@@ -151,6 +162,21 @@ final class Fight {
             body.isDoShove() ? body.isAimAtFloor() ? "a stomp" : "a shove" : held == null ? "bare hands" : held.getType(),
             n.low ? n.hips ? ", at its body" : ", at its head" : "",
             body.isCriticalHit() ? ", a critical one" : ""));
+    }
+
+    /** Somebody has hit it: no blow of its own now, and the one it was raising the weapon for comes to nothing. */
+    static void flinch(Npc n) {
+        n.wish = 0;
+        if (!n.swings) return;
+        if (n.stubborn) {
+            n.note(String.format(Locale.ROOT, "hit, but blow %d goes on: the last one was broken off", n.strikes));
+            return;
+        }
+        n.swings = false;
+        n.low = false;
+        n.broken = true;
+        n.stubborn = true;
+        n.note(String.format(Locale.ROOT, "blow %d is broken off: I was hit first", n.strikes));
     }
 
     /** Hit in the moment of the blow, the swing never comes, and the game would wait for it for ever. */
@@ -170,10 +196,12 @@ final class Fight {
     /** What SwipeStatePlayer does for a real player when the weapon has come to where the blow lands: whom does it meet? */
     static void lands(Npc n, IsoPlayer body, SwipeStatePlayer swing, AttackType type) {
         if (body.get(SwipeStatePlayer.ATTACKED)) return;    // once for each blow
+        if (n.broken) return;
         CombatManager combat = CombatManager.getInstance();
         HandWeapon weapon = combat.getWeapon(body);
         if (weapon == null || weapon.hasTag(ItemTag.FAKE_WEAPON)) return;
         n.swings = false;
+        n.stubborn = false;
         n.met = "";
         IsoZombie prey = n.foe instanceof IsoZombie z ? z : null;
         float health = prey == null ? 0 : prey.getHealth();

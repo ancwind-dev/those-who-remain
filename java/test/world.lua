@@ -198,7 +198,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 8 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 9 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -228,6 +228,7 @@ RemainNative = {
     end,
     step = function(b, ahead, side) assert(ahead and side) b.ahead, b.side = ahead, side end,
     strike = function(b, shove) assert(type(shove) == "boolean") b.wish, b.shove = 20, shove end, strikes = function(b) return b.strikes or 0 end, landed = function(b) return b.landed or 0 end,
+    flinch = function(b) b.wish = nil if (b.swing or 0) > 15 and not b.stubborn then b.broken, b.stubborn = true, true end end,
     striking = function(b) return (b.swing or 0) > 0 end, clearWay = function(b, foe) return (b.x >= 100) == (foe.x >= 100) end,
     equip = function(b, item, both) b.hand = item if both then b.other = item end end,
     outfitForNow = function(o) return o .. "_Late" end, wearOut = function() end,
@@ -269,6 +270,8 @@ local function fight(b)
     b.delay = math.max(0, (b.delay or 0) - 1)
     if (b.swing or 0) > 0 then
         b.swing = b.swing - 1
+        if b.swing == 15 and b.broken then return end
+        if b.swing == 15 then b.stubborn = nil end
         if b.swing == 15 and not harmless then b.landed = (b.landed or 0) + 1 end
         if b.swing == 15 and foe and not foe.god then
             local gap = math.sqrt((foe.x - b.x) ^ 2 + (foe.y - b.y) ^ 2)
@@ -296,7 +299,7 @@ local function fight(b)
     end
     if b.wish then
         b.wish = b.wish - 1
-        if b.delay == 0 then b.wish, b.swing, b.strikes = nil, 30, (b.strikes or 0) + 1 fire("OnWeaponSwing", b, b.hand) elseif b.wish == 0 then b.wish = nil end
+        if b.delay == 0 then b.wish, b.swing, b.broken, b.strikes = nil, 30, nil, (b.strikes or 0) + 1 fire("OnWeaponSwing", b, b.hand) elseif b.wish == 0 then b.wish = nil end
     end
 end
 

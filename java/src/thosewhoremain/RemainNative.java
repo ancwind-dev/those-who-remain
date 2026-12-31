@@ -18,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 8;
+    public static final int API_VERSION = 9;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -139,6 +139,12 @@ public final class RemainNative {
     public static void strike(IsoPlayer body, boolean shove) {
         Npc n = Bodies.npc(body);
         if (n != null) Fight.wish(n, shove);
+    }
+
+    /** It has been hit: call at once. A blow it was about to deal, or was raising the weapon for, comes to nothing. */
+    public static void flinch(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        if (n != null) Fight.flinch(n);
     }
 
     /** How often it has struck so far. */

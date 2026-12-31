@@ -172,12 +172,15 @@ local function exchange(npc, o, now, gap)
     if posture ~= "falls" then o.fallAt = nil else o.fallAt = o.fallAt or now end
     if posture == "falls" and now - o.fallAt > F.FALL then posture = "stands" end
     if posture == "stands" then o.low = nil end
-    if o.struck then o.struck, o.reel = nil, now + ZombRand(F.REEL[1], F.REEL[2]) end
+    if o.struck then o.struck, o.reel, o.hurt = nil, now + ZombRand(F.REEL[1], F.REEL[2]), true end
+    if o.hurt and not striking then o.hurt, o.pause = nil, now end
     if striking then
-        o.pause = now + ZombRand(F.PAUSE[1], F.PAUSE[2])
+        -- Hit during the blow: anger, not another pause on top of the reeling
+        o.pause = o.hurt and now or now + ZombRand(F.PAUSE[1], F.PAUSE[2])
         o.side = ZombRand(4) - 1
         if o.side > 1 then o.side = 0 end
-        if posture == "stands" and gap > reach * 0.8 then ahead = 1 end
+        -- A human may step back out of a blow: it is not followed until the weapon has come down
+        if posture == "stands" and gap > reach * 0.8 and instanceof(foe, "IsoZombie") then ahead = 1 end
     elseif now < o.reel then
         ahead, side = -1, o.side
     elseif posture == "lies" then
@@ -283,6 +286,7 @@ Events.OnWeaponHitCharacter.Add(function(from, to, weapon, damage)
         T.note(by, "hit " .. F.nameOf(to) .. ": " .. how)
     end
     if hurt then
+        if from ~= to then RemainNative.flinch(to) end
         if hurt.order.kind == "fight" then
             hurt.order.blows = hurt.order.blows + 1
             hurt.order.struck = true
