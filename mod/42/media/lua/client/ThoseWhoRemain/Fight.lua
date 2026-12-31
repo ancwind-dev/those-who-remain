@@ -1,5 +1,6 @@
 -- Fighting hand to hand, the way an experienced player does it: run up, raise the weapon a few steps away, close in, strike,
 -- step back while the arms recover, round the foe a little, in again; out of breath: keep away for a while.
+-- Against somebody who reaches further it does not wait outside but goes in close. With a gun in the hand: Guns.lua.
 -- Every weapon has its own distance: too close for it and the game makes a shove of the blow, so it makes room first. And it
 -- wears out: one that is nearly done is spared, and when it breaks the fight goes on with what is left in the hands.
 -- Here it is decided a few times a second what to do. The stance itself, every step and the blow are carried out in Java
@@ -8,6 +9,7 @@
 
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Arms"
+require "ThoseWhoRemain/Guns"
 
 local T = ThoseWhoRemain
 local F = {
@@ -36,6 +38,11 @@ local F = {
     REEL = { 250, 600 },    -- ms after a blow has hit it: back, and no blow of its own; then it strikes back
     BACK = 0.3,             -- while waiting stay so far out of one's own reach, and out of a human foe's ...
     LOOSE = 0.8,            -- ... and no further
+    SHORTER = 0.12,         -- a human foe reaches so much further, or has a gun: waiting out of reach only gives them free blows.
+    RUSH = 1.5,             -- Run up to so close ...
+    RUSH_FAR = 2.2,         -- ... again when they get away so far ...
+    RUSH_PAUSE = { 30, 250 },   -- ... stay on them, and strike as soon as the arms can
+    RUSH_REEL = { 80, 220 },
     BREATHLESS = 3,         -- the game's sign for being out of breath, from this level on ...
     REST = 7000,            -- ... keep away for so long ...
     REST_TILES = 1.5,
@@ -67,6 +74,17 @@ local function rangeOf(weapon)
     return weapon and math.min(weapon:getMinRange() + F.TIGHT, far - F.WINDOW) or 0, far
 end
 
+-- The foe has the longer arm: the place to be is right in front of them
+local function short(body, foe, bare)
+    if instanceof(foe, "IsoZombie") then return false end
+    if T.Guns.inHand(foe) then return true end
+    local _, mine = rangeOf(not bare and inHand(body) or nil)
+    local _, his = rangeOf(inHand(foe))
+    return his - mine > F.SHORTER
+end
+
+local function between(range) return ZombRand(range[1], range[2]) end
+
 local function outline(weapon)
     return weapon and string.format("%s %d/%d", weapon:getType(), weapon:getCondition(), weapon:getConditionMax()) or "nothing"
 end
@@ -74,7 +92,7 @@ end
 -- The game wears the weapon out and takes a broken one out of the hands, often leaving a handle or half of it there. What
 -- there is to it is to notice: the distance to keep, the way to finish somebody, and the journal. Another weapon: Arms.lua
 local function watchWeapon(npc, o)
-    local weapon = inHand(npc.body)
+    local weapon = inHand(npc.body) or T.Guns.inHand(npc.body)
     local worn = weapon and weapon:getCondition()
     if o.armed == nil then
         T.note(npc, "I fight with " .. outline(weapon))
@@ -106,8 +124,9 @@ end
 
 -- How it went, in words
 function F.score(npc, o, now)
-    return string.format("%d strikes, %d came through, %d hit, was hit %d times, %.0f s, health %.0f, in hand %s", RemainNative.strikes(npc.body) - (o.first or 0),
-        RemainNative.landed(npc.body) - (o.landed or 0), o.hits, o.blows, (now - (o.since or now)) / 1000, npc.body:getBodyDamage():getOverallBodyHealth(), outline(inHand(npc.body)))
+    return string.format("%d strikes, %d came through, %d hit, was hit %d times, %.0f s, health %.0f, in hand %s%s", RemainNative.strikes(npc.body) - (o.first or 0),
+        RemainNative.landed(npc.body) - (o.landed or 0), o.hits, o.blows, (now - (o.since or now)) / 1000, npc.body:getBodyDamage():getOverallBodyHealth(), outline(inHand(npc.body) or T.Guns.inHand(npc.body)),
+        (o.shots or 0) > 0 and string.format(", %d shots", o.shots) or "")
 end
 
 local function setStance(npc, o, on)
@@ -215,6 +234,9 @@ local function exchange(npc, o, now, gap, room)
         local _, his = rangeOf(inHand(foe))
         guard = math.max(guard, his)
     end
+    local rush = not room and short(body, foe, bare)
+    if rush and not o.rushes then T.note(npc, o.name .. " reaches further than I do: I go in close") end
+    o.rushes = rush
     local striking = RemainNative.striking(body)
     local ready = not striking and body:getMeleeDelay() <= 0
     local ahead, side = 0, 0
@@ -223,16 +245,16 @@ local function exchange(npc, o, now, gap, room)
     if posture == "falls" and now - o.fallAt > F.FALL then posture = "stands" end
     if posture == "stands" then o.low = nil end
     if gap >= near then o.tight = nil end
-    if o.struck then o.struck, o.reel, o.hurt = nil, now + ZombRand(F.REEL[1], F.REEL[2]), true end
+    if o.struck then o.struck, o.reel, o.hurt = nil, now + between(rush and F.RUSH_REEL or F.REEL), true end
     if o.hurt and not striking then o.hurt, o.pause = nil, now end
     if striking then
         -- Hit during the blow: anger, not another pause on top of the reeling
-        o.pause = o.hurt and now or now + ZombRand(F.PAUSE[1], F.PAUSE[2])
+        o.pause = o.hurt and now or now + between(rush and F.RUSH_PAUSE or F.PAUSE)
         o.side = ZombRand(4) - 1
         if o.side > 1 then o.side = 0 end
         if posture == "stands" then ahead = gap > math.max((near + reach) / 2, reach * 0.8) and 1 or gap < near and -1 or 0 end
     elseif now < o.reel then
-        ahead, side = -1, o.side
+        ahead, side = rush and (gap > reach and 1 or 0) or -1, o.side
     elseif posture == "lies" then
         ahead = finish(npc, o, now, ready)
     elseif posture == "falls" then
@@ -242,7 +264,8 @@ local function exchange(npc, o, now, gap, room)
     elseif now < o.rest then
         if gap < guard + F.REST_TILES then ahead = -1 end
     elseif now < o.pause or not ready then
-        if gap < guard + F.BACK then ahead = -1 elseif gap > guard + F.LOOSE then ahead = 1 end
+        if rush then ahead = gap > reach and 1 or gap < near and -1 or 0
+        elseif gap < guard + F.BACK then ahead = -1 elseif gap > guard + F.LOOSE then ahead = 1 end
         side = o.side
         if gap <= reach then o.pause = math.min(o.pause, now + F.FLINCH) end
     elseif gap < near and now - (o.tight or now) < F.ROOM then
@@ -296,6 +319,7 @@ function F.step(npc, now, halt)
     breath(npc, o, now)
     local gap, stands = T.People.distance(body, foe:getX(), foe:getY()), RemainNative.posture(foe) == "stands"
     local arms = T.Arms.draw(npc, now, gap, stands)
+    local gun = T.Guns.inHand(body)
     if arms == "drawing" then
         -- Backwards, if anything, and the eyes on the foe
         if o.stance then RemainNative.step(body, stands and gap < F.NEAR and -1 or 0, 0) end
@@ -305,7 +329,14 @@ function F.step(npc, now, halt)
         setStance(npc, o, false)
         return "fetch"
     end
-    local most = now < o.rest and F.FAR * 2 or o.stance and F.FAR or F.NEAR
+    if not arms and stands and gun and T.Guns.good(npc, gun, now) then
+        if T.Guns.step(npc, o, gun, now, gap, setStance, halt, cornered) then return "near" end
+        setStance(npc, o, false)
+        if npc.pace ~= "run" then T.People.setPace(npc, "run") end
+        return "far"
+    end
+    local rush = stands and short(body, foe)
+    local most = now < o.rest and F.FAR * 2 or o.stance and (rush and F.RUSH_FAR or F.FAR) or rush and F.RUSH or F.NEAR
     if gap <= most and RemainNative.clearWay(body, foe) then
         if not o.stance then
             halt(npc)

@@ -26,6 +26,7 @@ import zombie.characters.SurvivorFactory;
 import zombie.characters.animals.IsoAnimal;
 import zombie.characters.component.AIComponent;
 import zombie.characters.component.CharacterInputComponent;
+import zombie.core.physics.BallisticsController;
 import zombie.core.skinnedmodel.advancedanimation.AdvancedAnimator;
 import zombie.core.skinnedmodel.advancedanimation.AnimLayer;
 import zombie.core.skinnedmodel.advancedanimation.SubLayerSlot;
@@ -374,6 +375,43 @@ public final class Bodies {
         }
     }
 
+    /** With a gun raised: AimHook. The body was turned to its foe in Fight.controls and stays like that, the barrel level. */
+    public static boolean aimsItself(IsoPlayer body) {
+        if (npcOf(body) == null) return false;
+        Hooks.aim++;
+        body.setTargetVerticalAimAngle(0);
+        return true;
+    }
+
+    public static void aimed(BallisticsController barrel) {
+        if (BODIES.isEmpty()) return;
+        for (Map.Entry<IsoPlayer, Npc> e : BODIES.entrySet()) {
+            if (e.getKey().getBallisticsController() != barrel) continue;
+            try {
+                Shot.aim(e.getValue(), e.getKey(), barrel);
+            } catch (Throwable t) {
+                Log.error("taking aim", t);
+            }
+            return;
+        }
+    }
+
+    /** ChanceHook: only number 0 is lit. */
+    public static void chanceBegins(IsoGameCharacter by) {
+        Npc n = npcOf(by);
+        if (n == null || n.savedIndex >= 0) return;
+        Hooks.chance++;
+        n.savedIndex = ((IsoPlayer) by).playerIndex;
+        ((IsoPlayer) by).playerIndex = 0;
+    }
+
+    public static void chanceEnds(IsoGameCharacter by) {
+        Npc n = npcOf(by);
+        if (n == null || n.savedIndex < 0) return;
+        ((IsoPlayer) by).playerIndex = n.savedIndex;
+        n.savedIndex = -1;
+    }
+
     private static Npc npcOf(IsoGameCharacter character) {
         return BODIES.isEmpty() || !(character instanceof IsoPlayer body) ? null : BODIES.get(body);
     }
@@ -505,7 +543,10 @@ public final class Bodies {
         body.getInventory().removeItemsFromProcessItems();
         emptyHands(body);
         body.setSceneCulled(true);
+        BallisticsController barrel = body.getBallisticsController();
         body.removeFromWorld();
+        // It goes back to the pool and still knows whose it was
+        if (barrel != null && body.getBallisticsController() == null) barrel.setIsoGameCharacter(null);
         body.removeFromSquare();
         Sight.forget(body);
         letGo(body);

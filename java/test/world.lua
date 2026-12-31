@@ -15,9 +15,10 @@ function getDebug() return true end
 function getText(key, ...) texts = (texts or 0) + 1 return key end
 seed = 7
 function ZombRand(a, b)
-    seed = (seed * 1103 + 12345) % 65536
-    if b then return a + seed % math.max(1, b - a) end
-    return seed % a
+    seed = (seed * 1109 + 12345) % 65536
+    local n = math.floor(seed / 16)     -- the low bits go round in tiny circles
+    if b then return a + n % math.max(1, b - a) end
+    return n % a
 end
 function instanceof(o, class) return o ~= nil and o.class == class end
 function list(t) return { size = function() return #t end, get = function(_, i) return t[i + 1] end } end
@@ -116,29 +117,41 @@ end
 
 ----- things -----
 Perks = { Fitness = "Fitness", Strength = "Strength", Nimble = "Nimble", Axe = "Axe", Blunt = "Blunt", SmallBlunt = "SmallBlunt", LongBlade = "LongBlade",
-    SmallBlade = "SmallBlade", Spear = "Spear" }
+    SmallBlade = "SmallBlade", Spear = "Spear", Aiming = "Aiming", Reloading = "Reloading" }
+loot = 1.2
+function getSandboxOptions() return { getOptionByName = function(_, name) assert(name == "RangedWeaponLootNew") return { getValue = function() return loot end } end } end
 WeaponCategory = { AXE = "a", BLUNT = "b", SMALL_BLUNT = "sb", LONG_BLADE = "lb", SMALL_BLADE = "s", SPEAR = "sp" }
 MoodleType = { ENDURANCE = "breath" }
 ItemBodyLocation = { SHOES = "shoes" }
 ISHotbarAttachDefinition = { { type = "SmallBeltLeft", animset = "belt left", attachments = { Knife = "Belt Left Upside" } },
+    { type = "HolsterRight", animset = "holster right", attachments = { Holster = "Holster Right" } },
     { type = "Back", animset = "back", attachments = { BigWeapon = "Big Weapon On Back" } }, replacements = {} }
 ISInventoryPage = {}
 damages = { BaseballBat = 1, Crowbar = 0.9, HandAxe = 1.1, HuntingKnife = 0.9, Knife = 0.9, Machete = 1.3, Hammer = 0.75, Spear = 1.2, Handle = 0.4, KitchenKnife = 0.5,
-    Nightstick = 0.85, MeatCleaver = 0.6, Screwdriver = 0.5, Pistol = 0.8, Fork = 0.1 }
+    Nightstick = 0.85, MeatCleaver = 0.6, Screwdriver = 0.5, Pistol = 0.8, Shotgun = 1.9, Fork = 0.1 }
 function instanceItem(name)
     local kind = name:gsub("^Base%.", "")
     if kind == "Nonsense" then return nil end
-    local gun, cloth = kind == "Pistol", damages[kind] == nil
-    return { class = cloth and "InventoryItem" or "HandWeapon", getMinDamage = function() return damages[kind] end, getMaxDamage = function() return damages[kind] end,
-        getContainer = function(s) return s.box end, getAttachmentType = function() return kind == "HuntingKnife" and "Knife" or nil end,
-        getAttachmentsProvided = function() return kind == "Jacket" and list({ "SmallBeltLeft" }) or nil end, getAttachmentReplacement = function() return nil end,
+    local gun, cloth = kind == "Pistol" or kind == "Shotgun", damages[kind] == nil
+    local clip = kind == "Pistol"
+    return { isAimedFirearm = function() return gun end, getAmmoType = function() return { getItemKey = function() return clip and "Base.Bullets9mm" or "Base.Shells" end } end,
+        getMagazineType = function() return clip and "Base.9mmClip" or nil end, getMaxAmmo = function() return clip and 15 or 5 end, getAmmoPerShoot = function() return 1 end,
+        getCurrentAmmoCount = function(s) return s.rounds or 0 end, setCurrentAmmoCount = function(s, n) assert(n == math.floor(n) and n >= 0 and n <= 15) s.rounds = n end,
+        haveChamber = function() return true end, isRoundChambered = function(s) return s.chamber == true end, setRoundChambered = function(s, on) s.chamber = on end,
+        isContainsClip = function(s) return s.clip == true end, setContainsClip = function(s, on) s.clip = on end, isJammed = function(s) return s.jam == true end,
+        isSelectFire = function() return clip end, getFireMode = function(s) return s.mode or "Auto" end, setFireMode = function(s, m) s.mode = m end,
+        getFireModePossibilities = function() return { contains = function(_, m) return m == "Single" end } end, getAimingTime = function() return 25 end,
+        getMaxSightRange = function(_, b) assert(b) return 6 end,
+        getBestMagazine = function(_, b) local best for _, i in ipairs(b.things) do if i.kind == "9mmClip" and (not best or i.rounds > best.rounds) then best = i end end return best end, class = cloth and "InventoryItem" or "HandWeapon", getMinDamage = function() return damages[kind] end, getMaxDamage = function() return damages[kind] end,
+        getContainer = function(s) return s.box end, getAttachmentType = function() return kind == "HuntingKnife" and "Knife" or clip and "Holster" or gun and "Rifle" or nil end,
+        getAttachmentsProvided = function() return kind == "Jacket" and list({ "SmallBeltLeft" }) or kind == "HolsterSimple" and list({ "HolsterRight" }) or nil end, getAttachmentReplacement = function() return nil end,
         getEquipSound = function() return "draw" end, getActualWeight = function() return 1.5 end, getWorldItem = function(s) return s.world end,
         setWorldItem = function(s, w) s.world = w end, setAttachedSlot = function() end, setAttachedSlotType = function() end, setAttachedToModel = function() end, kind = kind, getType = function() return kind end, isRanged = function() return gun end,
         isBroken = function(s) return s.broken == true end, getConditionMax = function() return 10 end, getCondition = function(s) return s.left or 10 end, setCondition = function(s, v) assert(v >= 0 and v <= 10) s.left, s.broken = v, v == 0 end,
-        getMaxRange = function(s) return s.far or 1.25 end, getMinRange = function(s) return s.near or 0.61 end, getScriptItem = function() return { containsWeaponCategory = function(_, c) assert(c) return c == "lb" end } end,
-        isTwoHandWeapon = function() return kind == "BaseballBat" end }
+        getMaxRange = function(s) return gun and 15 or s.far or 1.25 end, getMinRange = function(s) return s.near or 0.61 end, getScriptItem = function() return { containsWeaponCategory = function(_, c) assert(c) return c == "lb" end } end,
+        isTwoHandWeapon = function() return kind == "BaseballBat" or kind == "Shotgun" end }
 end
-AttachedWeaponDefinitions = { attachedWeaponCustomOutfit = { Survivalist02_Late = { weapons = { { weapons = { "Base.Pistol" } }, { weapons = { "Base.Bedroll" } },
+AttachedWeaponDefinitions = { attachedWeaponCustomOutfit = { Survivalist02_Late = { weapons = { { weapons = { "Base.Pistol" }, ensureItem = "Base.HolsterSimple" }, { weapons = { "Base.Bedroll" } },
     { weapons = { "Base.Nonsense", "Base.Machete" } }, {} } } } }
 
 -- What holds things: a body's pockets, a corpse
@@ -148,6 +161,7 @@ function box(things)
     b = { AddItem = function(s, item) if type(item) == "string" then item = instanceItem(item) end item.box = s table.insert(things, item) return item end,
         Remove = function(_, item) for i = #things, 1, -1 do if things[i] == item then table.remove(things, i) item.box = nil end end end,
         contains = function(_, item) return item.box == b end, getItems = function() return list(things) end, isInCharacterInventory = function(_, c) return c:getInventory() == b end,
+        getItemCountRecurse = function(_, key) local n = 0 for _, i in ipairs(things) do if "Base." .. i.kind == key then n = n + 1 end end return n end,
         hasRoomFor = function() return not full end, getCapacityWeight = function() return 6 end, getMaxWeight = function() return 12 end,
         getAllEvalRecurse = function(_, f) local found = {} for _, item in ipairs(things) do if f(item) then table.insert(found, item) end end return list(found) end }
     for _, item in ipairs(things) do item.box = b end
@@ -174,7 +188,7 @@ function newBody(x, y, z)
         getSecondaryHandItem = function(s) return s.other end, setSecondaryHandItem = function(s, i) s.other = i end,
         getPerkLevel = function(_, perk) assert(perk) return skills[perk] or 0 end, setPerkLevelDebug = function(_, perk, level) assert(perk) skills[perk] = level end,
         getXp = function() return { setXPToLevel = function(_, perk, level) assert(skills[perk] == level) end } end, skills = skills,
-        isOnFloor = function(s) return s.down == true end, isGodMod = function(s) return s.god == true end, getMeleeDelay = function(s) return s.delay or 0 end,
+        isOnFloor = function(s) return s.down == true end, isGodMod = function(s) return s.god == true end, getMeleeDelay = function(s) return s.delay or 0 end, getAimingDelay = function(s) return s.blur or 25 end,
         getMoodles = function(s) return { getMoodleLevel = function(_, m) assert(m == "breath") return s.tired or 0 end } end,
         Kill = function(s) s.health = 0 end, getClimbingFailChanceInt = function() return 5 end,
         getDescriptor = function() return { getForename = function() return "Ann" end, getSurname = function() return "Lee" end,
@@ -220,8 +234,42 @@ local function cut(c)
     current[c] = nil
     if a and a.begun then a:stop() end
 end
-ISTimedActionQueue = { queues = {}, clear = function(c) cut(c) end, add = function(a) current[a.character] = a end,
+ISTimedActionQueue = { queues = setmetatable({}, { __index = function(_, c) return { queue = { current[c] } } end }), clear = function(c) cut(c) end, add = function(a) current[a.character] = a end,
     hasAction = function(a) return current[a.character] == a end }
+-- Loading and racking as ISReloadWeaponAction and ISRackFirearm do it, in one go
+local function handle(b, gun, does)
+    local a = ISBaseTimedAction.new(setmetatable({ Type = "gun" }, { __index = ISBaseTimedAction }), b)
+    a = setmetatable({ character = b, maxTime = 40, Type = "gun", isValid = function() return b.hand == gun end }, { __index = ISBaseTimedAction })
+    a.perform = function(s) if not clumsy then does() end ISBaseTimedAction.perform(s) end
+    return a
+end
+local function rack(gun)
+    gun.jam = nil
+    if not gun.chamber and gun.rounds > 0 then gun.chamber, gun.rounds = true, gun.rounds - 1 end
+end
+ISRackFirearm = { new = function(_, b, gun)
+    local a = handle(b, gun, function() racked = (racked or 0) + 1 rack(gun) end)
+    a.Type = "ISRackFirearm"
+    return a
+end }
+ISReloadWeaponAction = { canShoot = function(b, gun) assert(b) return gun.chamber == true and not gun.jam end,
+    BeginAutomaticReload = function(b, gun)
+        ISTimedActionQueue.add(handle(b, gun, function()
+            loadings = (loadings or 0) + 1
+            local magazine, mine = gun:getBestMagazine(b), b:getInventory()
+            if gun:getMagazineType() then
+                if gun.clip then mine:AddItem("Base.9mmClip").rounds = gun.rounds or 0 end
+                gun.rounds, gun.clip = magazine.rounds, true
+                mine:Remove(magazine)
+            else
+                while gun.rounds < 5 and mine:getItemCountRecurse("Base.Shells") > 0 do
+                    for _, i in ipairs(b.things) do if i.kind == "Shells" then mine:Remove(i) break end end
+                    gun.rounds = gun.rounds + 1
+                end
+            end
+            rack(gun)
+        end))
+    end }
 local function act(c, a)
     if (c.swing or 0) > 0 or c.shaken then cut(c) return end      -- as the game does in every frame of a blow: SwipeStatePlayer.execute
     if not a:isValid() then cut(c) return end
@@ -254,7 +302,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 11 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 12 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -288,7 +336,13 @@ RemainNative = {
     end,
     step = function(b, ahead, side) assert(ahead and side) b.ahead, b.side = ahead, side end,
     strike = function(b, shove) assert(type(shove) == "boolean") b.wish, b.shove = 20, shove end, strikes = function(b) return b.strikes or 0 end, landed = function(b) return b.landed or 0 end,
-    striking = function(b) return (b.swing or 0) > 0 end, clearWay = function(b, foe) return (b.x >= 100) == (foe.x >= 100) end,
+    striking = function(b) return (b.swing or 0) > 0 end, chance = function(b, foe)
+        local gap = math.sqrt((foe.x - b.x) ^ 2 + (foe.y - b.y) ^ 2)
+        if (b.x >= 100) ~= (foe.x >= 100) or gap > 15 or hidden then return -1 end
+        return math.max(5, math.min(95, 90 - gap * 5 - (b.blur or 25)))
+    end,
+    putOn = function(b, cloth) table.insert(b.worn, cloth) if cloth.box ~= b:getInventory() then b:getInventory():AddItem(cloth) end end,
+    clearWay = function(b, foe) return (b.x >= 100) == (foe.x >= 100) end,
     equip = function(b, item, both)
         assert(not item or item.box == b:getInventory(), "holds what it does not have")
         if b.other and (both or b.other == b.hand or b.other == item) then b.other = nil end
@@ -336,12 +390,20 @@ end
 local function fight(b)
     local foe = b.foe
     b.delay = math.max(0, (b.delay or 0) - 1)
+    b.blur = foe and math.max(0, (b.blur or 25) - 0.6) or 25
+    local shot = b.hand and b.hand:isRanged() and not b.shove
     if (b.swing or 0) > 0 then
         b.swing = b.swing - 1
         if b.swing == 15 and not harmless then b.landed = (b.landed or 0) + 1 end
         if b.swing == 15 and foe and not foe.god then
             local gap = math.sqrt((foe.x - b.x) ^ 2 + (foe.y - b.y) ^ 2)
-            if gap <= 1.25 and not harmless then
+            if shot then
+                assert(b.hand.chamber, "pulls the trigger of an empty gun")
+                b.shots, b.hand.chamber = (b.shots or 0) + 1, false
+                if b.hand.kind == "Pistol" then rack(b.hand) else pumps = b end
+                b.blur = 15
+            end
+            if (shot or gap <= 1.25) and not harmless then
                 local prey = foe.class == "IsoZombie"
                 if not b.shove or foe.down and not painless then foe.health = foe.health - 20 end
                 if b.shove and not foe.down and (b.pushes or prey and b.landed % 3 == 0) then foe.down = true end
@@ -355,7 +417,11 @@ local function fight(b)
                 fire("OnWeaponHitCharacter", b, foe, b.hand, 1)
             end
         end
-        if b.swing == 0 then b.delay = 10 end
+        if b.swing == 0 then
+            b.delay = 10
+            local gun = b.hand
+            if pumps == b then pumps = nil ISTimedActionQueue.add(handle(b, gun, function() rack(gun) end)) end     -- OnPlayerAttackFinished
+        end
         return
     end
     if not foe or foe.health <= 0 then return end

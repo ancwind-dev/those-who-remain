@@ -15,17 +15,18 @@ import java.util.TreeMap;
  */
 public final class PatchRun {
     /** The game classes we patch, and how many calls of Bodies must be found in each. */
-    private static final Map<String, Integer> CALLS = Map.of(
-        "zombie.characters.IsoPlayer", 6,
-        "zombie.characters.IsoGameCharacter", 1,
-        "zombie.characters.IsoZombie", 2,
-        "zombie.CombatManager", 2,
-        "zombie.characters.component.AIComponent", 1,
-        "zombie.characters.component.CharacterInputComponent", 2,
-        "zombie.iso.fboRenderChunk.FBORenderCell", 1,
-        "zombie.ai.states.OpenWindowState", 2,
-        "zombie.ai.states.SwipeStatePlayer", 2,
-        "zombie.pathfind.nativeCode.PathfindNativeThread", 1);
+    private static final Map<String, Integer> CALLS = Map.ofEntries(
+        Map.entry("zombie.characters.IsoPlayer", 7),
+        Map.entry("zombie.characters.IsoGameCharacter", 1),
+        Map.entry("zombie.characters.IsoZombie", 2),
+        Map.entry("zombie.CombatManager", 4),
+        Map.entry("zombie.core.physics.BallisticsController", 1),
+        Map.entry("zombie.characters.component.AIComponent", 1),
+        Map.entry("zombie.characters.component.CharacterInputComponent", 2),
+        Map.entry("zombie.iso.fboRenderChunk.FBORenderCell", 1),
+        Map.entry("zombie.ai.states.OpenWindowState", 2),
+        Map.entry("zombie.ai.states.SwipeStatePlayer", 2),
+        Map.entry("zombie.pathfind.nativeCode.PathfindNativeThread", 1));
     private static Instrumentation inst;
 
     public static void premain(String args, Instrumentation instrumentation) {

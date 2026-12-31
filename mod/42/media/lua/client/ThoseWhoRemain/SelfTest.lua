@@ -9,6 +9,7 @@ local S = {
     WALK = { 5, 9 },        -- tiles from here to there, at least and at most
     ZOMBIE = { 2.5, 4 },    -- close, and the body looks its way: further off it is a matter of luck
     WEAK = 60,              -- below this health it is mended in the middle of a fight
+    TARGET = { 4, 6 },      -- for the gun
     FASTER = 0.85,          -- a run takes no more than this part of the time of the walk, for each tile
 }
 T.SelfTest = S
@@ -48,8 +49,8 @@ local function stretch(t, pace, goal, seconds, keep)
     return nil
 end
 
-local function zombieNear(t, body)
-    local square = squareAround(body:getX(), body:getY(), t.z, S.ZOMBIE, t.room, function(x, y)
+local function zombieNear(t, body, range)
+    local square = squareAround(body:getX(), body:getY(), t.z, range or S.ZOMBIE, t.room, function(x, y)
         return (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y)       -- away from the player
     end)
     local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
@@ -69,8 +70,21 @@ local function disarm(npc)
         body:removeAttachedItem(item)
         item:getContainer():Remove(item)
     end
-    npc.arms, npc.fetchAt = nil, nil
+    for _, gun in ipairs(T.Guns.carried(body)) do
+        body:removeAttachedItem(gun)
+        gun:getContainer():Remove(gun)
+    end
+    npc.arms, npc.guns, npc.fetchAt = nil, nil, nil
     if npc.action and npc.action.draws then npc.action = nil end
+end
+
+-- The tests of blows are not to be decided by a shot
+local function noGun(npc)
+    for _, gun in ipairs(T.Guns.carried(npc.body)) do
+        npc.body:removeAttachedItem(gun)
+        gun:getContainer():Remove(gun)
+    end
+    npc.guns = nil
 end
 
 -- What hangs on its belt or back to strike with
@@ -93,6 +107,7 @@ local STEPS = {
         t.npc = T.People.spawn(square)
         if not t.npc then return "fail", tostring(RemainNative.lastError()) end
         t.npc.test = true
+        noGun(t.npc)
         return "ok", t.npc.name
     end },
     { name = "it is updated, drawn, dressed and armed", limit = 5, check = function(t, seconds)
@@ -157,6 +172,7 @@ local STEPS = {
             t.other = T.People.spawn(square)
             if not t.other then return "fail", tostring(RemainNative.lastError()) end
             t.other.test = true
+            noGun(t.other)
             T.People.fight(t.npc, t.other.body, "told to")
             return nil
         end
@@ -272,6 +288,45 @@ local STEPS = {
         if body:getPrimaryHandItem() ~= t.lying then return nil, tostring(t.npc.state) .. (t.lying:getWorldItem() and ", it still lies there" or "") end
         return "ok", string.format("%.1f s", seconds)
     end },
+    { name = "it shoots a zombie", limit = 60, check = function(t, seconds)
+        local body = t.npc.body
+        if not t.mark then
+            disarm(t.npc)
+            t.mark = zombieNear(t, body, S.TARGET)
+            if not t.mark then return "skip", "no free ground for a zombie" end
+            t.gun = T.Look.giveGun(t.npc, "Base.Pistol")
+            if not t.gun then return "fail", "there is no Base.Pistol" end
+            t.gun:setCurrentAmmoCount(t.gun:getMaxAmmo())
+            t.rounds, t.whole = T.Guns.rounds(t.gun), t.mark:getHealth()
+            T.People.fight(t.npc, t.mark, "told to")
+            return nil
+        end
+        local shots = t.rounds - T.Guns.rounds(t.gun)
+        local text = string.format("%d rounds of %d gone, %s", shots, t.rounds, T.Guns.describe(t.gun))
+        if not body:isDead() and body:getBodyDamage():getOverallBodyHealth() < S.WEAK then mend(t.npc) end
+        if not t.mark:isDead() or t.npc.order.kind == "fight" then return nil, text end
+        mend(t.npc)
+        if body:getPrimaryHandItem() ~= t.gun then return "fail", "the gun is not in its hand. " .. text end
+        if shots <= 0 then return "fail", "it did not shoot. " .. text end
+        return "ok", string.format("%s, %.0f s", text, seconds)
+    end },
+    { name = "it loads its gun", limit = 25, check = function(t, seconds)
+        if not t.gun then return "skip", "there was no gun" end
+        if not t.emptied then
+            t.emptied = true
+            t.gun:setCurrentAmmoCount(0)
+            t.gun:setRoundChambered(false)
+            t.gun:setContainsClip(true)
+            local magazine = instanceItem(t.gun:getMagazineType())
+            magazine:setCurrentAmmoCount(9)
+            t.npc.body:getInventory():AddItem(magazine)
+            return nil
+        end
+        local text = T.Guns.describe(t.gun)
+        if T.Guns.loading(t.npc) or not ISReloadWeaponAction.canShoot(t.npc.body, t.gun) then return nil, text end
+        disarm(t.npc)
+        return "ok", string.format("%s, %.1f s", text, seconds)
+    end },
     { name = "a zombie notices it", limit = 25, late = "skip", check = function(t)
         local body = t.npc.body
         if RemainNative.look(body, 14) > 0 then return "ok", RemainNative.threats(body, 14) end     -- one from around here will do
@@ -322,7 +377,7 @@ local function clean(t)
     for _, npc in ipairs({ t.npc or t.other, t.other }) do
         if not npc.removed and RemainNative.isBody(npc.body) then T.People.remove(npc, "end of the self-test") end
     end
-    for _, zombie in pairs({ first = t.prey, second = t.second, third = t.zombie }) do
+    for _, zombie in pairs({ first = t.prey, second = t.second, third = t.zombie, fourth = t.mark }) do
         if not zombie:isDead() then
             zombie:removeFromWorld()
             zombie:removeFromSquare()

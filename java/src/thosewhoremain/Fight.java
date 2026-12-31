@@ -23,7 +23,8 @@ import zombie.scripting.objects.ItemTag;
  * direction without turning away, and strikes. When to do what is decided in Lua (Fight.lua), a few times a second; here
  * it is carried out in every update. The blow itself, whom it hits and what it does to them is the game's: AttemptAttack,
  * under the conditions the game sets the player in IsoPlayer.updateInternal2, where this branch is closed to an NPC; and
- * CombatManager.attackCollisionCheck when the weapon is there, which the game asks for a real player only.
+ * CombatManager.attackCollisionCheck when the weapon is there, which the game asks for a real player only. With a gun in
+ * the hands the blow is a shot: Shot.
  */
 final class Fight {
     /**
@@ -36,8 +37,8 @@ final class Fight {
     private static final String REELING = "hitreactionpvp";
     /** A wish to strike is forgotten after this: the foe has moved on. */
     private static final long WISH = 300_000_000L;
-    /** Facing the foe well enough to strike: the cosine. */
-    private static final float FACING = 0.85f;
+    /** Facing the foe well enough to strike, and to shoot: the cosine. */
+    private static final float FACING = 0.85f, POINTING = 0.97f;
     /** The game was told to strike and has not begun after this: something came in between. */
     private static final long STUCK = 1_500_000_000L;
 
@@ -95,7 +96,7 @@ final class Fight {
         vars.running = false;
         body.setForwardDirection(dx, dy);
         turned(dx, dy, bones);
-        boolean faces = STEP.y >= FACING;
+        boolean faces = STEP.y >= (!n.shove && Shot.gun(body) != null ? POINTING : FACING);
         float mx = dx * n.ahead - dy * n.side, my = dy * n.ahead + dx * n.side;
         boolean steps = mx != 0 || my != 0;
         if (steps) turned(mx, my, bones);
@@ -133,6 +134,9 @@ final class Fight {
         if (n.shove) body.setDoShove(true);
         n.low = Down.posture(n.foe) == Down.LIES;
         body.clearVariable(HEARD);
+        HandWeapon gun = n.shove ? null : Shot.gun(body);
+        double chance = gun == null ? 0 : Shot.chance(body, n.foe);
+        if (gun != null) Shot.choose(n, body);
         body.AttemptAttack(0);
         vars.initiateAttack = body.isInitiateAttack();
         if (!body.isAttackStarted()) {
@@ -146,6 +150,11 @@ final class Fight {
         // SwipeStatePlayer.enter plays these for a real player only
         if (body.isDoShove()) body.playSound(body.isAimAtFloor() ? "AttackStomp" : "AttackShove");
         n.struck = System.nanoTime();
+        if (gun != null && !body.isDoShove()) {
+            n.note(String.format(Locale.ROOT, "shot %d at %.1f tiles with %s, %.0f of 100, at the %s", n.strikes, far, gun.getType(), chance,
+                n.head ? "head" : "chest"));
+            return;
+        }
         InventoryItem held = body.getPrimaryHandItem();
         n.note(String.format(Locale.ROOT, "strike %d at %.2f tiles: %s%s%s", n.strikes, far,
             body.isDoShove() ? body.isAimAtFloor() ? "a stomp" : "a shove" : held == null ? "bare hands" : held.getType(),
@@ -179,6 +188,9 @@ final class Fight {
         float health = prey == null ? 0 : prey.getHealth();
         // SwipeStatePlayer.enter asks this of a real player only; a stomp without it does no harm
         if (body.isDoShove() && body.isAimAtFloor() && body.targetOnGround != null) body.setShoveStompAnim(true);
+        boolean shot = weapon.isAimedFirearm();
+        float before = shot ? Shot.health(n.foe) : 0;
+        if (shot && body.getBallisticsController() == null) body.updateBallistics();    // the game takes it for granted
         int index = body.playerIndex;
         body.playerIndex = Bodies.INSIDE;   // a weapon may break in its hands: see Bodies.equip
         try {
@@ -188,6 +200,10 @@ final class Fight {
             n.low = false;
         }
         n.landed++;
+        if (shot) {
+            n.note(Shot.told(n, body, weapon, before));
+            return;
+        }
         if (body.getLastHitCount() > 0) {
             if (!n.met.isEmpty()) Down.sound(body, weapon);
             if (prey != null) n.note(String.format(Locale.ROOT, "blow %d%s: its health %.2f -> %.2f%s", n.strikes,

@@ -20,6 +20,7 @@
     "IGUI_TWR_NobodyThere": "Nobody is there",
     "IGUI_TWR_Wear": "Wear out its weapon",
     "IGUI_TWR_NoWeapon": "It holds nothing",
+    "IGUI_TWR_Gun": "Give a gun",
     "IGUI_TWR_Remove": "Remove",
     "IGUI_TWR_Test": "Self-test",
     "IGUI_TWR_TestStop": "Stop the test",

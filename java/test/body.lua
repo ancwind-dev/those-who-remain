@@ -15,7 +15,7 @@ local function restart()
     fire("OnSave") fire("OnMainMenuEnter") current, live = {}, {} fire("OnGameStart") tick(2)
 end
 
-T.Look.SIDEARM = 0      -- one weapon each, until it is about the second
+T.Look.SIDEARM, T.Look.GUN = 0, 0      -- one weapon each, until it is about the second
 fire("OnGameStart")
 check(T.running and J.file == "journal_1.txt", "starts")
 check(journal("no NPCs in this save"), "an empty save")
@@ -225,7 +225,19 @@ check(until_(function() return not RemainNative.striking(a.body) end, 200), "don
 a.order.pause = now + 5000
 local widest = 0
 for _ = 1, 150 do tick(1) a.order.pause = now + 5000 widest = math.max(widest, P.distance(a.body, player.x, player.y)) end
-check(widest > 1.5, "waits out of the reach of a spear: " .. widest)
+check(widest <= 1 and journal("reaches further than I do: I go in close"), "does not wait before a spear, stays on the foe: " .. widest)
+-- Runs up to a longer weapon, into arm's length, instead of walking the last steps with the weapon raised
+player.x = a.body.x + 6
+check(until_(function() return not a.body.foe end, 100), "away again")
+check(until_(function() return a.body.foe == player end, 1000) and P.distance(a.body, player.x, player.y) <= T.Fight.RUSH, "runs in under the spear")
+-- A longer weapon of its own: keeps the foe at a distance
+a.body.hand, player.hand = spear(), instanceItem("Base.Knife")
+player.hand.far = 0.8
+check(until_(function() return not RemainNative.striking(a.body) end, 200), "done")
+player.x, widest = a.body.x + 1.2, 0
+a.order.reel, a.order.pause = 0, now + 5000
+for _ = 1, 150 do tick(1) a.order.pause = now + 5000 widest = math.max(widest, P.distance(a.body, player.x, player.y)) end
+check(widest > 1.5, "waits out of reach with a spear: " .. widest)
 a.order.pause, player.hand, harmless = 0, nil, nil
 -- The weapon wears out and breaks in the middle of the fight
 a.body.hand = held
@@ -467,6 +479,124 @@ do
     T.Look.pickWeapon, T.Look.SIDEARMS = pick, sidearms
     T.Look.SIDEARM = 0
 end
+-- With a gun
+do
+    local G, A = T.Guns, T.Arms
+    local body = a.body
+    local inventory = body:getInventory()
+    local held = body.hand
+    local function away(item) body:removeAttachedItem(item) if body.hand == item then body.hand, body.other = nil, nil end inventory:Remove(item) a.arms, a.guns = nil, nil end
+    local function empty() for i = #body.things, 1, -1 do local k = body.things[i].kind if k == "9mmClip" or k == "Shells" then inventory:Remove(body.things[i]) end end end
+    local function clip(n) local c = inventory:AddItem("Base.9mmClip") c.rounds = n return c end
+    P.hold(a)
+    for _, item in ipairs(A.carried(body)) do away(item) end
+    body.x, body.y, body.health = 80, 5, 1000
+    player.x, player.y, player.health, player.hand, player.down = 70, 5, 100000, nil, nil
+    for i = #zombies, 1, -1 do zombies[i]:removeFromWorld() end
+    local gun = T.Look.giveGun(a, "Base.Pistol")
+    empty()
+    gun.rounds, gun.chamber = 3, true
+    check(body.hand == gun and G.armed(body) and body.skills.Aiming, "holds a gun")
+    tick(100)
+    check(body.hand == gun and a.state == "holding", "keeps it with nobody about")
+    -- A human: shoots from afar, does not run up
+    P.fight(a, player, "told to")
+    local stops, was = 0, nil
+    check(until_(function()
+        if was == "running" and a.state ~= "running" then stops = stops + 1 end
+        was = a.state
+        return (body.shots or 0) >= 1
+    end, 2000) and P.distance(body, player.x, player.y) > 5, "shoots from afar")
+    check(stops == 1, "runs up to there in one go: " .. stops)
+    check(gun.mode == "Single" and journal("worth a shot: a human"), "one shot at a time")
+    clip(12)
+    check(until_(function() return gun.rounds == 11 and gun.chamber end, 2000) and body.shots == 4, "loads when it is empty: " .. body.shots)
+    tick(12)
+    check(journal("loading done: Pistol 12/15"), "and says so")
+    check(until_(function() return body.shots >= 6 end, 2000), "and shoots on")
+    -- Jammed
+    gun.jam = true racked = 0
+    check(until_(function() return not gun.jam end, 600) and racked == 1 and journal("clearing Pistol"), "clears a jam")
+    -- Too close: backs off, and shoots all the same
+    player.x = body.x - 1.5
+    local shots = body.shots
+    check(until_(function() return body.ahead == -1 end, 200), "backs off")
+    check(until_(function() return body.shots > shots end, 600), "and shoots")
+    -- Out of sight: after them, and raises it again
+    hidden = true
+    check(until_(function() return not body.foe end, 300), "nothing to shoot at: goes on")
+    hidden = nil
+    check(until_(function() return body.foe == player end, 600), "there they are")
+    -- Empty with the foe in front of it: the other weapon; and back to the gun when there is time
+    local knife = inventory:AddItem(instanceItem("Base.HuntingKnife")) A.hang(body, knife)
+    empty() clip(9)
+    gun.rounds, gun.chamber = 0, false
+    player.x = body.x - 1
+    check(until_(function() return body.hand == knife end, 600) and journal("the gun is empty and the player is here"), "takes the knife")
+    check(gun:getContainer() == inventory, "keeps the gun")
+    local n = body.strikes
+    check(until_(function() return body.strikes > n and not body.shove end, 1000), "fights with it")
+    player.x = body.x - 14
+    check(until_(function() return body.hand == gun end, 1500) and body:isAttachedItem(knife), "the gun again when there is time")
+    check(until_(function() return G.rounds(gun) == 9 end, 600), "loads it")
+    -- Nothing left at all: the knife, for good
+    empty() gun.rounds, gun.chamber = 0, false
+    check(until_(function() return body.hand == knife end, 600), "no rounds left: the knife")
+    player.x = body.x - 14 tick(600)
+    check(body.hand == knife, "and no gun any more")
+    P.hold(a)
+    -- Cut off again and again
+    away(knife)
+    a.guns, a.gunAt = nil, nil RemainNative.equip(body, gun, false) clip(9)
+    clumsy = true
+    check(until_(function() return a.gunOff end, 2000) and journal("I get nowhere with my gun"), "gives up on a gun that will not be loaded")
+    clumsy, a.gunOff = nil, nil
+    -- A zombie: not worth the noise, a crowd is, and so is a single one with nothing else at hand
+    knife = inventory:AddItem(instanceItem("Base.HuntingKnife"))
+    gun.rounds, gun.chamber = 14, true
+    local z = prey(false) z.x, z.y, z.health = body.x + 6, body.y, 40
+    P.fight(a, z, "told to")
+    shots = body.shots
+    check(until_(function() return z.health <= 0 end, 3000) and body.shots == shots and body.hand == knife, "a zombie is for the knife")
+    tick(20)
+    local crowd = {}
+    for i = 1, 3 do crowd[i] = prey(false) crowd[i].x, crowd[i].y, crowd[i].health = body.x + 6, body.y + i, 40 end
+    P.fight(a, crowd[2], "told to")
+    check(until_(function() return crowd[2].health <= 0 end, 3000) and body.shots > shots and journal("worth a shot: too many of them"), "a crowd is for the gun")
+    P.hold(a)
+    for _, one in ipairs(crowd) do one:removeFromWorld() end
+    away(knife)
+    -- A pump gun: the game racks it after each shot
+    away(gun)
+    a.gunAt = nil
+    gun = T.Look.giveGun(a, "Base.Shotgun")
+    empty() gun.rounds, gun.chamber = 1, true
+    for _ = 1, 4 do inventory:AddItem("Base.Shells") end
+    z = prey(false) z.x, z.y, z.health = body.x + 6, body.y, 130
+    shots = body.shots
+    P.fight(a, z, "told to")
+    check(until_(function() return z.health <= 0 end, 6000) and body.shots >= shots + 6 and body.other == gun, "the pump gun")
+    tick(300)
+    -- From the start
+    away(gun) empty()
+    T.Look.GUN, T.Look.GUN_MOST, T.Look.LONG_GUN = 100, 100, 0
+    local outfits = T.Look.OUTFITS
+    T.Look.OUTFITS = { "Survivalist02" }      -- the one with a pistol and its holster
+    local two = P.spawn(square(60, 5, 0))
+    local has = G.carried(two.body)[1]
+    check(has and has ~= two.body.hand and G.rounds(has) > 7 and two.body.skills.Aiming >= 1 and journal("has a gun: Pistol"), "has one from the start")
+    check(two.body:isAttachedItem(has) and journal("(HolsterRight)"), "in a holster")
+    two.body.attached = {} A.hangAgain(two)
+    check(two.body:isAttachedItem(has), "and there again after a load")
+    P.remove(two, "test")
+    loot = 0
+    two = P.spawn(square(60, 5, 0))
+    check(#G.carried(two.body) == 0, "no guns in a world without")
+    P.remove(two, "test")
+    loot, T.Look.GUN, T.Look.OUTFITS = 1.2, 0, outfits
+    inventory:AddItem(held) RemainNative.equip(body, held, held:isTwoHandWeapon())
+    a.arms, a.guns, player.health = nil, nil, 1000
+end
 player.x, player.y = 104, 10
 P.fight(a, player, "told to")
 check(until_(function() return a.body.foe == player end, 9000) and a.body.x >= 100, "gets into the house for it")
@@ -500,12 +630,12 @@ fire("OnSave")
 check(#disk == 0, "a test body is not saved")
 check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
-check(T.SelfTest.last:find("15 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
+check(T.SelfTest.last:find("17 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
 -- ... and it finds what is wrong
 local function broken(what)
     T.SelfTest.start()
-    check(until_(function() return not T.SelfTest.running end, 16000), "ends: " .. what)
+    check(until_(function() return not T.SelfTest.running end, 30000), "ends: " .. what)
     check(journal(what), "finds: " .. what .. " " .. T.SelfTest.last)
     check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up after: " .. what)
 end

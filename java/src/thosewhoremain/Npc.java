@@ -31,6 +31,8 @@ final class Npc {
     /** Strike as soon as possible, until this time (System.nanoTime); 0: no wish to. */
     long wish;
     boolean shove;
+    /** The next shot is for the head: Shot. */
+    boolean head;
     /** Of one on the ground: its hips, not its head. */
     boolean hips;
     /** The blow that has begun is meant for somebody on the ground. */
@@ -53,6 +55,8 @@ final class Npc {
     IsoPlayer savedInstance;
     IsoGameCharacter savedCamera;
     float savedSpeed;
+    /** ChanceHook; -1: not under way. */
+    int savedIndex = -1;
     boolean savedRunning;
     boolean savedSprinting;
 

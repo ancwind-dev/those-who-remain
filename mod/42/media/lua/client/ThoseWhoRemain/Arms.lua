@@ -3,7 +3,7 @@
 -- All of it takes the time it takes a player. The game's own actions for this are no good for us: they reach for the quick
 -- slots by the number of the player, and our people's number is that of the real one (ISEquipWeaponAction). So these two are
 -- ours, with the game's animations and its times.
--- With a gun nothing is done here yet.
+-- What to strike with is chosen here; whether it is a time for the gun: Guns.lua.
 
 require "ThoseWhoRemain/Journal"
 require "TimedActions/ISBaseTimedAction"
@@ -40,7 +40,7 @@ local function fit(item)
     return item ~= nil and instanceof(item, "HandWeapon") and not item:isRanged() and not item:isBroken()
 end
 
--- What it can strike with; a gun is not for that yet
+-- What it can strike with; a gun is not for that
 function A.inHand(body)
     local item = body:getPrimaryHandItem()
     return fit(item) and item or nil
@@ -81,7 +81,12 @@ function A.find(body)
     return item and better(item, A.inHand(body)) and item or nil
 end
 
-local function wants(npc, now)
+local function wants(npc, now, gap)
+    local gun = T.Guns.wants(npc, now, gap)
+    if gun then
+        npc.arms = nil
+        return gun ~= npc.body:getPrimaryHandItem() and gun or nil
+    end
     local a, hand = npc.arms, A.inHand(npc.body) or false
     local low = hand and A.left(hand) < T.Fight.LAST
     if not a or a.hand ~= hand or a.low ~= low or now >= a.at then
@@ -128,8 +133,12 @@ end
 
 -- The game does not save what hangs on a body, a player's quick slots put it there again
 function A.hangAgain(npc)
-    local item = spare(npc.body)
-    if item and item:getContainer() == npc.body:getInventory() then A.hang(npc.body, item) end
+    local body = npc.body
+    local item = spare(body)
+    if item and item:getContainer() == body:getInventory() then A.hang(body, item) end
+    for _, gun in ipairs(T.Guns.carried(body)) do
+        if gun ~= body:getPrimaryHandItem() and gun:getContainer() == body:getInventory() then A.hang(body, gun) end
+    end
 end
 
 ----- drawing it -----
@@ -181,7 +190,10 @@ function Draw:perform()
         box:Remove(item)
         mine:AddItem(item)
     end
+    local before = body:getPrimaryHandItem()
     RemainNative.equip(body, item, self.both)
+    -- Still of use: back to where it hangs
+    if before and before ~= item and instanceof(before, "HandWeapon") and not before:isBroken() and before:getContainer() == mine then A.hang(body, before) end
     ISBaseTimedAction.perform(self)
 end
 
@@ -210,7 +222,7 @@ function A.draw(npc, now, gap, stands)
         if P.busy(npc) then return "drawing" end
         local item = npc.action.item
         npc.action, npc.arms, npc.drawSince = nil, nil, nil
-        if A.inHand(body) == item then
+        if body:getPrimaryHandItem() == item then
             npc.drawTries = 0
             T.log(string.format("drawn: %s %d/%d", item:getType(), item:getCondition(), item:getConditionMax()), npc)
         else
@@ -219,7 +231,7 @@ function A.draw(npc, now, gap, stands)
             if npc.drawTries >= A.TRIES then npc.drawTries, npc.drawAt = 0, now + A.LATER_MS end
         end
     end
-    local item = now >= (npc.drawAt or 0) and wants(npc, now) or nil
+    local item = now >= (npc.drawAt or 0) and wants(npc, now, gap) or nil
     if not item then
         npc.drawSince = nil
         return nil
@@ -227,9 +239,10 @@ function A.draw(npc, now, gap, stands)
     npc.drawSince = npc.drawSince or now
     if P.inBlow(body) or helpless(npc) then return "soon" end
     if npc.order.stance and stands and gap < A.CLEAR and now - npc.drawSince < A.HASTE_MS then return "soon" end
-    local hand, action = A.inHand(body), Draw:new(body, item)
+    local hand, action = body:getPrimaryHandItem(), Draw:new(body, item)
     T.note(npc, string.format("drawing %s from %s, instead of %s", item:getType(), action.slot and action.slot.type or action.maxTime == A.BAG and "the bag" or "my things",
         hand and string.format("%s %d/%d", hand:getType(), hand:getCondition(), hand:getConditionMax()) or "nothing"))
+    T.Guns.leave(npc)
     P.act(npc, action)
     return "drawing"
 end
@@ -286,7 +299,7 @@ end
 -- Empty hands, or something that will not do for long
 local function needy(body)
     local hand = A.inHand(body)
-    return not hand or worth(hand) < A.POOR
+    return (not hand or worth(hand) < A.POOR) and not T.Guns.armed(body)
 end
 
 -- The best weapon that lies about, the nearer the better
@@ -377,6 +390,8 @@ end
 -- With nobody to fight: see to the weapon. What it is doing about that, or nil
 function A.rest(npc, now)
     if A.draw(npc, now, A.LOOK_TILES, false) then return "drawing a weapon" end
+    local doing = T.Guns.rest(npc, now)
+    if doing then return doing end
     if not A.fetches(npc, now) then return nil end
     A.fetch(npc, now)
     return "getting a weapon"

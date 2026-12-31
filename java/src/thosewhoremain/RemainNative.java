@@ -18,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 11;
+    public static final int API_VERSION = 12;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -140,7 +140,7 @@ public final class RemainNative {
         n.side = (float) side;
     }
 
-    /** Strike within the next moment, as soon as the game lets it. shove: with the hands, one on the ground is kicked. */
+    /** Strike, or shoot, within the next moment, as soon as the game lets it. shove: with the hands, one on the ground is kicked. */
     public static void strike(IsoPlayer body, boolean shove) {
         Npc n = Bodies.npc(body);
         if (n != null) Fight.wish(n, shove);
@@ -193,6 +193,20 @@ public final class RemainNative {
     /** Pain in hands and arms: weakens a weapon, not a stomp. */
     public static double armPain(IsoPlayer body) {
         return Down.armPain(body);
+    }
+
+    /** With the gun in its hand: so many of a hundred shots at this one would hit now. -1: no shot at it from here. */
+    public static double chance(IsoPlayer body, IsoGameCharacter foe) {
+        return Shot.chance(body, foe);
+    }
+
+    /** Clothes, a holster: worn from now on, together with the rest. */
+    public static void putOn(IsoPlayer body, InventoryItem item) {
+        try {
+            Look.putOn(body, item);
+        } catch (Throwable t) {
+            Log.error("could not put on " + (item == null ? "nothing" : item.getType()), t);
+        }
     }
 
     /** Nothing stands on the straight line between them. */

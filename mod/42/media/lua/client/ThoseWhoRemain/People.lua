@@ -7,6 +7,7 @@
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Windows"
 require "ThoseWhoRemain/Arms"
+require "ThoseWhoRemain/Guns"
 require "ThoseWhoRemain/Look"
 require "ThoseWhoRemain/Save"
 require "ThoseWhoRemain/Fight"
@@ -104,8 +105,8 @@ P.busy = busy
 
 -- Stop what the hands and feet do. Only our own action is cancelled, and only when there is one.
 local function halt(npc)
-    if busy(npc) then ISTimedActionQueue.clear(npc.body) end
-    npc.action = nil
+    if busy(npc) or npc.loading then ISTimedActionQueue.clear(npc.body) end
+    npc.action, npc.loading = nil, nil
     if npc.order.stance then
         npc.order.stance = false
         RemainNative.stance(npc.body, nil)

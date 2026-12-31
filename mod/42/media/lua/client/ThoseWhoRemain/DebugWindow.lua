@@ -69,6 +69,16 @@ function T.wear(npc)
     RemainNative.wear(npc.body, left)
 end
 
+-- One after the other
+local GUNS = { "Base.Pistol", "Base.Shotgun", "Base.Revolver_Long", "Base.HuntingRifle", "Base.DoubleBarrelShotgun" }
+local lastGun = 0
+
+function T.arm(npc)
+    lastGun = lastGun % #GUNS + 1
+    local gun = T.Look.giveGun(npc, GUNS[lastGun])
+    if gun then T.log(string.format("the player gives it a gun: %s, %d more", T.Guns.describe(gun), T.Guns.spare(npc.body, gun)), npc) end
+end
+
 local function send(pace)
     return function(w, square) if w.chosen and not w.chosen.dead then P.go(w.chosen, square, pace) end end
 end
@@ -102,6 +112,7 @@ local BUTTONS = {
     end },
     { key = "Hold", npc = true, click = function(w) P.hold(w.chosen) end },
     { key = "Wear", npc = true, click = function(w) T.wear(w.chosen) end },
+    { key = "Gun", npc = true, click = function(w) T.arm(w.chosen) end },
     { key = "Remove", npc = true, click = function(w) P.remove(w.chosen, "by the player") end },
     { key = "Test", click = function() if T.SelfTest.running then T.SelfTest.stop() else T.SelfTest.start() end end },
     { key = "Bench", click = function() if T.Bench.running then T.Bench.stop() else T.Bench.start() end end },
