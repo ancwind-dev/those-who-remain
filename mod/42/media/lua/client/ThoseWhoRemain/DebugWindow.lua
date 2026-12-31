@@ -49,7 +49,7 @@ function T.mark()
 end
 
 function T.spawnZombie(square, sprinter)
-    if T.SelfTest.running or T.Scene.running then return say("Busy") end
+    if T.SelfTest.running or T.Scene.running or T.Eyes.running then return say("Busy") end
     local made = addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
     if sprinter and made and made:size() > 0 then made:get(0):doSprinter() end
     T.note(nil, (sprinter and "a sprinter" or "a zombie") .. " was put at " .. square:getX() .. "," .. square:getY())
@@ -132,6 +132,7 @@ local BUTTONS = {
     { key = "Remove", npc = true, click = function(w) P.remove(w.chosen, "by the player") end },
     { key = "Test", click = function() if T.SelfTest.running then T.SelfTest.stop() else T.SelfTest.start() end end },
     { key = "Scene", click = function() if T.Scene.running then T.Scene.stop() elseif not T.Scene.start() then say("SceneNot") end end },
+    { key = "Eyes", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start() then say("SceneNot") end end },
     { key = "Bench", click = function() if T.Bench.running then T.Bench.stop() else T.Bench.start() end end },
     { key = "Details", click = function(w) w.showDetails = not w.showDetails; w.shownSerial = -1 end },
     { key = "Report", click = function() T.report(); say("Reported") end },
@@ -216,7 +217,7 @@ function Window:refresh()
     for _, button in ipairs(self.buttons) do
         button:setEnable(not button.def.npc or self.chosen ~= nil)
         local key = button.def.key
-        local other = key == "Test" and T.SelfTest.running and "TestStop" or key == "Scene" and T.Scene.running and "SceneStop" or key == "Bench" and T.Bench.running and "BenchStop"
+        local other = key == "Test" and T.SelfTest.running and "TestStop" or key == "Scene" and T.Scene.running and "SceneStop" or key == "Eyes" and T.Eyes.running and "SceneStop" or key == "Bench" and T.Bench.running and "BenchStop"
             or key == "Details" and not self.showDetails and "DetailsOff" or key
         if other ~= button.shown then
             button.shown = other
@@ -271,6 +272,8 @@ local function describe(npc)
             or o.kind == "fight" and o.kind .. ", " .. o.name or o.kind, npc.pace))
         table.insert(out, text("LineBody", string.format("%.1f, %.1f, %d", b:getX(), b:getY(), math.floor(b:getZ())),
             tostring(b:getCurrentActionContextStateName()), string.format("%.0f", b:getBodyDamage():getOverallBodyHealth())))
+        local stage, place, ago = T.Senses.describe(npc, getSpecificPlayer(0))
+        table.insert(out, place and text("LineKnows", text("Knows_" .. stage), place, ago) or text("LineKnowsNot", stage or "0 %"))
         table.insert(out, text("LineZombies", string.format("%d", npc.chasers)))
         local near = RemainNative.threats(b, P.LOOK_TILES)
         for part in near:gmatch("[^;]+") do table.insert(out, "  " .. part:gsub("^%s+", "")) end
@@ -385,6 +388,7 @@ Events.OnTick.Add(function()
     if npc.order.kind == "go" or npc.order.kind == "flee" and npc.order.x then
         highlight(getCell():getGridSquare(npc.order.x, npc.order.y, npc.order.z), 0.3, 0.6, 1)
     end
+    T.Senses.show(npc)
     if npc.entry then highlight(npc.entry.near, 1, 1, 0.3) end
 end)
 

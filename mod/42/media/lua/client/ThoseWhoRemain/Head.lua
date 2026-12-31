@@ -9,6 +9,7 @@ require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Arms"
 require "ThoseWhoRemain/Guns"
 require "ThoseWhoRemain/Shelter"
+require "ThoseWhoRemain/Senses"
 
 local T = ThoseWhoRemain
 local H = {
@@ -399,22 +400,26 @@ end
 
 ----- on guard -----
 
--- Nobody after it, nothing to do: it turns to what it hears and looks around from time to time
+-- Nobody after it, nothing to do: it turns to what it hears, keeps an eye on people (Senses.lua) and looks around from time
+-- to time. With somebody to watch it only glances at a sound that is new
 local function guard(npc, now)
     local body = npc.body
     if T.People.busy(npc) or npc.loading then return end
+    local watches = T.Senses.watched(npc, now)
     if now >= (npc.listenAt or 0) then
         npc.listenAt = now + H.LISTEN_MS
         local sound = RemainNative.sound(body)
-        if sound then
+        if sound and not (watches and npc.hears) then
             if not npc.hears then T.note(npc, string.format("I hear %s, %.1f tiles away, and look there", sound.what, sound.gap)) end
             npc.hears = true
             npc.looksAt = now + ZombRand(H.LOOKS[1], H.LOOKS[2])
             body:faceLocationF(sound.x, sound.y)
+            npc.turnAt = now + H.LISTEN_MS
             return
         end
-        npc.hears = nil
+        if not sound then npc.hears = nil end
     end
+    if watches then return T.Senses.attend(npc, now, watches) end
     if now < (npc.looksAt or 0) then return end
     local there = npc.looksAt and RemainNative.lookout(body)
     npc.looksAt = now + ZombRand(H.LOOKS[1], H.LOOKS[2])

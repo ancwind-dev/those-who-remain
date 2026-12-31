@@ -22,12 +22,17 @@ local function say(key)
     getSpecificPlayer(0):Say(getText("IGUI_TWR_Scene" .. key))
 end
 
-local function finish(c, why)
-    C.running = nil
-    if not c.npc.removed and RemainNative.isBody(c.npc.body) then pcall(T.People.remove, c.npc, "end of the scene") end
+-- Its NPC is gone, wherever it is
+function C.clear(npc)
+    if not npc.removed and RemainNative.isBody(npc.body) then pcall(T.People.remove, npc, "end of the scene") end
     for i = #T.Save.stored, 1, -1 do
         if T.Save.stored[i].test then table.remove(T.Save.stored, i) end
     end
+end
+
+local function finish(c, why)
+    C.running = nil
+    C.clear(c.npc)
     for _, zombie in ipairs(c.runners) do T.Quiet.takeAway(zombie) end
     T.Quiet.stop()
     local function did(key) return c.seen[key] and "yes" or "no" end
@@ -38,7 +43,7 @@ local function finish(c, why)
 end
 
 function C.start()
-    if C.running or T.SelfTest.running or T.Bench.running then return false end
+    if C.running or T.Eyes.running or T.SelfTest.running or T.Bench.running then return false end
     local player = getSpecificPlayer(0)
     if not player:getCurrentSquare() then return false end
     T.log("=== SCENE begins: a house and " .. C.RUNNERS .. " that run ===")
@@ -93,6 +98,7 @@ local function here(npc)
     end
     return false
 end
+C.here = here
 
 local function first(c, key)
     if c.seen[key] then return end

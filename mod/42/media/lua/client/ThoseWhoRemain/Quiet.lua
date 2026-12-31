@@ -1,6 +1,6 @@
 -- Quiet for a test: no zombies but its own, and the player is no prey ("ghost mode" of the game's debug menu). Zombies that
 -- are around when it begins, and any that turn up while it lasts, are taken out of the world for good: only for saves made
--- for testing. The ghost mode is put back afterwards, and before every save, so that it never stays in one.
+-- for testing. seen: the test is about the player being seen, no ghost mode then. The ghost mode is put back afterwards, and before every save, so that it never stays in one.
 
 require "ThoseWhoRemain/Journal"
 
@@ -42,12 +42,12 @@ function Q.atMost(speed)
     T.note(nil, "quiet: time runs at speed " .. speed .. " again, for the test")
 end
 
-function Q.start()
+function Q.start(seen)
     if Q.on then return end
     local player = getSpecificPlayer(0)
-    Q.on = { ours = {}, removed = 0, ghost = player:isGhostMode(), nextSweep = 0 }
+    Q.on = { ours = {}, removed = 0, ghost = player:isGhostMode(), seen = seen, nextSweep = 0 }
     Q.tick()
-    T.log(string.format("quiet: %d zombies around taken away, none sees the player", Q.on.removed))
+    T.log(string.format("quiet: %d zombies around taken away, %s", Q.on.removed, seen and "the player can be seen" or "none sees the player"))
 end
 
 function Q.stop()
@@ -62,7 +62,7 @@ function Q.tick()
     local on, now = Q.on, getTimestampMs()
     if not on or now < on.nextSweep then return end
     on.nextSweep = now + Q.SWEEP_MS
-    getSpecificPlayer(0):setGhostMode(true)
+    getSpecificPlayer(0):setGhostMode(not on.seen)
     sweep(on)
 end
 

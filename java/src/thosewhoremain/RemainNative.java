@@ -20,7 +20,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 18;
+    public static final int API_VERSION = 19;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -227,6 +227,16 @@ public final class RemainNative {
     /** What it hears and does not see: { x, y, gap, what, inside }, or nil, see Sight.sound. */
     public static KahluaTable sound(IsoPlayer body) {
         return Sight.sound(Bodies.npc(body), body);
+    }
+
+    /** What of this human it gets to see at the moment, see Senses.glimpse; nil: there is something in between. */
+    public static KahluaTable glimpse(IsoPlayer body, IsoPlayer who) {
+        return Senses.glimpse(Bodies.npc(body), body, who);
+    }
+
+    /** How loud a noise of the game is for it, 0 to 1, see Senses.hears. */
+    public static double hears(IsoPlayer body, double x, double y, double z, double radius) {
+        return Senses.hears(body, x, y, z, radius);
     }
 
     /** Another direction to look: { x, y }, or nil. */

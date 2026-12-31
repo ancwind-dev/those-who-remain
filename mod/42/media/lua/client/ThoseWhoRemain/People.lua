@@ -2,7 +2,7 @@
 -- it walks or runs, opens doors, gets in through windows and over fences, finds a way round what holds it up.
 -- What to do about zombies is for the head (Head.lua): it may put an order of its own in between, and what was interrupted is
 -- kept in it ("before", or "after" while it waits for things to calm down). It strikes back when somebody hits it with a
--- weapon or a fist. It does not look for anybody by itself yet.
+-- weapon or a fist. Whom it sees and hears: Senses.lua; it does not go for anybody by itself yet.
 -- Everything it does is written to the journal with the reason (ThoseWhoRemain/Journal).
 
 require "ThoseWhoRemain/Journal"
@@ -12,6 +12,7 @@ require "ThoseWhoRemain/Guns"
 require "ThoseWhoRemain/Look"
 require "ThoseWhoRemain/Save"
 require "ThoseWhoRemain/Fight"
+require "ThoseWhoRemain/Senses"
 require "ThoseWhoRemain/Shelter"
 require "ThoseWhoRemain/Head"
 require "TimedActions/ISTimedActionQueue"
@@ -63,6 +64,8 @@ local function passing()
     lastTick = real
     return clock
 end
+
+function P.now() return clock end
 
 -- The game's own walk ends at once when time is sped up twice or more: a player shall not oversleep a zombie
 local Walk = ISWalkToTimedAction:derive("ThoseWhoRemainWalk")
@@ -127,6 +130,7 @@ local function takeOut(npc)
         if T.people[i] == npc then table.remove(T.people, i) end
     end
     ISTimedActionQueue.queues[npc.body] = nil
+    T.Senses.forget(npc.body)
     for _, other in ipairs(T.people) do
         -- What it meant to do after something else
         local o = other.order
@@ -282,6 +286,7 @@ function P.fight(npc, foe, why, before)
     setOrder(npc, T.Fight.order(foe))
     npc.order.before, npc.order.pace, npc.order.wary = before, pace, why == "self-defence"
     npc.struckBy = nil
+    if why == "told to" or why == "struck first" then T.Senses.told(npc, foe) end
     local held = npc.body:getPrimaryHandItem()
     T.log(string.format("fight: %s, %s, %.1f tiles away, in hand %s", npc.order.name, why, distance(npc.body, foe:getX(), foe:getY()),
         held and held:getType() or "nothing"), npc)
@@ -438,6 +443,12 @@ local function obey(npc, now)
             npc.moved = nil
             order.waits, order.waitUntil = 0, nil
             setState(npc, "fighting", order.name)
+            return
+        end
+        if result == "search" then
+            npc.moved = nil
+            order.waits, order.waitUntil = 0, nil
+            setState(npc, "looking around", "I have lost sight of " .. order.name)
             return
         end
         if result == "fetch" then
@@ -645,7 +656,7 @@ local function think(npc, player, now)
             halt(npc)
             local o = npc.order
             T.log("died. " .. (o.kind == "fight" and "Fought " .. o.name .. ": " .. T.Fight.score(npc, o, now) .. ". " or "") .. P.snapshot(npc), npc)
-            npc.struckBy, npc.known, npc.threat = nil, nil, nil
+            npc.struckBy, npc.known, npc.threat, npc.traces = nil, nil, nil, nil
             npc.order = { kind = "hold" }       -- it holds the foe, and that one may be gone tomorrow
         end
         return
@@ -666,6 +677,7 @@ local function think(npc, player, now)
     end
     -- Half through a window nothing else can be done
     if npc.bodyState:find("^climb") then return end
+    T.Senses.step(npc, now)
     T.Head.step(npc, now)
     obey(npc, now)
 end

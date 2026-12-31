@@ -2,7 +2,7 @@
 now = 1000
 gameSpeed = 1
 handlers = { OnMainMenuEnter = {}, OnTick = {}, OnGameStart = {}, OnFillWorldObjectContextMenu = {}, OnMouseDown = {}, OnRightMouseDown = {},
-    OnKeyPressed = {}, OnSave = {}, OnWeaponHitCharacter = {}, OnWeaponSwing = {} }
+    OnKeyPressed = {}, OnSave = {}, OnWeaponHitCharacter = {}, OnWeaponSwing = {}, OnWorldSound = {} }
 Events = {}
 for name, handled in pairs(handlers) do Events[name] = { Add = function(f) table.insert(handled, f) end } end
 function fire(name, ...) for _, f in ipairs(handlers[name]) do f(...) end end
@@ -84,7 +84,7 @@ function getTextManager() return { getFontHeight = function() return 14 end, Mea
 function getMouseXScaled() return 0 end
 function getMouseYScaled() return 0 end
 function isKeyDown() return false end
-function addAreaHighlightForPlayer() end
+function addAreaHighlightForPlayer(_, x, y) marked = x .. "," .. y end
 ISCoordConversion = { ToWorld = function() return 4, 4 end }
 Keyboard = { KEY_K = 37, KEY_LSHIFT = 42 }
 UIFont = { Small = 1 }
@@ -203,8 +203,10 @@ function newBody(x, y, z)
             getVoicePrefix = function() return "VoiceFemale" end, getVoiceType = function() return 1 end } end,
         getBodyDamage = function(s) return { RestoreToFullHealth = function() s.health = 100 end, getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
             getNumPartsScratched = function() return 0 end, getNumPartsBleeding = function() return 0 end, IsInfected = function() return false end } end,
-        getWeaponLevel = function(_, weapon) assert(weapon) return 0 end, faceLocationF = function(s, x, y) assert(x and y) s.looks = true end,
-        getPathFindBehavior2 = function() return { pathToLocation = function() end } end, faceThisObject = function() end, Say = function(s) said = (said or 0) + 1 end }
+        getWeaponLevel = function(_, weapon) assert(weapon) return 0 end, faceLocationF = function(s, x, y) assert(x and y) s.looks, s.fx, s.fy = true, x, y end,
+        isInvisible = function() return false end, isSneaking = function(s) return s.sneaks == true end, isRunning = function() return false end, isSprinting = function() return false end,
+        isPlayerMoving = function(s) return s.moves == true end,
+        getPathFindBehavior2 = function() return { pathToLocation = function() end } end, faceThisObject = function(s, o) s.fx, s.fy = o.x, o.y end, Say = function(s) said = (said or 0) + 1 end }
     return b
 end
 player = newBody(0.5, 0.5, 0)
@@ -307,7 +309,7 @@ local function act(c, a)
         if not atDoor(c.y) or door.locked and not door.open and c.x < 100 then current[c] = nil return end
         door.open = true
     end
-    c.x, c.y = nx, ny
+    c.x, c.y, c.fx, c.fy = nx, ny, nx + dx, ny + dy
 end
 ISTimedActionQueue.isValid = nil
 function Action:isValid() return true end
@@ -315,7 +317,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 18 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 19 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -363,6 +365,21 @@ RemainNative = {
     end,
     sic = function(z, b) assert(live[b]) if not blind and not asleep then z.target = b end end,
     overlooks = function(b, s) assert(s) return not walled end,
+    -- Which way it looks counts only while the eyes are being tested
+    glimpse = function(b, who)
+        if who.ghost or walled or (b.x >= 100) ~= (who.x >= 100) then return nil end
+        local dx, dy = who.x - b.x, who.y - b.y
+        local gap = math.sqrt(dx * dx + dy * dy)
+        local rate = 4
+        if eyes then
+            if gap > 40 then return nil end
+            rate = 4 * (1 - gap / 40) * (dark and 0.1 or 1) * (who.sneaks and 0.25 or 1)
+            local ahead = b.fx and dx * (b.fx - b.x) + dy * (b.fy - b.y) or 1
+            if ahead < 0 and gap > 1.2 then rate = 0 end
+        end
+        return { rate = rate, gap = gap, light = dark and 0.1 or 1, crouches = who.sneaks == true, covered = false }
+    end,
+    hears = function(b, x, y, z, radius) return math.max(0, 1 - ((x + 0.5 - b.x) ^ 2 + (y + 0.5 - b.y) ^ 2) / radius ^ 2) end,
     sound = function(b) return noise end, lookout = function(b) lookouts = (lookouts or 0) + 1 return { x = b.x + 5, y = b.y } end,
     hideouts = function(b) assert(b.x >= 100, "hides outside") return { square(108, 24, 0), square(104, 28, 0) } end,
     heard = function(b, radius)

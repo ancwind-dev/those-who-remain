@@ -741,7 +741,8 @@ do
     home() body.looks, lookouts = nil, nil
     noise = { x = 50, y = 40, gap = 6, what = "steps" }
     check(until_(function() return body.looks end, 150) and journal("I hear steps, 6.0 tiles away"), "turns to a sound")
-    noise = nil tick(1200)
+    noise = nil tick(100) check(body.fx == player.x, "and back to the one it sees")
+    player.ghost = true T.Senses.forget(player) tick(1200) player.ghost = nil
     check(lookouts >= 2, "looks around")
     -- The next one: the weapon stays raised
     home()
@@ -965,7 +966,69 @@ check(not T.Scene.running and journal("SCENE done, the NPC is gone") and #T.Save
 door.open, player.x, player.y = nil, 60.5, 20.5 T.Scene.start() tick(400) T.Scene.stop()
 check(#zombies == 0 and #T.people == 0 and not T.Quiet.on, "stopped")
 doors, wits, door.open, player.x, player.y, P.FAR_TILES = nil, nil, nil, 0.5, 0.5, 45
--- ... and it finds what is wrong
+
+-- Eyes and ears: what an NPC knows of the player
+eyes, player.x, player.y, player.health = true, 70.5, 0.5, 100
+local S = T.Senses
+npc = P.spawn(square(80, 0, 0))
+local mind = npc.body
+npc.looksAt = P.now() + 1e9
+local function back() mind.fx, mind.fy = mind.x + 10, mind.y end
+local function trace() return S.trace(npc, player) end
+local function stage() return S.stage(trace(), P.now()) end
+back() tick(300)
+check(not trace(), "has no eyes in its back")
+mind.fx = 0 dark = true from = now
+check(until_(function() return stage() == "sees" end, 3000) and journal("something moves there") and journal("I see the player, 10.0 tiles away"), "sees one before it")
+local slow = now - from
+S.forget(player) dark, mind.fx, from = nil, 0, now
+check(until_(function() return stage() == "sees" end, 3000) and (now - from) * 3 < slow, "sooner by day: " .. (now - from) .. " and " .. slow)
+player.x = 73.5 tick(60) check(mind.fx == 73.5 and trace().x == 73.5, "keeps an eye on them")
+-- Behind a wall: it remembers where, and which way they went
+for _ = 1, 40 do player.y = player.y + 0.05 tick(1) end
+player.x = 100.5 player.y = 5
+check(until_(function() return stage() == "lost" end, 200) and math.abs(trace().x - 73.5) < 0.1 and trace().y < 3, "remembers the last place, not the real one")
+check(trace().toY > trace().y and journal("I lose sight of the player at 74,"), "and which way they went")
+tick(30) check(math.abs(mind.fx - 73.5) < 0.5 and mind.fy > trace().y and mind.fy < 9, "watches that place")
+check(until_(function() return stage() == "calm" end, 2000) and math.abs(trace().x - 73.5) < 0.1, "calms down, and remembers")
+P.fight(npc, player, "as before") tick(2)
+check(npc.order.kind == "fight" and npc.order.x == 73, "goes to the last place")
+check(until_(function() return npc.state == "looking around" end, 3000) and P.distance(mind, 73.5, 2.5) < 2 and journal("nobody here any more"), "looks around there")
+check(until_(function() return npc.order.kind == "hold" end, 3000) and journal("I have lost the player"), "and gives them up")
+-- Steps behind its back: it turns to them, and then it sees
+S.forget(player) player.x, player.y, player.moves = mind.x - 6, mind.y, true back() tick(100)
+check(not trace(), "still nothing")
+fire("OnWorldSound", math.floor(player.x), math.floor(player.y), 0, 10, 10, player) tick(3)
+check(journal("I hear steps, 6") and stage(), "hears steps")
+check(until_(function() return stage() == "sees" end, 400), "turns round and sees who it is")
+S.forget(player) player.x = 100.5
+fire("OnWorldSound", 50, 0, 0, 100, 100, player) check(stage() == "heard" and journal("I hear a shot"), "a shot from afar") S.forget(player)
+fire("OnWorldSound", 50, 0, 0, 10, 10, player) check(not trace(), "too far for steps")
+fire("OnWorldSound", 80, 0, 0, 10, 10, addZombiesInOutfit(200, 200, 0):get(0)) check(#npc.traces == 0, "zombies are for the head") zombies = {}
+fire("OnWorldSound", 80, 0, 0, 10, 10, mind) check(#npc.traces == 0, "its own steps")
+-- Hidden in the middle of a fight, in a place nobody can walk to
+player.x, player.y, player.god, player.moves = mind.x + 4, mind.y, true, nil
+P.fight(npc, player, "told to") check(until_(function() return npc.order.stance end, 900), "at them")
+player.x, player.y = 100.5, 5
+check(until_(function() return npc.state == "looking around" end, 900) and mind.x < 100 and not npc.order.stance, "does not follow them through the wall")
+player.x, player.y = mind.x + 3, mind.y mind.fx, mind.fy = player.x, player.y
+check(until_(function() return npc.order.stance end, 900) and npc.order.kind == "fight", "and on when it finds them") P.hold(npc)
+player.ghost = true S.forget(player) tick(200) check(not trace(), "a ghost is not seen") player.ghost, player.god = nil, nil
+npc.traces = nil P.remove(npc, "test")
+-- The scene for it
+player.x, player.y = 70.5, 0.5
+check(T.Eyes.start() and not T.Eyes.start() and not T.Scene.start() and not T.SelfTest.start() and not T.Bench.start(), "the scene of the eyes")
+npc = T.Eyes.running.npc
+tick(200) check(not player.ghost and T.Quiet.on, "the player can be seen in it")
+npc.body.fx, npc.body.fy = player.x, player.y
+check(until_(function() return T.Eyes.running.said == "sees" end, 900) and marked == "70,0", "says so, and marks it")
+player.x = 100.5 check(until_(function() return T.Eyes.running.said == "lost" end, 900) and marked == "70,0", "and that it has lost them")
+check(until_(function() return T.Eyes.running.said == "calm" end, 3000), "and calmed down")
+T.Eyes.stop() check(journal("EYES done, stopped: saw the player 1 times") and #T.people == 0 and not T.Quiet.on, "cleans up after the eyes")
+player.x = 70.5 T.Eyes.start() check(until_(function() return not T.Eyes.running end, 30000) and journal("EYES done, time is up"), "ends by itself")
+walled = true check(not T.Eyes.start() and not T.Quiet.on and #T.people == 0, "no place for it") walled = nil
+eyes, player.x, player.y = nil, 0.5, 0.5
+-- ... and the self-test finds what is wrong
 local function broken(what)
     T.SelfTest.start()
     check(until_(function() return not T.SelfTest.running end, 30000), "ends: " .. what)

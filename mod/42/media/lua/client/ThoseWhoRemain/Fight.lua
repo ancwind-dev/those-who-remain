@@ -10,6 +10,7 @@
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Arms"
 require "ThoseWhoRemain/Guns"
+require "ThoseWhoRemain/Senses"
 
 local T = ThoseWhoRemain
 local F = {
@@ -363,7 +364,7 @@ local function await(npc, o, now, gap, stands, halt)
     return "near"
 end
 
--- "over", "near" (all is done for now), "fetch": there is a weapon to be picked up first (Arms.fetch), or "far": the way
+-- "over", "near" (all is done for now), "search" (it does not see them and looks around), "fetch": there is a weapon to be picked up first (Arms.fetch), or "far": the way
 -- to order.x, order.y, order.z is to be walked.
 -- halt stops the feet and lowers the weapon
 function F.step(npc, now, halt)
@@ -381,6 +382,14 @@ function F.step(npc, now, halt)
         T.log(o.name .. " is gone. " .. F.score(npc, o, now), npc)
         return "over"
     end
+    if there and not T.Senses.knows(npc, foe) then
+        setStance(npc, o, false)
+        o.trigger, o.sightAt, o.waitAt = nil, nil, nil
+        local result = T.Senses.search(npc, o, now, halt)
+        if result == "far" and npc.pace ~= "run" then T.People.setPace(npc, "run") end
+        return result == "near" and "search" or result
+    end
+    o.newsAt, o.searchAt = nil, nil
     if not there or foe:getVehicle() and not o.stance then
         halt(npc)
         return "near"
@@ -430,19 +439,25 @@ function F.step(npc, now, halt)
     return "far"
 end
 
--- Where the foe is now. "moved": another goal for the same way; "elsewhere": all that was tried before counts no more
+-- Where the foe is now, or was when it last saw or heard them. "moved": another goal for the same way; "elsewhere": all that was tried before counts no more
 function F.follow(npc, now)
     local o = npc.order
-    local there = o.foe:getCurrentSquare()
-    if not there or now < (o.nextLook or 0) then return nil end
+    if now < (o.nextLook or 0) then return nil end
+    local sees, trace = T.Senses.knows(npc, o.foe)
+    local there
+    if sees then there = o.foe:getCurrentSquare() elseif trace then there = getCell():getGridSquare(math.floor(trace.x), math.floor(trace.y), trace.z) end
+    if not there then return nil end
     there = T.People.standable(there) or there
     local x, y, z = there:getX(), there:getY(), there:getZ()
-    if o.x == x and o.y == y and o.z == z then return nil end
+    if o.x == x and o.y == y and o.z == z then
+        o.goalAt = trace and trace.at
+        return nil
+    end
     -- Busy with a window or on the way round something: go on with that unless the foe is elsewhere by now
     local tried = o.tried
     local elsewhere = not tried or tried.room ~= there:getRoom() or tried.z ~= z or math.abs(tried.x - x) + math.abs(tried.y - y) > F.ELSEWHERE
     if (npc.entry or npc.detour) and not elsewhere then return nil end
-    o.x, o.y, o.z, o.nextLook = x, y, z, now + F.CHASE_MS
+    o.x, o.y, o.z, o.nextLook, o.goalAt = x, y, z, now + F.CHASE_MS, trace and trace.at
     if not elsewhere then return "moved" end
     o.tried = { x = x, y = y, z = z, room = there:getRoom() }
     return "elsewhere"
@@ -460,6 +475,7 @@ Events.OnWeaponHitCharacter.Add(function(from, to, weapon, damage)
         T.note(by, "hit " .. F.nameOf(to) .. ": " .. how)
     end
     if hurt then
+        if from and from ~= to and not to:isDead() then T.Senses.told(hurt, from) end
         if hurt.order.kind == "fight" then
             hurt.order.blows = hurt.order.blows + 1
             hurt.order.struck = true

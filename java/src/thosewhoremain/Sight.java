@@ -78,8 +78,8 @@ final class Sight {
                 if (distSq(z, body) < VIEW_TILES * VIEW_TILES && isEnemy(z, body) && sees(cell, body, z)) n.inView.add(z);
             }
         }
-        if (n.inView.isEmpty()) return;
         double cone = n.cone = cone(n, body);
+        if (n.inView.isEmpty()) return;
         double near = body.getDetectionRange();
         for (IsoZombie z : n.inView) {
             if (z.isDead() || z.getCurrentSquare() == null) continue;
