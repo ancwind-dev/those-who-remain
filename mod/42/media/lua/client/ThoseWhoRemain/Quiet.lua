@@ -1,0 +1,70 @@
+-- Quiet for a test: no zombies but its own, and the player is no prey ("ghost mode" of the game's debug menu). Zombies that
+-- are around when it begins, and any that turn up while it lasts, are taken out of the world for good: only for saves made
+-- for testing. The ghost mode is put back afterwards, and before every save, so that it never stays in one.
+
+require "ThoseWhoRemain/Journal"
+
+local T = ThoseWhoRemain
+local Q = { SWEEP_MS = 300 }
+T.Quiet = Q
+
+function Q.takeAway(zombie)
+    if Q.on then Q.on.ours[zombie] = nil end
+    if zombie:isDead() then return end
+    zombie:removeFromWorld()
+    zombie:removeFromSquare()
+end
+
+-- This one belongs to the test
+function Q.keep(zombie)
+    if Q.on and zombie then Q.on.ours[zombie] = true end
+    return zombie
+end
+
+local function sweep(on)
+    for zombie in pairs(on.ours) do
+        if zombie:isDead() then on.gone = zombie end
+    end
+    if on.gone then on.ours[on.gone], on.gone = nil, nil end     -- the game uses the dead ones again
+    local all, strangers = getCell():getZombieList(), {}
+    for i = 0, all:size() - 1 do
+        local zombie = all:get(i)
+        if not on.ours[zombie] and not zombie:isDead() then table.insert(strangers, zombie) end
+    end
+    for _, zombie in ipairs(strangers) do Q.takeAway(zombie) end
+    on.removed = on.removed + #strangers
+end
+
+function Q.start()
+    if Q.on then return end
+    local player = getSpecificPlayer(0)
+    Q.on = { ours = {}, removed = 0, ghost = player:isGhostMode(), nextSweep = 0 }
+    Q.tick()
+    T.log(string.format("quiet: %d zombies around taken away, none sees the player", Q.on.removed))
+end
+
+function Q.stop()
+    local on = Q.on
+    if not on then return end
+    Q.on = nil
+    getSpecificPlayer(0):setGhostMode(on.ghost)
+    T.log(string.format("quiet no more, %d zombies were taken away", on.removed))
+end
+
+function Q.tick()
+    local on, now = Q.on, getTimestampMs()
+    if not on or now < on.nextSweep then return end
+    on.nextSweep = now + Q.SWEEP_MS
+    getSpecificPlayer(0):setGhostMode(true)
+    sweep(on)
+end
+
+Events.OnTick.Add(function() if T.running then Q.tick() end end)
+Events.OnGameStart.Add(function() Q.on = nil end)
+Events.OnSave.Add(function()
+    local player = Q.on and getSpecificPlayer(0)
+    if player then
+        player:setGhostMode(Q.on.ghost)
+        Q.on.nextSweep = getTimestampMs() + Q.SWEEP_MS
+    end
+end)

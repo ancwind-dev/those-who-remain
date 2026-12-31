@@ -330,6 +330,14 @@ final class Sight {
         return one;
     }
 
+    /** It forgets again after the time the world's settings give zombies, unless it sees the body meanwhile. */
+    static void sic(IsoZombie z, IsoPlayer body) {
+        if (z.isDead() || body.isDead() || body.getCurrentSquare() == null || z.getCurrentSquare() == null) return;
+        z.spottedLast = body;
+        z.timeSinceSeenFlesh = 0;
+        z.spotted(body, true);
+    }
+
     /** A zombie beats on something right at this square. */
     static boolean beaten(IsoCell cell, IsoGridSquare door) {
         for (IsoZombie z : cell.getZombieList()) {

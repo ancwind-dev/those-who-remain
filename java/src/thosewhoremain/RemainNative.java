@@ -8,6 +8,7 @@ import zombie.Lua.LuaManager;
 import zombie.ZomboidFileSystem;
 import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
+import zombie.characters.IsoZombie;
 import zombie.core.Core;
 import zombie.inventory.InventoryItem;
 import zombie.iso.IsoWorld;
@@ -18,7 +19,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 16;
+    public static final int API_VERSION = 17;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -230,6 +231,11 @@ public final class RemainNative {
     /** Another direction to look: { x, y }, or nil. */
     public static KahluaTable lookout(IsoPlayer body) {
         return Sight.lookout(body);
+    }
+
+    /** For tests: this zombie has seen this body just now, and goes for it as it would by itself. */
+    public static void sic(IsoZombie zombie, IsoPlayer body) {
+        Sight.sic(zombie, body);
     }
 
     /** Squares to hide on in the house it is in, the best first. */

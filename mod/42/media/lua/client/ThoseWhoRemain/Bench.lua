@@ -4,6 +4,7 @@
 -- time at the limit of frames says nothing; the time spent in our bodies is always right.
 
 require "ThoseWhoRemain/SelfTest"
+require "ThoseWhoRemain/Scene"
 require "ThoseWhoRemain/Zombies"
 
 local T = ThoseWhoRemain
@@ -63,7 +64,7 @@ local function stage(b, now)
 end
 
 function B.start()
-    if B.running or T.SelfTest.running then return false end
+    if B.running or T.SelfTest.running or T.Scene.running then return false end
     local player = getSpecificPlayer(0)
     local here = player:getCurrentSquare()
     if not here then return false end

@@ -899,8 +899,12 @@ local before = J.problems
 corpses = true
 check(T.SelfTest.start() and not T.SelfTest.start() and not T.Bench.start(), "one at a time")
 tick(50)
+addZombiesInOutfit(30, 30, 0)
+tick(40)
+check(player.ghost and not zombies[1] and journal("quiet: 0 zombies"), "nobody disturbs it")
 fire("OnSave")
 check(#disk == 0, "a test body is not saved")
+check(not player.ghost, "and no ghost mode either")
 check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
 check(T.SelfTest.last:find("19 ok, 0 failed, 1 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
@@ -910,6 +914,22 @@ check(T.SelfTest.start() and until_(function() return not T.SelfTest.running end
 check(T.SelfTest.last:find("20 ok, 0 failed, 0 skipped", 1, true) and journal("test ok: it hides in a house"), "the self-test at a house: " .. T.SelfTest.last)
 doors, wits, door.open, player.x, player.y, P.FAR_TILES = nil, nil, nil, 0.5, 0.5, 45
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
+check(not player.ghost and not T.Quiet.on, "the player is prey again")
+-- The scene: a house, four that run
+check(not T.Scene.start() and journal("scene: NoHouse") and not T.Quiet.on, "no house, no scene")
+doors, wits, player.x, player.y, P.FAR_TILES = true, true, 60.5, 20.5, 68
+check(T.Scene.start() and not T.Scene.start() and not T.SelfTest.start(), "a scene")
+check(player.x > 80, "the player is put near it")
+check(until_(function() return #zombies == 4 end, 400), "four of them")
+check(until_(function() return T.Scene.running.seen.Hide end, 3000) and T.Scene.running.seen.Shut and not door.open, "it hides")
+check(until_(function() return not T.Scene.running end, 9000) and journal("ran for the house yes, shut the door yes, hid yes, they broke in no, came back yes"), "ends by itself: " .. tostring(T.Scene.last))
+check(#zombies == 0 and #T.people == 0 and not T.Quiet.on and not player.ghost, "cleans up after the scene")
+door.open, player.x, player.y = nil, 60.5, 20.5
+check(T.Scene.start() and T.Scene.running, "a second time") tick(400) P.store(T.Scene.running.npc, "too far") tick(2)
+check(not T.Scene.running and journal("SCENE done, the NPC is gone") and #T.Save.stored == 0, "ends when the NPC is out of the world")
+door.open, player.x, player.y = nil, 60.5, 20.5 T.Scene.start() tick(400) T.Scene.stop()
+check(#zombies == 0 and #T.people == 0 and not T.Quiet.on, "stopped")
+doors, wits, door.open, player.x, player.y, P.FAR_TILES = nil, nil, nil, 0.5, 0.5, 45
 -- ... and it finds what is wrong
 local function broken(what)
     T.SelfTest.start()

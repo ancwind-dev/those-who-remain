@@ -1,8 +1,9 @@
 -- The body tests itself: one button in the debug window, a minute or two, and the journal says what works and what does
 -- not ("test ok", "PROBLEM test"). It makes two NPCs and a few zombies, one after the other, near the player and takes them away again; none is
--- ever written to the save. Best outside, on open ground, with no zombies about.
+-- ever written to the save. Best outside, on open ground. All zombies around are taken away for it: Quiet.lua.
 
 require "ThoseWhoRemain/People"
+require "ThoseWhoRemain/Quiet"
 
 local T = ThoseWhoRemain
 local S = {
@@ -63,24 +64,20 @@ local function zombieNear(t, body, range)
         return (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y)       -- away from the player
     end)
     local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
-    return made and made:size() > 0 and made:get(0) or nil
+    return made and made:size() > 0 and T.Quiet.keep(made:get(0)) or nil
 end
 
--- With its back to somebody no zombie ever notices them. "skip" when it is of no use for the test
+-- Whether a zombie notices somebody is a matter of luck, and here it is not about that. "skip" when it is of no use for the test
 local function lure(zombie, body)
     local target = zombie:getTarget()
     if target == body then return nil end
     if target == getSpecificPlayer(0) then return "skip", "it went for the player instead" end
     if zombie:isUseless() then return "skip", "it is asleep by the will of another mod" end
-    zombie:faceThisObject(body)
+    RemainNative.sic(zombie, body)
     return nil
 end
 
-local function takeAway(zombie)
-    if zombie:isDead() then return end
-    zombie:removeFromWorld()
-    zombie:removeFromSquare()
-end
+local takeAway = T.Quiet.takeAway
 
 -- Nobody is to die of a test
 local function mend(npc)
@@ -433,7 +430,7 @@ local STEPS = {
                 return T.People.distance(t.guest.body, x, y) + 3 < others and (x - dx) * (x - dx) + (y - dy) * (y - dy) or -1
             end)
             local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
-            t.runner = made and made:size() > 0 and made:get(0) or nil
+            t.runner = made and made:size() > 0 and T.Quiet.keep(made:get(0)) or nil
             if not t.runner then return "skip", "no free ground for a zombie" end
             t.runner:doSprinter()
             t.guest.wits, t.guest.nerve = true, S.TIMID
@@ -515,6 +512,7 @@ end
 local function finish(t, why)
     S.running = nil
     local ok, err = pcall(clean, t)
+    T.Quiet.stop()
     if not ok then T.log("PROBLEM test: could not clean up: " .. tostring(err)) end
     local left = RemainNative.count()
     if left ~= t.start then T.log(string.format("PROBLEM test: %d bodies before, %d after", t.start, left)) end
@@ -526,13 +524,14 @@ local function finish(t, why)
 end
 
 function S.start()
-    if S.running or T.Bench.running then return false end
+    if S.running or T.Bench.running or T.Scene.running then return false end
     local player = getSpecificPlayer(0)
     local here = player:getCurrentSquare()
     if not here then return false end
     S.running = { step = 1, seconds = 0, at = getTimestampMs(), ok = 0, fail = 0, skip = 0, start = RemainNative.count(),
         x = player:getX(), y = player:getY(), z = math.floor(player:getZ()), room = here:getRoom() }
     T.log("=== SELF-TEST begins ===")
+    T.Quiet.start()
     return true
 end
 

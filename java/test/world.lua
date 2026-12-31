@@ -196,7 +196,8 @@ function newBody(x, y, z)
         getXp = function() return { setXPToLevel = function(_, perk, level) assert(skills[perk] == level) end } end, skills = skills,
         isOnFloor = function(s) return s.down == true end, isGodMod = function(s) return s.god == true end, getMeleeDelay = function(s) return s.delay or 0 end, getAimingDelay = function(s) return s.blur or 25 end,
         getMoodles = function(s) return { getMoodleLevel = function(_, m) assert(m == "breath") return s.tired or 0 end } end,
-        Kill = function(s) s.health = 0 end, getClimbingFailChanceInt = function() return 5 end,
+        Kill = function(s) s.health = 0 end, isGhostMode = function(s) return s.ghost == true end, setGhostMode = function(s, on) assert(type(on) == "boolean") s.ghost = on end,
+        teleportTo = function(s, x, y) s.x, s.y = x + 0.5, y + 0.5 end, getClimbingFailChanceInt = function() return 5 end,
         getDescriptor = function() return { getForename = function() return "Ann" end, getSurname = function() return "Lee" end,
             getVoicePrefix = function() return "VoiceFemale" end, getVoiceType = function() return 1 end } end,
         getBodyDamage = function(s) return { RestoreToFullHealth = function() s.health = 100 end, getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
@@ -313,7 +314,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 16 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 17 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -359,6 +360,7 @@ RemainNative = {
         if not doors or door.locked or beaten then return {} end
         return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), gap = 10, start = square(92, 20, 0) } }
     end,
+    sic = function(z, b) assert(live[b]) if not blind and not asleep then z.target = b end end,
     sound = function(b) return noise end, lookout = function(b) lookouts = (lookouts or 0) + 1 return { x = b.x + 5, y = b.y } end,
     hideouts = function(b) assert(b.x >= 100, "hides outside") return { square(108, 24, 0), square(104, 28, 0) } end,
     heard = function(b, radius)

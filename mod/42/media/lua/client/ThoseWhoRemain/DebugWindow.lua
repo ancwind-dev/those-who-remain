@@ -49,6 +49,7 @@ function T.mark()
 end
 
 function T.spawnZombie(square, sprinter)
+    if T.SelfTest.running or T.Scene.running then return say("Busy") end
     local made = addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
     if sprinter and made and made:size() > 0 then made:get(0):doSprinter() end
     T.note(nil, (sprinter and "a sprinter" or "a zombie") .. " was put at " .. square:getX() .. "," .. square:getY())
@@ -130,6 +131,7 @@ local BUTTONS = {
     { key = "Gun", npc = true, click = function(w) T.arm(w.chosen) end },
     { key = "Remove", npc = true, click = function(w) P.remove(w.chosen, "by the player") end },
     { key = "Test", click = function() if T.SelfTest.running then T.SelfTest.stop() else T.SelfTest.start() end end },
+    { key = "Scene", click = function() if T.Scene.running then T.Scene.stop() elseif not T.Scene.start() then say("SceneNot") end end },
     { key = "Bench", click = function() if T.Bench.running then T.Bench.stop() else T.Bench.start() end end },
     { key = "Details", click = function(w) w.showDetails = not w.showDetails; w.shownSerial = -1 end },
     { key = "Report", click = function() T.report(); say("Reported") end },
@@ -214,7 +216,7 @@ function Window:refresh()
     for _, button in ipairs(self.buttons) do
         button:setEnable(not button.def.npc or self.chosen ~= nil)
         local key = button.def.key
-        local other = key == "Test" and T.SelfTest.running and "TestStop" or key == "Bench" and T.Bench.running and "BenchStop"
+        local other = key == "Test" and T.SelfTest.running and "TestStop" or key == "Scene" and T.Scene.running and "SceneStop" or key == "Bench" and T.Bench.running and "BenchStop"
             or key == "Details" and not self.showDetails and "DetailsOff" or key
         if other ~= button.shown then
             button.shown = other
