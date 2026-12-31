@@ -9,10 +9,12 @@ import zombie.ai.states.PlayerHitReactionState;
 import zombie.ai.states.SwipeStatePlayer;
 import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
+import zombie.characters.IsoZombie;
 import zombie.core.skinnedmodel.animation.AnimationPlayer;
 import zombie.inventory.InventoryItem;
 import zombie.inventory.types.HandWeapon;
 import zombie.iso.Vector2;
+import zombie.iso.Vector3;
 import zombie.pathfind.PolygonalMap2;
 import zombie.scripting.objects.ItemTag;
 
@@ -51,6 +53,7 @@ final class Fight {
         n.ahead = 0;
         n.side = 0;
         n.wish = 0;
+        n.hips = false;
     }
 
     static void wish(Npc n, boolean shove) {
@@ -66,6 +69,7 @@ final class Fight {
         freeStuck(n, body, vars);
         if (n.swings && !striking(body)) {
             n.swings = false;
+            n.low = false;
             n.note(String.format(Locale.ROOT, "blow %d was cut short", n.strikes));
         }
         IsoGameCharacter foe = n.foe;
@@ -76,11 +80,17 @@ final class Fight {
         }
         AnimationPlayer bones = body.getAnimationPlayer();
         if (helpless(body) || bones == null || !bones.isReady()) return false;
-        float dx = foe.getX() - body.getX(), dy = foe.getY() - body.getY();
+        Vector3 low = Down.aim(foe, n.hips);
+        float dx = (low == null ? foe.getX() : low.x) - body.getX(), dy = (low == null ? foe.getY() : low.y) - body.getY();
         float far = (float) Math.hypot(dx, dy);
-        if (far < 0.01f) return false;
-        dx /= far;
-        dy /= far;
+        if (low != null && far < 0.05f) {
+            dx = body.getForwardDirectionX();    // right over it: there is no better way to look
+            dy = body.getForwardDirectionY();
+        } else {
+            if (far < 0.01f) return false;
+            dx /= far;
+            dy /= far;
+        }
         vars.aiming = true;
         vars.running = false;
         body.setForwardDirection(dx, dy);
@@ -121,11 +131,13 @@ final class Fight {
     private static void strike(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars, float far) {
         n.wish = 0;
         if (n.shove) body.setDoShove(true);
+        n.low = Down.posture(n.foe) == Down.LIES;
         body.clearVariable(HEARD);
         body.AttemptAttack(0);
         vars.initiateAttack = body.isInitiateAttack();
         if (!body.isAttackStarted()) {
             body.setDoShove(false);
+            n.low = false;
             n.note("I wanted to strike and the game did not let me");
             return;
         }
@@ -135,8 +147,9 @@ final class Fight {
         if (body.isDoShove()) body.playSound(body.isAimAtFloor() ? "AttackStomp" : "AttackShove");
         n.struck = System.nanoTime();
         InventoryItem held = body.getPrimaryHandItem();
-        n.note(String.format(Locale.ROOT, "strike %d at %.2f tiles: %s%s", n.strikes, far,
+        n.note(String.format(Locale.ROOT, "strike %d at %.2f tiles: %s%s%s", n.strikes, far,
             body.isDoShove() ? body.isAimAtFloor() ? "a stomp" : "a shove" : held == null ? "bare hands" : held.getType(),
+            n.low ? n.hips ? ", at its body" : ", at its head" : "",
             body.isCriticalHit() ? ", a critical one" : ""));
     }
 
@@ -150,6 +163,7 @@ final class Fight {
         body.setDoShove(false);
         vars.initiateAttack = false;
         n.swings = false;
+        n.low = false;
         n.note("my blow never came, I can strike again");
     }
 
@@ -160,15 +174,26 @@ final class Fight {
         HandWeapon weapon = combat.getWeapon(body);
         if (weapon == null || weapon.hasTag(ItemTag.FAKE_WEAPON)) return;
         n.swings = false;
+        n.met = "";
+        IsoZombie prey = n.foe instanceof IsoZombie z ? z : null;
+        float health = prey == null ? 0 : prey.getHealth();
+        // SwipeStatePlayer.enter asks this of a real player only; a stomp without it does no harm
+        if (body.isDoShove() && body.isAimAtFloor() && body.targetOnGround instanceof IsoZombie) body.setShoveStompAnim(true);
         int index = body.playerIndex;
         body.playerIndex = Bodies.INSIDE;   // a weapon may break in its hands: see Bodies.equip
         try {
             combat.attackCollisionCheck(body, weapon, swing, type);
         } finally {
             body.playerIndex = index;
+            n.low = false;
         }
         n.landed++;
-        if (body.getLastHitCount() > 0) return;
+        if (body.getLastHitCount() > 0) {
+            if (!n.met.isEmpty()) Down.sound(body, weapon);
+            if (prey != null) n.note(String.format(Locale.ROOT, "blow %d%s: its health %.2f -> %.2f%s", n.strikes,
+                n.met.isEmpty() ? "" : " met " + n.met, health, prey.getHealth(), prey.isDead() ? ", dead" : ""));
+            return;
+        }
         IsoGameCharacter foe = n.foe;
         n.note(String.format(Locale.ROOT, "blow %d met nobody%s", n.strikes, foe == null ? ""
             : String.format(Locale.ROOT, ", the foe is at %.2f tiles", Math.hypot(foe.getX() - body.getX(), foe.getY() - body.getY()))));

@@ -31,6 +31,12 @@ final class Npc {
     /** Strike as soon as possible, until this time (System.nanoTime); 0: no wish to. */
     long wish;
     boolean shove;
+    /** Of one on the ground: its hips, not its head. */
+    boolean hips;
+    /** The blow that has begun is meant for a zombie on the ground. */
+    boolean low;
+    /** What the last blow at one on the ground met, "" for one at somebody on their feet. */
+    String met = "";
     int strikes;
     long struck;
     /** A blow has begun and not yet come to where it lands. */

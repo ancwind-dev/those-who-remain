@@ -196,10 +196,57 @@ check(until_(function() return a.body.strikes > n end, 2000), "fights on")
 walled = true
 check(until_(function() return a.order.backAt and a.body.side ~= 0 end, 3000), "steps aside at a wall")
 walled, harmless, a.body.tired = nil, nil, nil
--- One on the ground is kicked
+-- A human on the ground is kicked
 player.down = true
 check(until_(function() return a.body.shove end, 2000), "kicks")
 player.down, player.health = nil, 100
+-- A zombie on the ground: with the foot or the weapon, over its head, and never while it still falls
+local F = T.Fight
+local function prey(down)
+    P.hold(a)
+    local z = addZombiesInOutfit(math.floor(a.body.x) + 1.5, a.body.y, 0):get(0)
+    z.down, a.body.how, a.body.health = down, nil, 1000
+    P.fight(a, z, "told to")
+    return z
+end
+local function finished(z, what)
+    check(until_(function() return z:isDead() end, 3000) and a.body.how, "finishes it " .. what)
+    return a.body.how or { foot = 0, weapon = 0 }
+end
+player.x = 60
+F.FOOT = 100
+local how = finished(prey(true), "with the foot")
+check(how.foot == 5 and how.weapon == 0 and journal("finishing it with the foot: nobody else is close"), "the foot spares the weapon")
+F.FOOT = 0
+how = finished(prey(true), "with the weapon")
+check(how.weapon == 5 and how.foot == 0 and journal("finishing it with the weapon"), "the weapon as well")
+F.FOOT, F.FOOT_WORN, a.body.hand.left = 0, 100, 2
+how = finished(prey(true), "sparing a worn weapon")
+check(how.weapon == 0, "a worn weapon is spared")
+F.FOOT, F.FOOT_WORN, a.body.hand.left, a.body.barefoot = 100, 80, nil, true
+check(finished(prey(true), "barefoot").foot == 0, "not with bare feet")
+a.body.ache = 50
+check(finished(prey(true), "with aching arms").weapon == 0, "aching arms: the foot")
+a.body.ache, a.body.barefoot, a.body.hand.broken = nil, nil, true
+check(finished(prey(true), "with a broken weapon").weapon == 0, "a broken weapon is no use")
+a.body.hand.broken = nil
+local z1, z2 = addZombiesInOutfit(a.body.x + 1.5, a.body.y + 1.5, 0):get(0), addZombiesInOutfit(a.body.x - 1.5, a.body.y + 1.5, 0):get(0)
+check(finished(prey(true), "among others").foot == 0, "with others close: the weapon")
+z1:removeFromWorld() z2:removeFromWorld()
+painless = true
+how = finished(prey(true), "although stomps do nothing")
+check(how.foot == F.WASTED and how.weapon == 5 and journal("took nothing off it"), "does not go on with what does nothing")
+painless, headless = nil, true
+finished(prey(true), "without getting to its head")
+check(journal("no way to its head, in front of me: legs"), "its body then")
+headless = nil
+local z = prey(false)
+z.falls = true tick(200)
+check(not z:isDead() and (a.body.how or { foot = 0 }).foot == 0 and a.order.fallAt, "waits while it falls")
+z.falls, z.down = nil, true
+finished(z, "as soon as it lies there")
+F.FOOT, F.FOOT_WORN = 50, 80
+P.hold(a)
 -- Through a window after somebody
 window.open, window.smashed, jammed = false, nil, nil
 square(100, 10, 0).window = window

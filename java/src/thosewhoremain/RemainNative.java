@@ -18,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 7;
+    public static final int API_VERSION = 8;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -156,6 +156,38 @@ public final class RemainNative {
     /** In the middle of a blow. */
     public static boolean striking(IsoPlayer body) {
         return Fight.striking(body);
+    }
+
+    /** "stands", "falls" (no blow gets at it) or "lies": a zombie. A human always "stands", see Down. */
+    public static String posture(IsoGameCharacter foe) {
+        return Down.posture(foe);
+    }
+
+    /** A foe on the ground: look and step to its hips from now on, or to its head again. */
+    public static void hips(IsoPlayer body, boolean on) {
+        Npc n = Bodies.npc(body);
+        if (n != null) n.hips = on;
+    }
+
+    /** What a blow with the foot, or with the weapon, would meet of the foe on the ground: "head", "body", "legs" or "". */
+    public static String under(IsoPlayer body, boolean foot) {
+        Npc n = Bodies.npc(body);
+        return n == null ? "" : Down.under(body, n.foe, foot);
+    }
+
+    /** From the foot to the nearest one on the ground in front, -1 when there is none: the game stomps below 0.6. */
+    public static double footGap(IsoPlayer body) {
+        return Down.footGap(body);
+    }
+
+    /** So many zombies on their feet are this close. */
+    public static double standing(IsoPlayer body, double radius) {
+        return Sight.standing(body, radius);
+    }
+
+    /** Pain in hands and arms: weakens a weapon, not a stomp. */
+    public static double armPain(IsoPlayer body) {
+        return Down.armPain(body);
     }
 
     /** Nothing stands on the straight line between them. */

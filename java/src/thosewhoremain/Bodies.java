@@ -18,6 +18,7 @@ import zombie.CombatManager;
 import zombie.ai.states.OpenWindowState;
 import zombie.ai.states.SwipeStatePlayer;
 import zombie.characters.IsoGameCharacter;
+import zombie.characters.IsoLivingCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
 import zombie.characters.SurvivorDesc;
@@ -29,6 +30,7 @@ import zombie.core.skinnedmodel.advancedanimation.AdvancedAnimator;
 import zombie.core.skinnedmodel.advancedanimation.AnimLayer;
 import zombie.core.skinnedmodel.advancedanimation.SubLayerSlot;
 import zombie.inventory.InventoryItem;
+import zombie.inventory.types.HandWeapon;
 import zombie.iso.IsoCamera;
 import zombie.iso.IsoCell;
 import zombie.iso.IsoGridSquare;
@@ -228,6 +230,16 @@ public final class Bodies {
         return false;
     }
 
+    /** As if the key for a blow at the ground were held: FloorKeyHook. */
+    public static boolean floorKey(CharacterInputComponent input, boolean down) {
+        if (down || BODIES.isEmpty()) return down;
+        IsoPlayer owner = input.tryGetECSOwnerEntityAs(IsoPlayer.class);
+        Npc n = owner == null ? null : BODIES.get(owner);
+        if (n == null || !n.low) return false;
+        Hooks.key++;
+        return true;
+    }
+
     /** Right before the game copies the NPC's controls into the body: the legs follow the path the game has found. */
     public static void controls(AIComponent ai, IsoPlayer body) {
         if (BODIES.isEmpty()) return;
@@ -324,6 +336,20 @@ public final class Bodies {
             Fight.lands(n, (IsoPlayer) by, swing, type);
         } catch (Throwable t) {
             Log.error("a blow", t);
+        }
+    }
+
+    /** Which part of a zombie on the ground the blow meets: FloorHook. */
+    public static CombatManager.HitData floorHit(IsoLivingCharacter by, HandWeapon weapon, IsoMovingObject target, CombatManager.HitData data) {
+        Npc n = npcOf(by);
+        if (n == null || data == null || weapon == null || weapon.isRanged() || !by.isAimAtFloor()
+            || !(target instanceof IsoZombie zombie) || !zombie.isProne()) return data;
+        Hooks.floor++;
+        try {
+            return Down.meets(n, (IsoPlayer) by, weapon, zombie, data);
+        } catch (Throwable t) {
+            Log.error("a blow at the ground", t);
+            return data;
         }
     }
 

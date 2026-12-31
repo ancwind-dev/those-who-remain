@@ -9,7 +9,7 @@ assert error ipairs pairs pcall print require select tostring tonumber type setm
 math string table
 
 # game Lua API
-ActiveMods AttachedWeaponDefinitions BehaviorResult Events Keyboard MoodleType Perks UIFont WeaponCategory
+ActiveMods AttachedWeaponDefinitions BehaviorResult Events ItemBodyLocation Keyboard MoodleType Perks UIFont WeaponCategory
 ISButton ISCollapsableWindow ISContextMenu ISCoordConversion ISScrollingListBox
 ISClimbThroughWindow ISOpenCloseWindow ISRemoveBrokenGlass ISSmashWindow ISTimedActionQueue ISWalkToTimedAction
 ZombRand addAreaHighlightForPlayer addZombiesInOutfit getActivatedMods getCell getCore getDebug getGameSpeed

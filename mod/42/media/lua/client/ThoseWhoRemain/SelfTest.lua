@@ -9,7 +9,7 @@ local S = {
     WALK = { 5, 9 },        -- tiles from here to there, at least and at most
     ZOMBIE = { 2.5, 4 },    -- close, and the body looks its way: further off it is a matter of luck
     WEAK = 60,              -- below this health it is mended in the middle of a fight
-    FASTER = 0.85,          -- a run takes no more than this part of the time of the walk
+    FASTER = 0.85,          -- a run takes no more than this part of the time of the walk, for each tile
 }
 T.SelfTest = S
 
@@ -42,7 +42,7 @@ local function stretch(t, pace, goal, seconds, keep)
     local order = t.npc.order
     if order.gaveUp then return "fail", "gave up, the reason is a few lines above" end
     if order.kind == "hold" then
-        t[keep] = seconds
+        t[keep] = seconds / math.max(1, t.tiles)       -- there and back are not quite as far
         return "ok", string.format("%.1f tiles in %.1f s", t.tiles, seconds)
     end
     return nil
@@ -99,7 +99,7 @@ local STEPS = {
     { name = "it runs back", limit = 40, check = function(t, seconds)
         local result, text = stretch(t, "run", t.there and t.back, seconds, "ran")
         if result == "ok" and t.walked and t.ran > t.walked * S.FASTER then
-            return "fail", string.format("no faster than walking: %.1f s and %.1f s", t.ran, t.walked)
+            return "fail", string.format("no faster than walking: %.2f and %.2f s a tile", t.ran, t.walked)
         end
         return result, text
     end },

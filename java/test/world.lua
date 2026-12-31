@@ -110,12 +110,13 @@ Perks = { Fitness = "Fitness", Strength = "Strength", Nimble = "Nimble", Axe = "
     SmallBlade = "SmallBlade", Spear = "Spear" }
 WeaponCategory = { AXE = "a", BLUNT = "b", SMALL_BLUNT = "sb", LONG_BLADE = "lb", SMALL_BLADE = "s", SPEAR = "sp" }
 MoodleType = { ENDURANCE = "breath" }
+ItemBodyLocation = { SHOES = "shoes" }
 function instanceItem(name)
     local kind = name:gsub("^Base%.", "")
     if kind == "Nonsense" then return nil end
     local gun, cloth = kind == "Pistol", kind == "Bedroll"
     return { class = cloth and "InventoryItem" or "HandWeapon", kind = kind, getType = function() return kind end, isRanged = function() return gun end,
-        isBroken = function() return false end, getConditionMax = function() return 10 end, setCondition = function(s, v) assert(v >= 1 and v <= 10) s.left = v end,
+        isBroken = function(s) return s.broken == true end, getConditionMax = function() return 10 end, getCondition = function(s) return s.left or 10 end, setCondition = function(s, v) assert(v >= 1 and v <= 10) s.left = v end,
         getMaxRange = function() return 1.25 end, getScriptItem = function() return { containsWeaponCategory = function(_, c) assert(c) return c == "lb" end } end,
         isTwoHandWeapon = function() return kind == "BaseballBat" end }
 end
@@ -133,6 +134,7 @@ function newBody(x, y, z)
         getCurrentActionContextStateName = function(s) return s.state or "idle" end, setVariable = function() end, getVehicle = function() return nil end,
         getInventory = function() return inventory end, getInventoryWeight = function() return #things end, getClothingItem_Back = function() return nil end,
         getWornItems = function() return { size = function() return #worn end, getItemByIndex = function(_, i) return worn[i + 1] end } end,
+        getWornItem = function(s, where) assert(where == "shoes") return not s.barefoot and {} or nil end,
         getPrimaryHandItem = function(s) return s.hand end, setPrimaryHandItem = function(s, i) s.hand = i end,
         getSecondaryHandItem = function(s) return s.other end, setSecondaryHandItem = function(s, i) s.other = i end,
         getPerkLevel = function(_, perk) assert(perk) return skills[perk] or 0 end, setPerkLevelDebug = function(_, perk, level) assert(perk) skills[perk] = level end,
@@ -196,7 +198,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 7 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 8 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -210,7 +212,20 @@ RemainNative = {
     strays = function() local n = 0 for _, z in ipairs(zombies) do if z.target and not live[z.target] then n = n + 1 end end return n end, isBody = function(b) return live[b] ~= nil end,
     count = function() local n = 0 for _ in pairs(live) do n = n + 1 end return n end, sweep = function() return 0 end, reset = function() live = {} end,
     pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
-    stance = function(b, foe) assert(not foe or not current[b], "raises the weapon while it walks") b.foe, b.ahead, b.side, b.wish = foe, 0, 0, nil end,
+    stance = function(b, foe) assert(not foe or not current[b], "raises the weapon while it walks") b.foe, b.ahead, b.side, b.wish, b.hips = foe, 0, 0, nil, nil end,
+    posture = function(foe) return foe.class ~= "IsoZombie" and "stands" or foe.falls and "falls" or foe.down and "lies" or "stands" end,
+    hips = function(b, on) assert(type(on) == "boolean") b.hips = on end, armPain = function(b) return b.ache or 0 end,
+    under = function(b, foot)
+        assert(type(foot) == "boolean")
+        if (b.foe.x - b.x) ^ 2 + (b.foe.y - b.y) ^ 2 > (foot and 0.3 or 1) then return "" end
+        return not headless and "head" or b.hips and "body" or "legs"
+    end,
+    footGap = function(b) return math.sqrt((b.foe.x - b.x) ^ 2 + (b.foe.y - b.y) ^ 2) end,
+    standing = function(b, radius)
+        local n = 0
+        for _, z in ipairs(zombies) do if not z.down and not z.falls and (z.x - b.x) ^ 2 + (z.y - b.y) ^ 2 <= radius * radius then n = n + 1 end end
+        return n
+    end,
     step = function(b, ahead, side) assert(ahead and side) b.ahead, b.side = ahead, side end,
     strike = function(b, shove) assert(type(shove) == "boolean") b.wish, b.shove = 20, shove end, strikes = function(b) return b.strikes or 0 end, landed = function(b) return b.landed or 0 end,
     striking = function(b) return (b.swing or 0) > 0 end, clearWay = function(b, foe) return (b.x >= 100) == (foe.x >= 100) end,
@@ -238,7 +253,7 @@ RemainNative = {
     silentPatches = function() return silent or "" end,
 }
 function addZombiesInOutfit(x, y, z)
-    local zombie = { class = "IsoZombie", x = x, y = y, health = 100, getX = function(s) return s.x end, getY = function(s) return s.y end, getZ = function() return z end,
+    local zombie = { class = "IsoZombie", x = x, y = y, health = 100, getHealth = function(s) return s.health end, getX = function(s) return s.x end, getY = function(s) return s.y end, getZ = function() return z end,
         isOnFloor = function(s) return s.down == true end, isGodMod = function() return false end, getVehicle = function() return nil end,
         getCurrentSquare = function(s) return square(math.floor(s.x), math.floor(s.y), z) end,
         getTarget = function(s) return s.target end, isUseless = function() return asleep == true end, isDead = function(s) return s.health <= 0 end,
@@ -258,7 +273,14 @@ local function fight(b)
         if b.swing == 15 and foe and not foe.god then
             local gap = math.sqrt((foe.x - b.x) ^ 2 + (foe.y - b.y) ^ 2)
             if gap <= 1.25 and not harmless then
-                if not b.shove then foe.health = foe.health - 20 end
+                local prey = foe.class == "IsoZombie"
+                if not b.shove or prey and foe.down and not painless then foe.health = foe.health - 20 end
+                if prey then
+                    assert(not foe.falls, "strikes at one that falls")
+                    b.how = b.how or { foot = 0, weapon = 0 }
+                    local how = b.shove and "foot" or "weapon"
+                    b.how[how] = b.how[how] + 1
+                end
                 if foe.health <= 0 and foe.removeFromWorld then foe:removeFromWorld() end
                 fire("OnWeaponHitCharacter", b, foe, b.hand, 1)
             end

@@ -171,6 +171,17 @@ final class Sight {
         return "z" + System.identityHashCode(z) % 10000;
     }
 
+    /** So many on their feet are this close, whoever they are after. */
+    static int standing(IsoPlayer body, double radius) {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        int found = 0;
+        if (cell != null) for (IsoZombie z : cell.getZombieList()) {
+            if (distSq(z, body) <= radius * radius && !z.isDead() && isEnemy(z, body) && Math.abs(z.getZ() - body.getZ()) < 0.5f
+                && Down.posture(z) == Down.STANDS) found++;
+        }
+        return found;
+    }
+
     private static double distSq(IsoMovingObject a, IsoMovingObject b) {
         double dx = a.getX() - b.getX();
         double dy = a.getY() - b.getY();
