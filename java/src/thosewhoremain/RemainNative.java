@@ -18,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 14;
+    public static final int API_VERSION = 15;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -210,6 +210,21 @@ public final class RemainNative {
     /** The zombies it sees or hears itself, up to so far away: a list of { z, gap, me, speed, stands }, see Sight.noticed. */
     public static KahluaTable noticed(IsoPlayer body, double radius) {
         return Sight.noticed(Bodies.npc(body), body, radius);
+    }
+
+    /** Front doors around, see Houses.doors. */
+    public static KahluaTable doors(IsoPlayer body, double radius) {
+        return Houses.doors(body, radius);
+    }
+
+    /** Squares to hide on in the house it is in, the best first. */
+    public static KahluaTable hideouts(IsoPlayer body, double radius) {
+        return Houses.hideouts(body, radius);
+    }
+
+    /** So many zombies are to be heard, walls or not, see Sight.heard. */
+    public static double heard(IsoPlayer body, double radius) {
+        return Sight.heard(body, radius);
     }
 
     /** Pain in hands and arms: weakens a weapon, not a stomp. */

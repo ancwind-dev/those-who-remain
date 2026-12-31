@@ -14,6 +14,7 @@ local S = {
     TIMID = 0.1,            -- ... or as little
     NOTICE = 25,            -- s: a zombie that has not noticed anybody by now is of no use
     AWAY = 5,
+    BACK = 20,              -- s to come out of the house again
     FASTER = 0.85,          -- a run takes no more than this part of the time of the walk, for each tile
 }
 T.SelfTest = S
@@ -427,6 +428,46 @@ local STEPS = {
         t.zombie:faceThisObject(body)
         if not T.People.busy(t.npc) then body:faceThisObject(t.zombie) end
         return nil
+    end },
+    { name = "it hides in a house and shuts the door", limit = 90, late = "skip", check = function(t, seconds)
+        local npc, body = t.npc, t.npc.body
+        local function done(result, why)
+            npc.wits, npc.nerve, npc.hides = nil, nil, nil
+            mend(npc)
+            T.People.setPace(npc, "walk")
+            local back = getCell():getGridSquare(math.floor(t.x), math.floor(t.y), t.z)
+            t.result, t.why, t.back = result, why, seconds
+            if not back or not T.People.go(npc, back, "run") then T.People.hold(npc) end
+            return nil
+        end
+        if t.result then       -- out of the house again: the last step wants it among zombies
+            if npc.order.kind == "go" and seconds - t.back < S.BACK then return nil end
+            return t.result, t.why
+        end
+        if not t.house then
+            for _, d in ipairs(RemainNative.doors(body, T.Shelter.LOOK_TILES)) do t.house = t.house or d end
+            if not t.house or body:getCurrentSquare():getBuilding() then return "skip", "there is no front door in sight, " .. T.Shelter.LOOK_TILES .. " tiles around: once more in front of a house" end
+            if not t.zombie or t.zombie:isDead() then t.zombie = zombieNear(t, body, S.TARGET) end
+            if not t.zombie then return "skip", "no free ground for a zombie" end
+            t.zombie:doShambler()
+            npc.wits, npc.nerve, npc.hides = true, S.TIMID, true
+            return nil
+        end
+        if body:getBodyDamage():getOverallBodyHealth() < S.WEAK then mend(npc) end
+        local o = npc.order
+        local s = o.shelter
+        t.shelter = t.shelter or s
+        if s and s.stage == "hide" then
+            local shut = s.door and not s.door:IsOpen()
+            return done(shut and "ok" or "fail", string.format("%s, %.0f s", shut and "the door is shut" or "the door is open", seconds))
+        end
+        if not t.shelter then
+            local result, why = lure(t.zombie, body)
+            if result or seconds > S.NOTICE then return done("skip", why or "it did not try: the zombie did not notice it, or was nearer to the door") end
+        elseif not s and (o.kind ~= "flee" or npc.noWay) then
+            return done("skip", npc.noWay and "the door is locked: once more in front of another house" or "it gave up the house, the reason is a few lines above")
+        end
+        return nil, T.Shelter.describe(npc) or T.Head.describe(npc)
     end },
     { name = "nobody was taken for the player", limit = 2, check = function()
         local same = getPlayer() == getSpecificPlayer(0)

@@ -12,6 +12,7 @@ require "ThoseWhoRemain/Guns"
 require "ThoseWhoRemain/Look"
 require "ThoseWhoRemain/Save"
 require "ThoseWhoRemain/Fight"
+require "ThoseWhoRemain/Shelter"
 require "ThoseWhoRemain/Head"
 require "TimedActions/ISTimedActionQueue"
 require "TimedActions/WalkToTimedAction"
@@ -270,7 +271,7 @@ local function usual(npc) return npc.order.pace or npc.pace end
 function P.fight(npc, foe, why, before)
     if foe == npc.body or foe:isDead() then return false end
     local o = npc.order
-    if why == "struck first" then before = o.kind == "go" and o or o.after
+    if why == "struck first" then before = o.kind == "go" and o or o.kind == "flee" and o.before or o.after
     elseif why == "self-defence" then
         before = interrupted(npc)
         if npc.struckBy and not npc.struckBy:isDead() then before = { kind = "fight", foe = npc.struckBy, before = before } end
@@ -413,7 +414,8 @@ end
 
 local function obey(npc, now)
     local body, order = npc.body, npc.order
-    if npc.struckBy and order.kind ~= "flee" then
+    -- On the run it takes no notice; in its hiding place it does
+    if npc.struckBy and (order.kind ~= "flee" or order.shelter and order.shelter.stage == "hide") then
         if not P.fight(npc, npc.struckBy, "struck first") then npc.struckBy = nil end
         order = npc.order
     end
@@ -452,8 +454,8 @@ local function obey(npc, now)
             return
         end
     elseif order.kind == "flee" then
-        setState(npc, "getting away")
         T.Head.run(npc, now)
+        if npc.order == order then setState(npc, T.Shelter.describe(npc) or "getting away") end
         return
     elseif order.kind ~= "go" then
         if order.backAt and now >= order.backAt and not (npc.threat and #npc.threat.list > 0) then

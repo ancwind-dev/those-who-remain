@@ -2,12 +2,13 @@
 -- them for a few seconds. From those that are after it, how fast they are and how near, it reckons how dangerous things are;
 -- from its weapon, skill, wounds, breath, nature and the rules of this world how much it dares to take on. Then it lets them
 -- come and fights the most dangerous one first, or it gets away before they are here, and goes on afterwards with what it
--- was doing. It is wrong at times, as people are: it does not know what is behind the corner.
+-- was doing. Where there is a house it hides in it: Shelter.lua. It is wrong at times, as people are: it does not know what is behind the corner.
 -- Zombies that are not after it are left alone. How to fight and how to walk: Fight.lua, People.lua.
 
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Arms"
 require "ThoseWhoRemain/Guns"
+require "ThoseWhoRemain/Shelter"
 
 local T = ThoseWhoRemain
 local H = {
@@ -149,6 +150,11 @@ function H.courage(npc, fast)
     return (dares + shots) * state, dares * state
 end
 
+-- How dangerous one is by itself
+function H.weight(k)
+    return k.stands and (H.WEIGHT[k.speed] or H.WEIGHT[3]) or H.LYING
+end
+
 -- Those after it, all together
 local function judge(npc, now)
     local t = { list = {}, danger = 0, courage = 0, blows = 0 }
@@ -156,8 +162,7 @@ local function judge(npc, now)
         k.gap = distance(npc.body, k.x, k.y)
         if npc.order.kind == "flee" and k.at < now then k.gap = math.max(1, k.gap - (H.CHASE[k.speed] or H.CHASE[3]) * (now - k.at) / 1000) end
         if wants(k, now) and (now >= (k.ignored or 0) or k.gap < H.CLOSER) then
-            local weight = k.stands and (H.WEIGHT[k.speed] or H.WEIGHT[3]) or H.LYING
-            t.danger = t.danger + weight * (k.gap > (k.speed == 1 and H.FAR_FAST or H.FAR) and 0.5 or 1)
+            t.danger = t.danger + H.weight(k) * (k.gap > (k.speed == 1 and H.FAR_FAST or H.FAR) and 0.5 or 1)
             table.insert(t.list, k)
             if k.stands and (not t.near or k.gap < t.near.gap) then t.near = k end
             if k.stands and k.speed == 1 and (not t.fast or k.gap < t.fast) then t.fast = k.gap end
@@ -266,7 +271,7 @@ local function scared(npc, now, t)
 end
 
 -- How close the straight way from here to there passes by it
-local function passes(body, x, y, k)
+function H.passes(body, x, y, k)
     local fx, fy = body:getX(), body:getY()
     local dx, dy = x - fx, y - fy
     local along = ((k.x - fx) * dx + (k.y - fy) * dy) / math.max(0.01, dx * dx + dy * dy)
@@ -291,7 +296,7 @@ local function refuge(npc)
                 for _, k in ipairs(npc.known) do
                     local dx, dy = x - k.x, y - k.y
                     least = math.min(least, math.sqrt(dx * dx + dy * dy))
-                    score = score - 6 * math.max(0, H.ROOM - passes(body, x, y, k))
+                    score = score - 6 * math.max(0, H.ROOM - H.passes(body, x, y, k))
                 end
                 for _, bad in ipairs(o.bad) do
                     if math.abs(bad.x - x) + math.abs(bad.y - y) < 5 then score = score - 20 end
@@ -313,12 +318,15 @@ local function spoiled(npc, o)
     return false
 end
 
-local function stand(npc, now, t, why)
+local function stand(npc, now, t, why, first)
+    npc.order.shelter = nil
     npc.standUntil = now + H.STAND_MS
     T.log("no more running, " .. why .. ": " .. outline(t), npc)
-    local k = t.near or t.list[1]
+    local k = first or t.near or t.list[1]
     if not T.People.fight(npc, k.z, "self-defence") then T.People.calm(npc, now) end
 end
+
+H.stand = stand
 
 -- Got away: is there anybody coming after it?
 function H.lookBack(npc)
@@ -330,6 +338,7 @@ end
 function H.run(npc, now)
     local P, body, o, t = T.People, npc.body, npc.order, npc.threat or NOBODY
     if P.inBlow(body) then return end
+    if o.shelter and T.Shelter.step(npc, now, t) then return end
     if #t.list == 0 then return P.calm(npc, now) end
     if t.near and distance(body, t.near.z:getX(), t.near.z:getY()) < H.CAUGHT then
         o.caughtAt = o.caughtAt or now
@@ -338,15 +347,32 @@ function H.run(npc, now)
         o.caughtAt = nil
     end
     local busy = P.busy(npc)
-    local there = o.x and distance(body, o.x + 0.5, o.y + 0.5) < 1.5
+    -- At a door it is not there before it is inside
+    local there = o.x and not o.shelter and distance(body, o.x + 0.5, o.y + 0.5) < 1.5
     if o.x and not there and (npc.action and not busy or busy and npc.moved and now - npc.moved.at > H.STUCK_MS) then
         table.insert(o.bad, { x = o.x + 0.5, y = o.y + 0.5 })
         T.note(npc, string.format("no getting away to %d,%d", o.x, o.y))
         P.halt(npc)
+        if o.shelter then T.Shelter.failed(npc, now) end
         o.x, busy = nil, false
         if #o.bad >= H.MOST_FAILS then return stand(npc, now, t, "I do not get away") end
     end
-    if not o.x or there or now >= (o.changeAt or 0) and spoiled(npc, o) then
+    local late = o.x and now >= (o.changeAt or 0) and spoiled(npc, o)
+    if late and o.shelter then
+        T.note(npc, "they are at the door before me")
+        o.shelter, o.x = nil, nil
+    end
+    if not o.shelter and now >= (o.houseAt or 0) then
+        o.houseAt = now + T.Shelter.AGAIN_MS
+        o.shelter = T.Shelter.find(npc, now, t)
+        if o.shelter then
+            local s = o.shelter.inside
+            o.changeAt, busy = now + H.CHANGE_MS, false
+            if s then o.x, o.y, o.z = s:getX(), s:getY(), s:getZ() end
+            if o.shelter.stage ~= "run" then return P.halt(npc) end
+        end
+    end
+    if not o.shelter and (not o.x or there or late) then
         local square = refuge(npc)
         if not square then return stand(npc, now, t, "there is nowhere to go") end
         o.x, o.y, o.z, o.changeAt = square:getX(), square:getY(), square:getZ(), now + H.CHANGE_MS

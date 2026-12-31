@@ -812,6 +812,62 @@ do
     check(H.courage(n) > 0 and n.nerve >= 0.8 and n.nerve <= 1.2, "by nature")
     n.test = true zombie(3, 0) tick(100)
     check(n.order.kind == "hold", "the self-test decides itself")
+    -- A house: in, the door shut, out of sight, until they are gone; and then back
+    n.test, n.nerve, n.retreat, body.health = nil, 1, nil, 1000
+    body:getInventory():AddItem(hammer) body.hand, n.arms = hammer, nil
+    doors = true
+    local function outside() clear() P.hold(n) body.x, body.y, door.open, door.locked, n.retreat, n.noWay, n.breached = 90.5, 20.5, nil, nil, nil, nil, nil tick(5) end
+    local function stage() return n.order.shelter and n.order.shelter.stage end
+    local function runners(gap, speed) for i = 1, 4 do crowd[i] = zombie(-gap, i - 2, speed or 1) end end
+    outside() runners(9.5)
+    check(until_(function() return stage() == "run" end, 100) and journal("a house: in there, by the shut door at 99,20"), "sees a house")
+    check(until_(function() return body.x >= 100 end, 400) and door.open, "gets in")
+    check(until_(function() return stage() == "listen" end, 100) and not door.open and journal("the door is shut"), "shuts the door")
+    check(until_(function() return stage() == "hide" end, 1500) and P.distance(body, 108.5, 24.5) < 1.2, "goes where nobody sees it")
+    check(n.pace == "walk" and n.state == "hiding", "calmly")
+    crowd[1].x, crowd[1].thumps = 99, true tick(2500)
+    check(stage() == "hide" and journal("I hear them, 1"), "stays while they beat on the door")
+    crowd[1].thumps = nil
+    check(until_(function() return n.order.kind == "hold" end, 2500) and journal("nothing to be heard of them any more"), "until it is quiet")
+    clear()
+    check(until_(function() return n.order.kind == "go" end, 900) and until_(function() return n.order.kind == "hold" end, 3000) and body.x < 100, "then back out")
+    -- They break in: one it takes on, too many not
+    outside() runners(9.5)
+    check(until_(function() return stage() == "hide" end, 2500), "hides again")
+    z = zombie(-5, 0)
+    check(until_(function() return n.order.kind == "fight" end, 100) and n.order.foe == z and journal("they are in the house"), "one that gets in it fights")
+    clear() outside() runners(9.5)
+    check(until_(function() return stage() == "hide" end, 2500), "and again")
+    for i = 1, 7 do zombie(-6, i - 4) end
+    check(until_(function() return not stage() end, 100) and n.order.kind == "flee" and n.breached, "too many: away from there")
+    tick(100) check(not stage(), "and not back into that house")
+    -- Locked: it finds out at the door, and does not try again
+    outside() door.locked = true runners(9.5)
+    check(until_(function() return stage() == "run" end, 100), "it cannot see that")
+    check(until_(function() return journal("no way in at 99,20, locked") end, 400) and not stage(), "finds out")
+    tick(70) check(not stage(), "and does not try again")
+    -- They would be there first
+    outside() for i = 1, 4 do crowd[i] = zombie(7, i - 2, 1) end
+    check(until_(function() return n.order.kind == "flee" end, 60) and not stage(), "not past them") tick(20) check(not stage(), "nor later")
+    -- Slow ones, and with breath enough: no need of a house
+    outside() for i = 1, 7 do zombie(-6, i - 4) end
+    check(until_(function() return n.order.kind == "flee" end, 100) and not stage(), "slow ones it leaves behind")
+    outside() body.tired = 1 for i = 1, 7 do zombie(-6, i - 4) end
+    check(until_(function() return stage() == "run" end, 100), "but not when it is getting tired") body.tired = nil
+    -- A door that does not shut: hides all the same
+    outside() wedged = true runners(8)
+    check(until_(function() return stage() == "hide" end, 2500) and journal("WARN the door does not shut"), "hides behind an open door") wedged = nil
+    -- In a house already, and the door is open
+    outside() body.x, body.y, door.open = 103.5, 20.5, true tick(5)
+    through = true
+    for i = 1, 4 do z = zombie(-14, i - 2, 1) z.stuck = true end
+    check(until_(function() return not door.open and stage() end, 600) and journal("I am in a house: I hide here, and shut the door"), "shuts its own door")
+    -- Struck by a human in there
+    check(until_(function() return stage() == "hide" end, 1500), "hides at home")
+    through = nil clear() player.x, player.y, player.health = 109, 24, 100
+    fire("OnWeaponHitCharacter", player, body, hammer, 1)
+    check(until_(function() return n.order.kind == "fight" and n.order.foe == player end, 50), "strikes back in its hiding place")
+    doors = nil door.open, door.locked = nil, nil
     clear() P.remove(n, "test") P.FAR_TILES, wits = far, true
     player.x, player.y, player.health = 0.5, 0.5, 100
     fire("OnSave")
@@ -828,7 +884,12 @@ fire("OnSave")
 check(#disk == 0, "a test body is not saved")
 check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
-check(T.SelfTest.last:find("19 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
+check(T.SelfTest.last:find("19 ok, 0 failed, 1 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
+-- Once more in front of a house, with a head that sees zombies
+doors, wits, player.x, player.y = true, true, 85.5, 20.5
+check(T.SelfTest.start() and until_(function() return not T.SelfTest.running end, 12000), "ends too")
+check(T.SelfTest.last:find("20 ok, 0 failed, 0 skipped") and journal("test ok: it hides in a house"), "the self-test at a house: " .. T.SelfTest.last)
+doors, wits, door.open, player.x, player.y = nil, nil, nil, 0.5, 0.5
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
 -- ... and it finds what is wrong
 local function broken(what)

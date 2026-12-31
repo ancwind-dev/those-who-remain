@@ -32,7 +32,7 @@ function square(x, y, z)
     if not squares[key] then
         local room = x >= 100 and house or nil
         squares[key] = { getX = function() return x end, getY = function() return y end, getZ = function() return z end,
-            isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end, getIsoDoor = function() return nil end,
+            isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end, getIsoDoor = function(s) return s.door end,
             getBuilding = function() return room and "house" or nil end, getDeadBody = function(s) return s.corpse end,
             removeCorpse = function(s) s.corpse = nil end, lying = {}, getWorldObjects = function(s) return list(s.lying) end,
             getDeadBodys = function(s) return list(s.corpse and { s.corpse } or {}) end, isBlockedTo = function(_, other) return (other:getX() >= 100) ~= (x >= 100) end,
@@ -55,6 +55,11 @@ window = { getSquare = function() return square(100, 10, 0) end, isNorth = funct
     isGlassRemoved = function() return false end, isPermaLocked = function() return false end, canOpen = function() return true end,
     getObjectIndex = function() return 1 end, canClimbThrough = function() return true end, isLocked = function() return false end }
 square(100, 10, 0).window = window
+-- ... and one door, at y 20
+door = { IsOpen = function(d) return d.open == true end, getObjectIndex = function(d) return d.broken and -1 or 1 end, isBarricaded = function() return false end,
+    isLockedByKey = function(d) return d.locked == true end, isLocked = function(d) return d.locked == true end, isObstructed = function() return false end }
+square(100, 20, 0).door = door
+local function atDoor(y) return y > 19.8 and y < 21.2 end
 
 ----- files, the clock, mods -----
 files = {}
@@ -219,6 +224,7 @@ local function atWindow(kind, ticks, does)
     a.new = function(self, c, w) local o = Action.new(self, c) o.window, o.ticks, o.does = w, ticks, does return o end
     return a
 end
+ISOpenCloseDoor = atWindow("door", 1, function(a) if not wedged then a.window.open = not a.window.open end end)
 ISOpenCloseWindow = atWindow("open", 5, function(a) if not jammed then a.window.open = true else a.character.state, a.character.holds = "openwindow", 100 end end)
 ISSmashWindow = atWindow("smash", 5, function(a) a.window.smashed = true end)
 ISRemoveBrokenGlass = atWindow("clear", 5, function(a) a.window.isGlassRemoved = function() return true end end)
@@ -295,7 +301,10 @@ local function act(c, a)
     if far <= step then c.x, c.y = gx, gy current[c] = nil return end
     local nx, ny = c.x + dx / far * step, c.y + dy / far * step
     -- The wall of the house: the pathfinder ends the walk there
-    if (nx >= 100) ~= (c.x >= 100) then current[c] = nil return end
+    if (nx >= 100) ~= (c.x >= 100) then
+        if not atDoor(c.y) or door.locked and not door.open and c.x < 100 then current[c] = nil return end
+        door.open = true
+    end
     c.x, c.y = nx, ny
 end
 ISTimedActionQueue.isValid = nil
@@ -304,7 +313,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 14 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 15 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -335,11 +344,22 @@ RemainNative = {
         local found = {}
         for _, z in ipairs(wits and zombies or {}) do
             local gap = math.sqrt((z.x - b.x) ^ 2 + (z.y - b.y) ^ 2)
-            if gap <= radius and not z.hidden and not asleep and (z.x >= 100) == (b.x >= 100) then
+            if gap <= radius and not z.hidden and not asleep and ((z.x >= 100) == (b.x >= 100) or through and door.open) then
                 table.insert(found, { z = z, gap = gap, me = z.target == b, speed = z.speed or 3, stands = not z.down and not z.falls })
             end
         end
         return found
+    end,
+    doors = function(b, radius)
+        local gap, inside = math.sqrt((99.5 - b.x) ^ 2 + (20.5 - b.y) ^ 2), b.x >= 100
+        if gap > radius or door.broken or not doors then return {} end
+        return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), open = door.open == true, gap = gap, rooms = 4 } }
+    end,
+    hideouts = function(b) assert(b.x >= 100, "hides outside") return { square(108, 24, 0), square(104, 28, 0) } end,
+    heard = function(b, radius)
+        local n = 0
+        for _, z in ipairs(zombies) do if z.thumps and (z.x - b.x) ^ 2 + (z.y - b.y) ^ 2 < radius * radius then n = n + 1 end end
+        return n
     end,
     footGap = function(b) return math.sqrt((b.foe.x - b.x) ^ 2 + (b.foe.y - b.y) ^ 2) end,
     standing = function(b, radius)

@@ -1,0 +1,133 @@
+package thosewhoremain;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import se.krka.kahlua.vm.KahluaTable;
+import zombie.Lua.LuaManager;
+import zombie.characters.IsoPlayer;
+import zombie.core.properties.IsoPropertyType;
+import zombie.core.properties.PropertyContainer;
+import zombie.iso.IsoCell;
+import zombie.iso.IsoGridSquare;
+import zombie.iso.IsoWorld;
+import zombie.iso.areas.IsoBuilding;
+import zombie.iso.areas.IsoRoom;
+import zombie.iso.objects.IsoDoor;
+import zombie.iso.objects.IsoWindow;
+
+/** What a body sees of the houses around it: ways in, and once inside the places to keep out of sight. For Shelter.lua. */
+final class Houses {
+    /** So many places to hide are named, no two of them closer to each other than this. */
+    private static final int PLACES = 5;
+    private static final double APART = 2.5;
+    /** Further from doors and windows than this is no better. */
+    private static final double DEEP = 6;
+    /** A room without any way in from outside, and one that is not the first, are worth so many tiles more. */
+    private static final double WINDOWLESS = 3, OTHER_ROOM = 2;
+    private static final double PER_TILE = 0.25;
+
+    private Houses() {}
+
+    /**
+     * Front doors it can see from where it stands, or, once in a house, all of that one: a list of
+     * { door, building, inside, outside: squares, open, gap: tiles to the outside, rooms }. Whether a shut one is locked
+     * nobody can see, so it is not told. Garage and double doors are left out: too slow, and too wide.
+     */
+    static KahluaTable doors(IsoPlayer body, double radius) {
+        KahluaTable list = LuaManager.platform.newTable();
+        IsoCell cell = IsoWorld.instance.currentCell;
+        IsoGridSquare here = body.getCurrentSquare();
+        if (cell == null || here == null) return list;
+        int count = 0, r = (int) radius;
+        for (int x = here.getX() - r; x <= here.getX() + r; x++) {
+            for (int y = here.getY() - r; y <= here.getY() + r; y++) {
+                IsoGridSquare square = cell.getGridSquare(x, y, here.getZ());
+                IsoDoor door = square == null ? null : square.getIsoDoor();
+                if (door == null || !usable(door)) continue;
+                IsoGridSquare other = door.getOppositeSquare();
+                if (other == null || indoors(square) == indoors(other)) continue;
+                boolean into = indoors(square);
+                IsoGridSquare inside = into ? square : other, outside = into ? other : square;
+                IsoBuilding building = inside.getBuilding();
+                if (!inside.isFree(false) || !outside.isFree(false)) continue;
+                double gap = Math.hypot(outside.getX() + 0.5 - body.getX(), outside.getY() + 0.5 - body.getY());
+                if (gap > radius || building != here.getBuilding() && !Sight.sees(cell, body, outside)) continue;
+                KahluaTable one = LuaManager.platform.newTable();
+                one.rawset("door", door);
+                one.rawset("building", building);
+                one.rawset("inside", inside);
+                one.rawset("outside", outside);
+                one.rawset("open", door.IsOpen());
+                one.rawset("gap", gap);
+                one.rawset("rooms", (double) building.getRoomsNumber());
+                list.rawset((double) ++count, one);
+            }
+        }
+        return list;
+    }
+
+    /** The game's own isExterior() knows no door under the roof of a porch. */
+    private static boolean indoors(IsoGridSquare square) {
+        return square.getBuilding() != null && (square.getRoom().getRoomDef() == null || !square.getRoom().getRoomDef().isEmptyOutside());
+    }
+
+    private static boolean usable(IsoDoor door) {
+        if (door.isDestroyed() || door.isBarricaded() || door.isHoppable() || door.isObstructed()) return false;
+        if (door.getSprite() == null) return false;
+        PropertyContainer props = door.getSprite().getProperties();
+        return !props.has(IsoPropertyType.GARAGE_DOOR) && !props.has(IsoPropertyType.DOUBLE_DOOR);
+    }
+
+    /** Squares of the house it is in, the best first: far from doors and windows, in another room, not too long a walk. */
+    static KahluaTable hideouts(IsoPlayer body, double radius) {
+        KahluaTable list = LuaManager.platform.newTable();
+        IsoCell cell = IsoWorld.instance.currentCell;
+        IsoGridSquare here = body.getCurrentSquare();
+        if (cell == null || here == null || here.getBuilding() == null) return list;
+        IsoBuilding building = here.getBuilding();
+        List<double[]> openings = new ArrayList<>();
+        Set<IsoRoom> open = new HashSet<>();
+        List<IsoGridSquare> squares = new ArrayList<>();
+        int r = (int) radius;
+        for (int x = here.getX() - r; x <= here.getX() + r; x++) {
+            for (int y = here.getY() - r; y <= here.getY() + r; y++) {
+                IsoGridSquare square = cell.getGridSquare(x, y, here.getZ());
+                if (square == null) continue;
+                if (square.getBuilding() == building && square.getRoom() != null && square.isFree(false)) squares.add(square);
+                IsoWindow window = square.getWindow();
+                if (window != null) opening(square, window.getOppositeSquare(), window.isNorth(), building, openings, open);
+                IsoDoor door = square.getIsoDoor();
+                if (door != null) opening(square, door.getOppositeSquare(), door.isNorth(), building, openings, open);
+            }
+        }
+        List<Place> places = new ArrayList<>();
+        for (IsoGridSquare s : squares) {
+            double x = s.getX() + 0.5, y = s.getY() + 0.5, near = DEEP;
+            for (double[] o : openings) near = Math.min(near, Math.hypot(o[0] - x, o[1] - y));
+            places.add(new Place(s, near + (open.contains(s.getRoom()) ? 0 : WINDOWLESS) + (s.getRoom() == here.getRoom() ? 0 : OTHER_ROOM)
+                - PER_TILE * Math.hypot(body.getX() - x, body.getY() - y)));
+        }
+        places.sort((a, b) -> Double.compare(b.score, a.score));
+        List<IsoGridSquare> chosen = new ArrayList<>();
+        for (Place p : places) {
+            if (chosen.size() >= PLACES) break;
+            boolean apart = true;
+            for (IsoGridSquare c : chosen) apart &= Math.hypot(c.getX() - p.square.getX(), c.getY() - p.square.getY()) >= APART;
+            if (!apart) continue;
+            chosen.add(p.square);
+            list.rawset((double) chosen.size(), p.square);
+        }
+        return list;
+    }
+
+    private record Place(IsoGridSquare square, double score) {}
+
+    /** A door or a window between this house and what is not this house; those between two rooms do not count. */
+    private static void opening(IsoGridSquare a, IsoGridSquare b, boolean north, IsoBuilding building, List<double[]> openings, Set<IsoRoom> open) {
+        if (b == null || (a.getBuilding() == building) == (b.getBuilding() == building)) return;
+        openings.add(new double[] { a.getX() + (north ? 0.5 : 0), a.getY() + (north ? 0 : 0.5) });
+        open.add((a.getBuilding() == building ? a : b).getRoom());
+    }
+}

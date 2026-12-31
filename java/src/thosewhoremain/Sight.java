@@ -9,6 +9,7 @@ import java.util.Map;
 import se.krka.kahlua.vm.KahluaTable;
 import zombie.Lua.LuaManager;
 import zombie.SandboxOptions;
+import zombie.ai.states.ThumpState;
 import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
@@ -16,6 +17,7 @@ import zombie.characters.Stats;
 import zombie.characters.skills.PerkFactory;
 import zombie.core.random.Rand;
 import zombie.iso.IsoCell;
+import zombie.iso.IsoGridSquare;
 import zombie.iso.IsoMovingObject;
 import zombie.iso.IsoWorld;
 import zombie.iso.LightingJNI;
@@ -256,6 +258,18 @@ final class Sight {
         return found;
     }
 
+    /** Zombies it hears through walls and shut doors: those that beat on something within this many tiles, and any that is after somebody close by. */
+    static int heard(IsoPlayer body, double radius) {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        int found = 0;
+        if (cell != null) for (IsoZombie z : cell.getZombieList()) {
+            double d = distSq(z, body);
+            if (d > radius * radius || !isEnemy(z, body)) continue;
+            if (z.getCurrentState() == ThumpState.instance() || z.getTarget() != null && d < HEARD_TILES * HEARD_TILES) found++;
+        }
+        return found;
+    }
+
     static boolean runs(IsoGameCharacter who) {
         return who instanceof IsoZombie z && z.speedType == IsoZombie.SPEED_SPRINTER && !z.isCrawling() && z.getTarget() != null;
     }
@@ -280,9 +294,16 @@ final class Sight {
     }
 
     private static boolean sees(IsoCell cell, IsoMovingObject from, IsoMovingObject to) {
+        return sees(cell, from, (int) Math.floor(to.getX()), (int) Math.floor(to.getY()), (int) Math.floor(to.getZ()));
+    }
+
+    static boolean sees(IsoCell cell, IsoMovingObject from, IsoGridSquare to) {
+        return sees(cell, from, to.getX(), to.getY(), to.getZ());
+    }
+
+    private static boolean sees(IsoCell cell, IsoMovingObject from, int x, int y, int z) {
         LosUtil.TestResults r = LosUtil.lineClear(cell,
-            (int) Math.floor(from.getX()), (int) Math.floor(from.getY()), (int) Math.floor(from.getZ()),
-            (int) Math.floor(to.getX()), (int) Math.floor(to.getY()), (int) Math.floor(to.getZ()), false);
+            (int) Math.floor(from.getX()), (int) Math.floor(from.getY()), (int) Math.floor(from.getZ()), x, y, z, false);
         return r != LosUtil.TestResults.Blocked && r != LosUtil.TestResults.ClearThroughClosedDoor;
     }
 }
