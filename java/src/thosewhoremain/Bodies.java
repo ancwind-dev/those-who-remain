@@ -261,6 +261,17 @@ public final class Bodies {
         if (vars.running) gait(n, body, vars);
     }
 
+    /**
+     * A zombie goes back to the pool: ReuseHook. One killed by a body is on no list any more when that body is taken away, so
+     * Sight.forget misses it; it would come back as another zombie that remembers, and keeps in memory, somebody long gone.
+     */
+    public static void reused(IsoZombie zombie) {
+        if (!(zombie.spottedLast instanceof IsoPlayer who)) return;
+        for (IsoPlayer real : IsoPlayer.players) if (real == who) return;    // the game's own business
+        zombie.spottedLast = null;
+        Hooks.reuse++;
+    }
+
     /** Running or sprinting, as a player with Shift or Alt: the game has cleared both flags earlier in this update. */
     private static void gait(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars) {
         String held = "";

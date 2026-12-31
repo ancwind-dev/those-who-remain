@@ -18,7 +18,7 @@ public final class PatchRun {
     private static final Map<String, Integer> CALLS = Map.of(
         "zombie.characters.IsoPlayer", 6,
         "zombie.characters.IsoGameCharacter", 1,
-        "zombie.characters.IsoZombie", 1,
+        "zombie.characters.IsoZombie", 2,
         "zombie.CombatManager", 2,
         "zombie.characters.component.AIComponent", 1,
         "zombie.characters.component.CharacterInputComponent", 2,

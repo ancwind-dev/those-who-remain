@@ -67,6 +67,24 @@ public final class StoreRun {
         }
     }
 
+    /** A zombie back in the pool forgets one of ours it noticed last, and only one of ours. */
+    private static void reuse() throws Exception {
+        var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        f.setAccessible(true);
+        var unsafe = (sun.misc.Unsafe) f.get(null);
+        var walker = (zombie.characters.IsoZombie) unsafe.allocateInstance(zombie.characters.IsoZombie.class);
+        var npc = (zombie.characters.IsoPlayer) unsafe.allocateInstance(zombie.characters.IsoPlayer.class);
+        var player = (zombie.characters.IsoPlayer) unsafe.allocateInstance(zombie.characters.IsoPlayer.class);
+        zombie.characters.IsoPlayer.players[0] = player;
+        walker.spottedLast = npc;
+        Bodies.reused(walker);
+        check(walker.spottedLast == null, "a zombie used again forgets an NPC");
+        walker.spottedLast = player;
+        Bodies.reused(walker);
+        check(walker.spottedLast == player, "the real player is the game's own business");
+        zombie.characters.IsoPlayer.players[0] = null;
+    }
+
     /** A step in the fighting stance: ahead is ahead, whichever way the body looks. The game's own class for the angle. */
     private static void steps() throws Exception {
         var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
@@ -125,6 +143,7 @@ public final class StoreRun {
 
     public static void main(String[] args) throws Exception {
         skeletons();
+        reuse();
         steps();
         Path folder = Files.createTempDirectory("twrstore");
         try {

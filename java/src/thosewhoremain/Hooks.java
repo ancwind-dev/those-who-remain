@@ -17,6 +17,7 @@ final class Hooks {
     static long swing;
     static long floor;
     static long key;
+    static long reuse;
     /** Set by the pathfinding thread, once per world. */
     static volatile boolean path;
 
@@ -25,7 +26,7 @@ final class Hooks {
     static String report() {
         return "update=" + update + " base=" + base + " breath=" + breath + " controls=" + controls + " music=" + music
             + " threat=" + threat + " input=" + input + " render=" + render + " sight=" + sight + " window=" + window + " pvp=" + pvp + " blow=" + blow
-            + " swing=" + swing + " floor=" + floor + " key=" + key + " path=" + path;
+            + " swing=" + swing + " floor=" + floor + " key=" + key + " reuse=" + reuse + " path=" + path;
     }
 
     /** The patches a living body feeds every update that have not run although it was updated; "" when all is well. */
