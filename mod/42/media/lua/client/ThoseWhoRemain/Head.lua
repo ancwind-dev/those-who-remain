@@ -46,6 +46,9 @@ local H = {
     CLOSER = 2.5,           -- in a fight with a human: so close the zombie comes first
     LETS_COME = 6000,       -- ms: one that gets no nearer for so long cannot, or does not want to ...
     IGNORE = 10000,         -- ... and is left alone for so long
+    -- On guard
+    LISTEN_MS = 1200,       -- it turns to what it hears no more often than this ...
+    LOOKS = { 3000, 8000 }, -- ... and otherwise looks somewhere else after so long
     STICK = 1,              -- tiles nearer another one must be to change over to it ...
     TURN_MS = 1500,         -- ... and no more often than this
     -- Getting away
@@ -262,8 +265,9 @@ end
 local function scared(npc, now, t)
     if t.danger <= t.courage or now < (npc.standUntil or 0) then return false end
     local tired = npc.body:getMoodles():getMoodleLevel(MoodleType.ENDURANCE) >= H.TIRED
-    if t.fast and t.fast < (tired and H.OUTRUN_TIRED or H.OUTRUN) then
-        npc.standUntil = now + H.STAND_MS
+    -- Too near to run far, but there may be a door nearer still
+    if t.fast and t.fast < (tired and H.OUTRUN_TIRED or H.OUTRUN) and not T.Shelter.find(npc, now, t, true) then
+        npc.standUntil, npc.standsFor = now + H.STAND_MS, "too near"
         T.log((tired and "too many of them, and I have no breath left to run: " or "too many of them, and too close to run: ") .. outline(t), npc)
         return false
     end
@@ -320,7 +324,7 @@ end
 
 local function stand(npc, now, t, why, first)
     npc.order.shelter = nil
-    npc.standUntil = now + H.STAND_MS
+    npc.standUntil, npc.standsFor = now + H.STAND_MS, nil
     T.log("no more running, " .. why .. ": " .. outline(t), npc)
     local k = first or t.near or t.list[1]
     if not T.People.fight(npc, k.z, "self-defence") then T.People.calm(npc, now) end
@@ -388,6 +392,30 @@ function H.run(npc, now)
     end
 end
 
+----- on guard -----
+
+-- Nobody after it, nothing to do: it turns to what it hears and looks around from time to time
+local function guard(npc, now)
+    local body = npc.body
+    if T.People.busy(npc) or npc.loading then return end
+    if now >= (npc.listenAt or 0) then
+        npc.listenAt = now + H.LISTEN_MS
+        local sound = RemainNative.sound(body)
+        if sound then
+            if not npc.hears then T.note(npc, string.format("I hear %s, %.1f tiles away, and look there", sound.what, sound.gap)) end
+            npc.hears = true
+            npc.looksAt = now + ZombRand(H.LOOKS[1], H.LOOKS[2])
+            body:faceLocationF(sound.x, sound.y)
+            return
+        end
+        npc.hears = nil
+    end
+    if now < (npc.looksAt or 0) then return end
+    local there = npc.looksAt and RemainNative.lookout(body)
+    npc.looksAt = now + ZombRand(H.LOOKS[1], H.LOOKS[2])
+    if there then body:faceLocationF(there.x, there.y) end
+end
+
 ----- thinking -----
 
 -- A few times a second: may give a new order
@@ -396,6 +424,7 @@ function H.step(npc, now)
     npc.nextMind = now + H.LOOK_MS
     notice(npc, now)
     local t = judge(npc, now)
+    if #t.list == 0 and npc.order.kind == "hold" and not T.People.inBlow(npc.body) then return guard(npc, now) end
     if #t.list == 0 or npc.order.kind == "flee" or T.People.inBlow(npc.body) then return end
     if scared(npc, now, t) then return T.People.flee(npc, now, outline(t)) end
     consider(npc, now, t)
@@ -407,6 +436,8 @@ function H.next(npc, now)
     notice(npc, now)
     local t = judge(npc, now)
     if #t.list == 0 then return false end
+    -- They were too near to run from: now that one is dead that may be different
+    if npc.standsFor then npc.standUntil, npc.standsFor = nil, nil end
     if scared(npc, now, t) then
         T.People.flee(npc, now, outline(t))
         return true

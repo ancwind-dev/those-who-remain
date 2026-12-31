@@ -16,7 +16,7 @@ local S = {
     SPRINT = 5,             -- tiles a second, with the start and the turns ...
     RUN = 3.3,              -- ... and out of breath
     THEIRS = { 4, 1.5, 1 },   -- how fast they come after it, by speed: rather too fast than too slow
-    SHUT = 1.2,             -- s: to stop, turn round and shut the door
+    SHUT = 1,               -- s: to stop, turn round and shut the door
     OPEN = 0.6,             -- to open one that is shut ...
     UNSURE = 1.5,           -- ... and as it may be locked, an open one may be so many seconds further away
     HOUSE = 1,              -- more than two rooms: worth so many seconds
@@ -67,6 +67,7 @@ local function within(t, house, now)
 end
 
 local function shunned(npc, d, now)
+    if d.beaten and not d.open then return true end      -- there is one behind it, or before it
     local way, breached = npc.noWay and npc.noWay[where(d.outside)], npc.breached
     return way and now - way < S.LOCKED_MS or breached and breached.building == d.building and now - breached.at < S.BREACHED_MS
 end
@@ -86,11 +87,11 @@ end
 
 -- Slow ones are left behind with less trouble: a house is for when they run, or when it is getting out of breath
 local function wanted(npc, t)
-    return npc.hides or t.fast or tired(npc) >= 1
+    return t.fast or tired(npc) >= 1
 end
 
--- What to put into the order, or nil
-function S.find(npc, now, t)
+-- What to put into the order, or nil. quiet: it only asks itself whether there is one
+function S.find(npc, now, t, quiet)
     local house, best, bestCost, gaping = building(npc.body), nil, nil, false
     if house then
         if within(t, house, now) or npc.breached and npc.breached.building == house and now - npc.breached.at < S.BREACHED_MS then return nil end
@@ -108,11 +109,11 @@ function S.find(npc, now, t)
     end
     if house then
         if gaping and not best then return nil end     -- open, and they are there first: no place to hide
-        T.log("I am in a house: I hide here" .. (best and ", and shut the door at " .. where(best.inside) or ""), npc)
+        if not quiet then T.log("I am in a house: I hide here" .. (best and ", and shut the door at " .. where(best.inside) or ""), npc) end
         return { stage = best and "shut" or "listen", building = house, door = best and best.door, inside = best and best.inside, tries = 0, at = now, quietAt = now }
     end
     if not best then return nil end
-    T.log(string.format("a house: in there, by the %s door at %s, %.1f tiles away", best.open and "open" or "shut", where(best.outside), best.gap), npc)
+    if not quiet then T.log(string.format("a house: in there, by the %s door at %s, %.1f tiles away", best.open and "open" or "shut", where(best.outside), best.gap), npc) end
     return { stage = "run", building = best.building, door = best.door, inside = best.inside, outside = best.outside, tries = 0, quietAt = now }
 end
 

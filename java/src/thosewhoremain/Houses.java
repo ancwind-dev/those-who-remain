@@ -32,14 +32,50 @@ final class Houses {
 
     /**
      * Front doors it can see from where it stands, or, once in a house, all of that one: a list of
-     * { door, building, inside, outside: squares, open, gap: tiles to the outside, rooms }. Whether a shut one is locked
-     * nobody can see, so it is not told. Garage and double doors are left out: too slow, and too wide.
+     * { door, building, inside, outside: squares, open, gap: tiles to the outside, rooms, beaten: a zombie beats on it, from
+     * either side, which is to be heard }. Whether a shut one is locked nobody can see, so it is not told. Garage and double doors are left out: too slow, and too wide.
      */
     static KahluaTable doors(IsoPlayer body, double radius) {
         KahluaTable list = LuaManager.platform.newTable();
-        IsoCell cell = IsoWorld.instance.currentCell;
         IsoGridSquare here = body.getCurrentSquare();
-        if (cell == null || here == null) return list;
+        if (here != null) scan(here, body, radius, true, list);
+        return list;
+    }
+
+    /**
+     * For the self-test: as doors, in sight or not, but only those that open and lead to nobody, each with "start": a
+     * square some tiles before it, out in the open and with the door in sight.
+     */
+    static KahluaTable fronts(IsoPlayer from, double radius) {
+        KahluaTable list = LuaManager.platform.newTable();
+        IsoGridSquare here = from.getCurrentSquare();
+        if (here != null) scan(here, from, radius, false, list);
+        return list;
+    }
+
+    private static final double START_NEAR = 5, START_FAR = 8;
+
+    private static IsoGridSquare start(IsoCell cell, IsoGridSquare inside, IsoGridSquare outside) {
+        IsoGridSquare best = null;
+        double bestScore = 0;
+        for (int x = outside.getX() - (int) START_FAR; x <= outside.getX() + (int) START_FAR; x++) {
+            for (int y = outside.getY() - (int) START_FAR; y <= outside.getY() + (int) START_FAR; y++) {
+                IsoGridSquare s = cell.getGridSquare(x, y, outside.getZ());
+                double gap = Math.hypot(x - outside.getX(), y - outside.getY());
+                if (s == null || gap < START_NEAR || gap > START_FAR || s.getRoom() != null || !s.isFree(false) || !Sight.clear(cell, s, outside)) continue;
+                double score = gap + Math.hypot(x - inside.getX(), y - inside.getY());       // straight before the door
+                if (best == null || score > bestScore) {
+                    best = s;
+                    bestScore = score;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static void scan(IsoGridSquare here, IsoPlayer body, double radius, boolean seen, KahluaTable list) {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        if (cell == null) return;
         int count = 0, r = (int) radius;
         for (int x = here.getX() - r; x <= here.getX() + r; x++) {
             for (int y = here.getY() - r; y <= here.getY() + r; y++) {
@@ -53,7 +89,16 @@ final class Houses {
                 IsoBuilding building = inside.getBuilding();
                 if (!inside.isFree(false) || !outside.isFree(false)) continue;
                 double gap = Math.hypot(outside.getX() + 0.5 - body.getX(), outside.getY() + 0.5 - body.getY());
-                if (gap > radius || building != here.getBuilding() && !Sight.sees(cell, body, outside)) continue;
+                if (gap > radius) continue;
+                boolean beaten = Sight.beaten(cell, square);
+                IsoGridSquare start = null;
+                if (seen) {
+                    if (building != here.getBuilding() && !Sight.sees(cell, body, outside)) continue;
+                } else {
+                    if (beaten || door.isLocked() || door.isLockedByKey() || Sight.inhabited(cell, building)) continue;
+                    start = start(cell, inside, outside);
+                    if (start == null || !Sight.quiet(cell, start, 6)) continue;
+                }
                 KahluaTable one = LuaManager.platform.newTable();
                 one.rawset("door", door);
                 one.rawset("building", building);
@@ -62,10 +107,11 @@ final class Houses {
                 one.rawset("open", door.IsOpen());
                 one.rawset("gap", gap);
                 one.rawset("rooms", (double) building.getRoomsNumber());
+                one.rawset("beaten", beaten);
+                if (start != null) one.rawset("start", start);
                 list.rawset((double) ++count, one);
             }
         }
-        return list;
     }
 
     /** The game's own isExterior() knows no door under the roof of a porch. */

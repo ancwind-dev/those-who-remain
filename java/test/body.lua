@@ -730,6 +730,18 @@ do
     for i = 1, 3 do zombie(3.5, i - 2, 1) end
     check(until_(function() return n.order.kind == "fight" end, 100) and journal("too close to run"), "no use running")
     check(until_(function() return #zombies == 0 end, 4000) and until_(function() return n.order.kind == "hold" end, 300), "all of them, one after the other")
+    -- Too near to run from, and then no longer
+    home()
+    z = zombie(3, 0, 1) z.health = 20
+    for i = 1, 3 do other = zombie(9, i - 2, 1) other.stuck = true end
+    check(until_(function() return n.order.kind == "fight" end, 100) and until_(function() return z:isDead() end, 1000), "the one that is here first")
+    check(until_(function() return n.order.kind == "flee" end, 30), "then away from the others")
+    -- On guard: turns to what it hears, looks around
+    home() body.looks, lookouts = nil, nil
+    noise = { x = 50, y = 40, gap = 6, what = "steps" }
+    check(until_(function() return body.looks end, 150) and journal("I hear steps, 6.0 tiles away"), "turns to a sound")
+    noise = nil tick(1200)
+    check(lookouts >= 2, "looks around")
     -- The next one: the weapon stays raised
     home()
     z = zombie(2, 0) z.health = 20
@@ -846,6 +858,13 @@ do
     check(until_(function() return stage() == "run" end, 100), "it cannot see that")
     check(until_(function() return journal("no way in at 99,20, locked") end, 400) and not stage(), "finds out")
     tick(70) check(not stage(), "and does not try again")
+    -- One beats on it from inside
+    outside() beaten = true runners(9.5)
+    check(until_(function() return n.order.kind == "flee" end, 100) and not stage(), "not where somebody beats on the door") beaten = nil
+    -- No breath to run far, but the door is near
+    outside() body.x, body.tired = 98.5, 2 runners(8.8)
+    check(until_(function() return stage() == "run" or stage() == "shut" end, 100), "out of breath: to the door") body.tired = nil
+    check(until_(function() return stage() == "hide" end, 2500), "and in")
     -- They would be there first
     outside() for i = 1, 4 do crowd[i] = zombie(7, i - 2, 1) end
     check(until_(function() return n.order.kind == "flee" end, 60) and not stage(), "not past them") tick(20) check(not stage(), "nor later")
@@ -886,10 +905,10 @@ check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
 check(T.SelfTest.last:find("19 ok, 0 failed, 1 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
 -- Once more in front of a house, with a head that sees zombies
-doors, wits, player.x, player.y = true, true, 85.5, 20.5
+doors, wits, player.x, player.y, P.FAR_TILES = true, true, 60.5, 20.5, 68
 check(T.SelfTest.start() and until_(function() return not T.SelfTest.running end, 12000), "ends too")
-check(T.SelfTest.last:find("20 ok, 0 failed, 0 skipped") and journal("test ok: it hides in a house"), "the self-test at a house: " .. T.SelfTest.last)
-doors, wits, door.open, player.x, player.y = nil, nil, nil, 0.5, 0.5
+check(T.SelfTest.last:find("20 ok, 0 failed, 0 skipped", 1, true) and journal("test ok: it hides in a house"), "the self-test at a house: " .. T.SelfTest.last)
+doors, wits, door.open, player.x, player.y, P.FAR_TILES = nil, nil, nil, 0.5, 0.5, 45
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
 -- ... and it finds what is wrong
 local function broken(what)

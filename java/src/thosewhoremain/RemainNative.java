@@ -18,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 15;
+    public static final int API_VERSION = 16;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -215,6 +215,21 @@ public final class RemainNative {
     /** Front doors around, see Houses.doors. */
     public static KahluaTable doors(IsoPlayer body, double radius) {
         return Houses.doors(body, radius);
+    }
+
+    /** For the self-test: front doors that open, and where to start before them, see Houses.fronts. */
+    public static KahluaTable fronts(IsoPlayer from, double radius) {
+        return Houses.fronts(from, radius);
+    }
+
+    /** What it hears and does not see: { x, y, gap, what }, or nil, see Sight.sound. */
+    public static KahluaTable sound(IsoPlayer body) {
+        return Sight.sound(Bodies.npc(body), body);
+    }
+
+    /** Another direction to look: { x, y }, or nil. */
+    public static KahluaTable lookout(IsoPlayer body) {
+        return Sight.lookout(body);
     }
 
     /** Squares to hide on in the house it is in, the best first. */

@@ -54,6 +54,20 @@ function T.spawnZombie(square, sprinter)
     T.note(nil, (sprinter and "a sprinter" or "a zombie") .. " was put at " .. square:getX() .. "," .. square:getY())
 end
 
+-- Four at once, so that they come together
+function T.spawnPack(square)
+    local made = 0
+    for x = -1, 1 do
+        for y = -1, 1 do
+            local s = getCell():getGridSquare(square:getX() + x, square:getY() + y, square:getZ())
+            if s and s:isFree(false) and made < 4 then
+                T.spawnZombie(s, true)
+                made = made + 1
+            end
+        end
+    end
+end
+
 function T.spawnNpc(square)
     local npc = P.spawn(square)
     if not npc then say("NoSpawn") end
@@ -101,6 +115,7 @@ local BUTTONS = {
     { key = "Spawn", pick = function(w, square) w.chosen = T.spawnNpc(square) or w.chosen end },
     { key = "SpawnZombie", pick = function(_, square) T.spawnZombie(square) end },
     { key = "SpawnSprinter", pick = function(_, square) T.spawnZombie(square, true) end },
+    { key = "SpawnPack", pick = function(_, square) T.spawnPack(square) end },
     { key = "Walk", npc = true, pick = send("walk") },
     { key = "Run", npc = true, pick = send("run") },
     { key = "Sprint", npc = true, pick = send("sprint") },

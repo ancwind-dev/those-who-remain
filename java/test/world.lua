@@ -313,7 +313,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 15 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 16 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -353,8 +353,13 @@ RemainNative = {
     doors = function(b, radius)
         local gap, inside = math.sqrt((99.5 - b.x) ^ 2 + (20.5 - b.y) ^ 2), b.x >= 100
         if gap > radius or door.broken or not doors then return {} end
-        return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), open = door.open == true, gap = gap, rooms = 4 } }
+        return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), open = door.open == true, gap = gap, rooms = 4, beaten = beaten == true } }
     end,
+    fronts = function(b, radius)
+        if not doors or door.locked or beaten then return {} end
+        return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), gap = 10, start = square(92, 20, 0) } }
+    end,
+    sound = function(b) return noise end, lookout = function(b) lookouts = (lookouts or 0) + 1 return { x = b.x + 5, y = b.y } end,
     hideouts = function(b) assert(b.x >= 100, "hides outside") return { square(108, 24, 0), square(104, 28, 0) } end,
     heard = function(b, radius)
         local n = 0
@@ -500,7 +505,13 @@ function tick(times)
             end
             for _, n in pairs(live) do n.updates, n.draws = n.updates + 1, n.draws + 1 end
             for _, z in ipairs(zombies) do
-                for b in pairs(live) do if not blind and not z.target then z.target = b end end
+                if not blind and not z.target then      -- the nearest
+                    local nearest = math.huge
+                    for b in pairs(live) do
+                        local gap = (b.x - z.x) ^ 2 + (b.y - z.y) ^ 2
+                        if gap < nearest then z.target, nearest = b, gap end
+                    end
+                end
                 local at = z.target
                 if wits and at and not z.down and not z.stuck and (z.x >= 100) == (at.x >= 100) then
                     local dx, dy = at.x - z.x, at.y - z.y

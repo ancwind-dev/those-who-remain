@@ -10,6 +10,7 @@
     "IGUI_TWR_Spawn": "NPC",
     "IGUI_TWR_SpawnZombie": "Zombie",
     "IGUI_TWR_SpawnSprinter": "Sprinter",
+    "IGUI_TWR_SpawnPack": "4 sprinters",
     "IGUI_TWR_Walk": "Walk there",
     "IGUI_TWR_Run": "Run there",
     "IGUI_TWR_Sprint": "Sprint there",

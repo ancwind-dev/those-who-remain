@@ -9,7 +9,11 @@ import java.util.Map;
 import se.krka.kahlua.vm.KahluaTable;
 import zombie.Lua.LuaManager;
 import zombie.SandboxOptions;
+import zombie.ai.State;
+import zombie.ai.states.LungeState;
+import zombie.ai.states.PathFindState;
 import zombie.ai.states.ThumpState;
+import zombie.ai.states.WalkTowardState;
 import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
@@ -22,6 +26,7 @@ import zombie.iso.IsoMovingObject;
 import zombie.iso.IsoWorld;
 import zombie.iso.LightingJNI;
 import zombie.iso.LosUtil;
+import zombie.iso.areas.IsoBuilding;
 
 /**
  * Zombies and a body: they get the same chance to notice it as the player, by the game's own rules and so by its
@@ -256,6 +261,99 @@ final class Sight {
                 && Down.posture(z) == Down.STANDS) found++;
         }
         return found;
+    }
+
+    /** Steps are heard this near without seeing who it is, running ones from further away, blows on a door from afar. */
+    private static final double STEPS_TILES = 5, STEPS_RUNNING_TILES = 10, BLOWS_TILES = 15;
+    private static final double SIGHTS_TILES = 10;
+
+    /** The nearest zombie it hears and does not see, whoever that one is after: { x, y, gap, what }, or null. */
+    static KahluaTable sound(Npc n, IsoPlayer body) {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        if (cell == null || n == null || body.getCurrentSquare() == null) return null;
+        IsoZombie best = null;
+        double bestGap = BLOWS_TILES;
+        double near = body.getDetectionRange();
+        for (IsoZombie z : cell.getZombieList()) {
+            double gap = Math.sqrt(distSq(z, body));
+            if (gap >= bestGap || !isEnemy(z, body)) continue;
+            State state = z.getCurrentState();
+            boolean blows = state == ThumpState.instance();
+            boolean steps = state == PathFindState.instance() || state == WalkTowardState.instance() || state == LungeState.instance();
+            boolean fast = z.speedType == IsoZombie.SPEED_SPRINTER && !z.isCrawling();
+            if (!blows && (!steps || gap > (fast ? STEPS_RUNNING_TILES : STEPS_TILES))) continue;
+            if (n.inView.contains(z) && inSight(body, z, n.cone, near)) continue;
+            best = z;
+            bestGap = gap;
+        }
+        if (best == null) return null;
+        KahluaTable one = LuaManager.platform.newTable();
+        one.rawset("x", (double) best.getX());
+        one.rawset("y", (double) best.getY());
+        one.rawset("gap", bestGap);
+        one.rawset("what", best.getCurrentState() == ThumpState.instance() ? "blows on something" : "steps");
+        return one;
+    }
+
+    /** Somewhere else to look while it stands guard: any other direction, the open ones rather than a wall. { x, y } */
+    static KahluaTable lookout(IsoPlayer body) {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        IsoGridSquare here = body.getCurrentSquare();
+        if (cell == null || here == null) return null;
+        double facing = Math.atan2(body.getForwardDirectionY(), body.getForwardDirectionX());
+        double[] free = new double[8];
+        double all = 0;
+        for (int i = 0; i < 8; i++) {
+            double angle = i * Math.PI / 4;
+            if (Math.cos(angle - facing) > 0.8) continue;       // looks there already
+            int tiles = 0;
+            while (tiles < SIGHTS_TILES) {
+                IsoGridSquare s = cell.getGridSquare((int) Math.floor(body.getX() + Math.cos(angle) * (tiles + 1)),
+                    (int) Math.floor(body.getY() + Math.sin(angle) * (tiles + 1)), here.getZ());
+                if (s == null || !sees(cell, body, s)) break;
+                tiles++;
+            }
+            all += free[i] = tiles * tiles;
+        }
+        if (all <= 0) return null;
+        double pick = Rand.Next(10000) / 10000.0 * all;
+        int chosen = 0;
+        for (int i = 0; i < 8; i++) {
+            if (free[i] <= 0) continue;
+            chosen = i;
+            pick -= free[i];
+            if (pick < 0) break;
+        }
+        KahluaTable one = LuaManager.platform.newTable();
+        one.rawset("x", body.getX() + Math.cos(chosen * Math.PI / 4) * 5);
+        one.rawset("y", body.getY() + Math.sin(chosen * Math.PI / 4) * 5);
+        return one;
+    }
+
+    /** A zombie beats on something right at this square. */
+    static boolean beaten(IsoCell cell, IsoGridSquare door) {
+        for (IsoZombie z : cell.getZombieList()) {
+            if (z.getCurrentState() == ThumpState.instance() && (int) Math.floor(z.getZ()) == door.getZ()
+                && Math.hypot(z.getX() - door.getX() - 0.5, z.getY() - door.getY() - 0.5) < 2) return true;
+        }
+        return false;
+    }
+
+    static boolean inhabited(IsoCell cell, IsoBuilding house) {
+        for (IsoZombie z : cell.getZombieList()) if (z.getCurrentSquare() != null && z.getCurrentSquare().getBuilding() == house) return true;
+        return false;
+    }
+
+    static boolean quiet(IsoCell cell, IsoGridSquare at, double radius) {
+        for (IsoZombie z : cell.getZombieList()) {
+            if (Math.hypot(z.getX() - at.getX() - 0.5, z.getY() - at.getY() - 0.5) < radius && !z.isDead()) return false;
+        }
+        return true;
+    }
+
+    static boolean clear(IsoCell cell, IsoGridSquare a, IsoGridSquare b) {
+        LosUtil.TestResults r = LosUtil.lineClear(cell, a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ(), false);
+        return r != LosUtil.TestResults.Blocked && r != LosUtil.TestResults.ClearThroughClosedDoor;
     }
 
     /** Zombies it hears through walls and shut doors: those that beat on something within this many tiles, and any that is after somebody close by. */

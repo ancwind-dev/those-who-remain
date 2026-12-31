@@ -10,6 +10,7 @@
     "IGUI_TWR_Spawn": "NPC",
     "IGUI_TWR_SpawnZombie": "Зомби",
     "IGUI_TWR_SpawnSprinter": "Бегун",
+    "IGUI_TWR_SpawnPack": "4 бегуна",
     "IGUI_TWR_Walk": "Идти туда",
     "IGUI_TWR_Run": "Бежать туда",
     "IGUI_TWR_Sprint": "Спринт туда",
