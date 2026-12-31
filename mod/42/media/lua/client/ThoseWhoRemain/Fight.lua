@@ -19,7 +19,8 @@ local F = {
     RUNNER_FAR = 9,
     RUNNER_PAUSE = { 30, 180 }, -- ... and gets no more time than this between two blows
     COMES = 0.1,            -- tiles nearer since the last look: it comes ...
-    COMES_MS = 700,         -- ... and is taken to do so for so long
+    COMES_MS = 700,         -- ... and is taken to do so for so long ...
+    COMES_STILL = 2500,     -- ... and longer once the weapon is raised: it only looks round for a moment
     BESIDE = 0.5,           -- walk up to the head of one on the ground this near, weapon down ...
     ALONE_TILES = 4,        -- ... with nobody else on their feet this close
     REACH = 0.95,           -- strike from this part of the weapon's reach
@@ -129,9 +130,10 @@ function F.order(foe)
     return { kind = "fight", foe = foe, name = F.nameOf(foe), reel = 0, pause = 0, rest = 0, on = 0, side = 0, hits = 0, blows = 0 }
 end
 
--- The same fight goes on with another one: the weapon stays raised
-function F.turn(npc, foe)
+-- On with another one: the weapon stays raised. new: the last one is dealt with, count from the beginning
+function F.turn(npc, foe, new)
     local o = npc.order
+    if new then o.since, o.hits, o.blows, o.shots, o.loud = nil, 0, 0, nil, nil end
     o.foe, o.name = foe, F.nameOf(foe)
     o.low, o.tight, o.fallAt, o.backAt, o.sightAt, o.trigger, o.waitAt = nil, nil, nil, nil, nil, nil, nil
     o.x, o.tried, o.nextLook, o.waitUntil = nil, nil, nil, nil
@@ -268,7 +270,7 @@ local function comes(o, now, gap, stands)
     end
     if o.gapWas and o.gapWas - gap > F.COMES then o.comesAt = now end
     o.gapWas = gap
-    return o.comesAt ~= nil and now - o.comesAt < F.COMES_MS
+    return o.comesAt ~= nil and now - o.comesAt < (o.stance and F.COMES_STILL or F.COMES_MS)
 end
 
 -- In the stance: where to step, and whether to strike. room: it wants to draw another weapon, so the foe is to be got off

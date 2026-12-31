@@ -730,6 +730,39 @@ do
     for i = 1, 3 do zombie(3.5, i - 2, 1) end
     check(until_(function() return n.order.kind == "fight" end, 100) and journal("too close to run"), "no use running")
     check(until_(function() return #zombies == 0 end, 4000) and until_(function() return n.order.kind == "hold" end, 300), "all of them, one after the other")
+    -- The next one: the weapon stays raised
+    home()
+    z = zombie(2, 0) z.health = 20
+    other = zombie(4, 0)
+    check(until_(function() return z:isDead() and n.order.foe == other end, 1500) and journal("the next one"), "on with the next one")
+    check(n.order.wary and n.order.stance and n.order.hits <= 1, "in the same stance")
+    until_(function() return n.order.kind == "hold" end, 2000)
+    -- On the run it cannot see them and yet does not take it to be over at once; far ahead it saves its breath
+    home() n.retreat = nil
+    for i = 1, 3 do crowd[i] = zombie(7, i - 2, 1) end
+    check(until_(function() return n.order.kind == "flee" end, 100), "away from those that run")
+    for i = 1, 3 do crowd[i].hidden = true end
+    local pace
+    for _ = 1, 400 do tick() if n.order.kind == "flee" then pace = n.pace end end
+    check(n.order.kind == "flee", "still running after 6 s")
+    check(until_(function() return n.order.kind == "hold" end, 500) and pace, "until it hears nothing of them for a while")
+    -- A gun counts for little against those that run, and is used when blows will not do
+    home()
+    local pistol = instanceItem("Base.Pistol")
+    pistol.rounds, pistol.chamber, pistol.clip = 14, true, true
+    body:getInventory():AddItem(pistol) n.guns = nil
+    local much, blows = H.courage(n)
+    local less = H.courage(n, true)
+    check(much > less and less > blows, "a gun against those that run: less")
+    for i = 1, 5 do zombie(6, i - 3) end
+    check(until_(function() return n.order.loud end, 400) and journal("too many of them for blows"), "shoots at too many")
+    -- In the hand already, and one comes running
+    home()
+    body.hand, n.arms = pistol, nil
+    z = zombie(6, 0, 1)
+    check(until_(function() return n.order.loud end, 200) and body.hand == pistol and journal("no time to change weapons"), "shoots with what it has")
+    until_(function() return z:isDead() end, 2000) home()
+    body:getInventory():Remove(pistol) body.hand, n.guns, n.arms = hammer, nil, nil
     -- Nowhere to go: neither
     home()
     fenced = true

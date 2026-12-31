@@ -28,6 +28,7 @@ local G = {
     TIME = 6,               -- draw an empty gun, or go back to it, only with the foe this far away ...
     DRAW = 3.5,             -- ... a loaded one from here on
     AWAY_MS = 4000,         -- having changed to another weapon: not back at once unless there is time
+    CHANGE = 8,             -- the gun is in the hand and one that runs is this close: no time for anything else
     CROWD = 3,              -- zombies are not worth the noise unless there are so many on their feet ...
     CROWD_TILES = 8,
     HEALTH = 50,            -- ... or it is as weak as this, or has nothing else
@@ -105,11 +106,13 @@ local function best(npc, now)
 end
 
 -- Every shot is heard far away. Once decided it stays with it for this fight
-local function worthIt(npc, o)
+local function worthIt(npc, o, gun, held, gap)
     if o.loud then return true end
-    local body, why = npc.body, nil
+    local body, why, t = npc.body, nil, npc.threat
     if not instanceof(o.foe, "IsoZombie") then why = "a human"
     elseif #T.Arms.carried(body) == 0 then why = "nothing else to fight with"
+    elseif t and #t.list > 1 and t.danger > t.blows then why = "too many of them for blows"
+    elseif held and gap < G.CHANGE and G.rounds(gun) > 0 and RemainNative.runs(o.foe) then why = "no time to change weapons"
     elseif RemainNative.standing(body, G.CROWD_TILES) >= G.CROWD then why = "too many of them"
     elseif body:getBodyDamage():getOverallBodyHealth() < G.HEALTH then why = "I am too weak to go near" end
     if not why then return false end
@@ -125,7 +128,7 @@ function G.wants(npc, now, gap)
     local body, o = npc.body, npc.order
     local held = body:getPrimaryHandItem() == gun
     if o.kind ~= "fight" then return held and gun or nil end
-    if not worthIt(npc, o) then return nil end
+    if not worthIt(npc, o, gun, held, gap) then return nil end
     local other = #T.Arms.carried(body) > 0
     if held then
         if G.rounds(gun) >= gun:getAmmoPerShoot() or gap > G.NO_TIME or not other then return gun end

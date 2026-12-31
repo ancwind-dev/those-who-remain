@@ -1,7 +1,9 @@
 package thosewhoremain;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import zombie.AttackType;
 import zombie.CombatManager;
 import zombie.ai.AIBrainPlayerControlVars;
@@ -41,8 +43,14 @@ final class Fight {
     private static final long AWAITED = 130_000_000L;
     /** Facing the foe well enough to strike, and to shoot: the cosine. */
     private static final float FACING = 0.85f, POINTING = 0.97f;
-    /** Seconds from the beginning of a blow to where it lands (seen: 0.11 to 0.14). */
-    private static final float LANDS = 0.13f;
+    /**
+     * Seconds from the beginning of a blow to where it lands, by the kind of weapon: learned from every blow that lands. A
+     * nightstick takes 0.13, a wood axe 0.5 and more (seen in 0.3.1). Until one is known: LANDS.
+     */
+    private static final Map<String, Float> LANDING = new HashMap<>();
+    private static final float LANDS = 0.15f, LONGEST = 0.7f;
+    /** No blow at one that is further out of reach than this, however fast it comes: it may stop. */
+    private static final float AHEAD = 1.8f;
     /** The game was told to strike and has not begun after this: something came in between. */
     private static final long STUCK = 1_500_000_000L;
 
@@ -101,8 +109,17 @@ final class Fight {
     }
 
     /** Is it time to strike at one that comes running? The weapon needs a moment to get there. */
-    private static boolean comes(Npc n, float far) {
-        return n.reach <= 0 || far - Math.max(0, Math.min(6, n.closing)) * LANDS <= n.reach;
+    private static boolean comes(Npc n, IsoPlayer body, float far) {
+        if (n.reach <= 0) return true;
+        InventoryItem held = body.getPrimaryHandItem();
+        float lands = n.shove || held == null ? LANDS : LANDING.getOrDefault(held.getType(), LANDS);
+        return far - Math.min(AHEAD, Math.max(0, Math.min(6, n.closing)) * lands) <= n.reach;
+    }
+
+    private static void learn(Npc n, HandWeapon weapon) {
+        float took = (System.nanoTime() - n.struck) / 1e9f;
+        if (took <= 0 || took > LONGEST) return;
+        LANDING.merge(weapon.getType(), took, (old, now) -> old + (now - old) * 0.3f);
     }
 
     /** One update. True: in the stance, and the controls are filled in. Must run while the game takes the body for number INSIDE. */
@@ -168,7 +185,7 @@ final class Fight {
         n.moved = steps ? 0.5f : 0;
         if (n.wish != 0) {
             if (System.nanoTime() > n.wish) n.wish = 0;
-            else if (faces && comes(n, far) && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
+            else if (faces && comes(n, body, far) && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
         }
         return true;
     }
@@ -251,6 +268,7 @@ final class Fight {
         // SwipeStatePlayer.enter asks this of a real player only; a stomp without it does no harm
         if (body.isDoShove() && body.isAimAtFloor() && body.targetOnGround != null) body.setShoveStompAnim(true);
         boolean shot = weapon.isAimedFirearm();
+        if (!shot && !n.low && !body.isDoShove()) learn(n, weapon);
         float before = shot ? Shot.health(n.foe) : 0;
         if (shot && body.getBallisticsController() == null) body.updateBallistics();    // the game takes it for granted
         int index = body.playerIndex;

@@ -14,6 +14,8 @@ local H = {
     LOOK_MS = 300,
     LOOK_TILES = 16,
     MEMORY = 5000,          -- ms: no longer than this it reckons with one it does not see or hear any more ...
+    MEMORY_RUN = 10000,     -- ... and on the run for so long: it cannot look back, but knows that they do not give up
+    CHASE = { 3.5, 1.2, 0.7 },  -- tiles a second they are taken to come after it meanwhile, by speed
     WANTS = 3000,           -- ... or has seen turning away
     -- How dangerous one is, by the speed the game gives it: 1 runs, 2 fast, 3 slow
     WEIGHT = { 1.6, 1, 0.7 },
@@ -27,7 +29,8 @@ local H = {
     ARMED = 2.6,            -- three that walk, or one that runs
     SKILL = 0.25,           -- for each level with this weapon
     ROUND = 0.25,           -- for each round in the gun, up to ...
-    ROUNDS = 10,            -- ... so many
+    ROUNDS = 10,            -- ... so many ...
+    HASTE = 0.35,           -- ... and only this part of it against those that run: there is time for a few shots
     BREATH = { 0.95, 0.75, 0.5, 0.3 },      -- the game's levels of being out of breath
     LEAST = 0.3,            -- wounds take away no more than down to this part
     NERVE = { 80, 120 },    -- of a hundred: by nature one dares more than another
@@ -51,7 +54,8 @@ local H = {
     REFUGE = { 16, 11, 7 }, -- so far away, the farther the better
     ROOM = 2.5,             -- keep so far from them on the way
     SPRINT = 6,             -- slow ones this near: as fast as it can ...
-    SPRINT_ON = 9,          -- ... until it has got so far
+    SPRINT_FAST = 9,        -- ... and those that run. Further off it runs: as fast as they are, and it saves breath
+    SPRINT_ON = 3,          -- once it sprints it does so for so many tiles more
     CAUGHT = 1.4,           -- so near ...
     CAUGHT_MS = 1200,       -- ... for so long: running does not help
     STAND_MS = 8000,        -- then it fights for so long before it thinks of running again
@@ -83,9 +87,9 @@ local function entry(npc, zombie)
 end
 
 local function notice(npc, now)
-    local known = {}
+    local known, memory = {}, npc.order.kind == "flee" and H.MEMORY_RUN or H.MEMORY
     for _, k in ipairs(npc.known or {}) do
-        if now - k.at <= H.MEMORY and not k.z:isDead() then table.insert(known, k)
+        if now - k.at <= memory and not k.z:isDead() then table.insert(known, k)
         elseif k.me then npc.lastSeen = { x = k.x, y = k.y } end
     end
     npc.known = known
@@ -132,22 +136,25 @@ local function world()
     return lore("Transmission") == 4 and factor * H.HARMLESS or factor
 end
 
-function H.courage(npc)
+-- Also: how much of it is for blows, without the gun. fast: they run
+function H.courage(npc, fast)
     local body = npc.body
     local weapon = T.Arms.inHand(body) or T.Arms.carried(body)[1]
     local dares = weapon and H.ARMED + H.SKILL * math.max(0, body:getWeaponLevel(weapon)) or H.BARE
-    local gun = T.Guns.inHand(body) or T.Guns.carried(body)[1]
-    if gun then dares = dares + H.ROUND * math.min(H.ROUNDS, T.Guns.rounds(gun)) end
+    local gun, shots = T.Guns.inHand(body) or T.Guns.carried(body)[1], 0
+    if gun then shots = H.ROUND * math.min(H.ROUNDS, T.Guns.rounds(gun)) * (fast and H.HASTE or 1) end
     local health = math.max(H.LEAST, math.min(1, body:getBodyDamage():getOverallBodyHealth() * 1.25 / 100))
     local breath = H.BREATH[body:getMoodles():getMoodleLevel(MoodleType.ENDURANCE)] or 1
-    return dares * health * breath * nerve(npc) * world()
+    local state = health * breath * nerve(npc) * world()
+    return (dares + shots) * state, dares * state
 end
 
 -- Those after it, all together
 local function judge(npc, now)
-    local t = { list = {}, danger = 0, courage = 0 }
+    local t = { list = {}, danger = 0, courage = 0, blows = 0 }
     for _, k in ipairs(npc.known) do
         k.gap = distance(npc.body, k.x, k.y)
+        if npc.order.kind == "flee" and k.at < now then k.gap = math.max(1, k.gap - (H.CHASE[k.speed] or H.CHASE[3]) * (now - k.at) / 1000) end
         if wants(k, now) and (now >= (k.ignored or 0) or k.gap < H.CLOSER) then
             local weight = k.stands and (H.WEIGHT[k.speed] or H.WEIGHT[3]) or H.LYING
             t.danger = t.danger + weight * (k.gap > (k.speed == 1 and H.FAR_FAST or H.FAR) and 0.5 or 1)
@@ -162,7 +169,7 @@ local function judge(npc, now)
                 t.danger = t.danger + (H.WEIGHT[k.speed] or H.WEIGHT[3]) * H.COMPANY
             end
         end
-        t.courage = H.courage(npc)
+        t.courage, t.blows = H.courage(npc, t.fast ~= nil)
     end
     npc.threat = t
     return t
@@ -346,7 +353,8 @@ function H.run(npc, now)
         busy = false
         T.note(npc, string.format("away from here, to %d,%d", o.x, o.y))
     end
-    local pace = (t.fast or t.near and t.near.gap < (npc.pace == "sprint" and H.SPRINT_ON or H.SPRINT)) and "sprint" or "run"
+    local more = npc.pace == "sprint" and H.SPRINT_ON or 0
+    local pace = (t.fast and t.fast < H.SPRINT_FAST + more or t.near and t.near.gap < H.SPRINT + more) and "sprint" or "run"
     if npc.pace ~= pace then P.setPace(npc, pace) end
     if not busy then
         local square = getCell():getGridSquare(o.x, o.y, o.z)
@@ -378,5 +386,11 @@ function H.next(npc, now)
         return true
     end
     local best = worst(t, now)
-    return best ~= nil and meets(best) and defend(npc, best, t)
+    if not best or not meets(best) then return false end
+    if npc.order.wary then
+        T.log(string.format("the next one, %.1f tiles away: %s", best.gap, outline(t)), npc)
+        T.Fight.turn(npc, best.z, true)
+        return true
+    end
+    return defend(npc, best, t)
 end
