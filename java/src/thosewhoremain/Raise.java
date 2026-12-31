@@ -7,20 +7,21 @@ import zombie.core.skinnedmodel.animation.AnimationTrack;
 
 /**
  * Raising the weapon against a human. In the game a blow lands a quarter into its animation, 0.1 to 0.2 s after the click:
- * right for the one who clicks, but nobody can see it coming (0.1.2: "it had not even swung and I was hurt"). So the
- * weapon goes up slower, by about what it takes a human to react; from the blow on everything runs at its own speed.
+ * right for the one who clicks, hard to see for the one who is hit. So the weapon goes up a little slower than a player's,
+ * and from the blow on everything runs at its own speed. By a part, not by a time: 0.1.3 added 0.25 s to every weapon, and
+ * a bat went up three times slower than in the hands of the player.
  * The game reads the speed of an animation only when it begins, hence the running one is slowed.
  */
 final class Raise {
-    /** Seconds on top of what the animation takes to the blow. */
-    static final float REACT = 0.25f;
+    /** The weapon goes up with this part of its own speed. */
+    static final float PART = 0.75f;
     /** AnimSets/player: the part of the animation at which AttackCollisionCheck comes. */
     private static final float BLOW = 0.25f, SHOVE = 0.15f;
 
     private Raise() {}
 
-    /** Every update. seconds: how long the last one took in the game. */
-    static void update(Npc n, IsoPlayer body, float seconds) {
+    /** Every update. */
+    static void update(Npc n, IsoPlayer body) {
         if (!n.raises && n.slowed.isEmpty()) return;
         AnimationPlayer bones = body.getAnimationPlayer();
         if (bones == null || !bones.isReady()) return;
@@ -34,13 +35,11 @@ final class Raise {
             n.raises = false;
             return;
         }
-        n.raised += seconds;
         for (AnimationTrack track : tracks) {
             float at = lands(track.getName());
-            float part = track.getCurrentTimeFraction();
-            if (at == 0 || part >= at) continue;
-            float own = n.slowed.computeIfAbsent(track, AnimationTrack::getSpeedDelta);
-            track.setSpeedDelta(speed(part, at, track.getDuration(), own, n.raised));
+            if (track.getCurrentTimeFraction() >= at || n.slowed.containsKey(track)) continue;
+            n.slowed.put(track, track.getSpeedDelta());
+            track.setSpeedDelta(track.getSpeedDelta() * PART);
         }
     }
 
@@ -48,12 +47,5 @@ final class Raise {
     static float lands(String animation) {
         if (animation == null || animation.contains("Stamp")) return 0;
         return animation.contains("_Attack") ? BLOW : animation.contains("Shove") ? SHOVE : 0;
-    }
-
-    /** So fast that the blow lands REACT later than at its own speed; never faster than that. */
-    static float speed(float part, float at, float duration, float own, float raised) {
-        if (own <= 0 || duration <= 0) return own;
-        float left = at * duration / own + REACT - raised;
-        return left <= 0 ? own : Math.min(own, (at - part) * duration / left);
     }
 }

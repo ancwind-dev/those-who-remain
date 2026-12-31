@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.Locale;
 import zombie.AttackType;
 import zombie.CombatManager;
-import zombie.GameTime;
 import zombie.ai.AIBrainPlayerControlVars;
 import zombie.ai.states.PlayerHitReactionState;
 import zombie.ai.states.SwipeStatePlayer;
@@ -68,7 +67,7 @@ final class Fight {
         vars.initiateAttack = body.isInitiateAttack();
         vars.aiming = false;
         freeStuck(n, body, vars);
-        Raise.update(n, body, GameTime.getInstance().getTimeDelta());
+        Raise.update(n, body);
         if (n.swings && !striking(body)) {
             n.swings = false;
             n.low = false;
@@ -151,7 +150,6 @@ final class Fight {
         n.swings = true;
         n.broken = false;
         n.raises = n.foe instanceof IsoPlayer;
-        n.raised = 0;
         n.swingX = dx;
         n.swingY = dy;
         // SwipeStatePlayer.enter plays these for a real player only

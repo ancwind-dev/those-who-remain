@@ -36,9 +36,8 @@ final class Npc {
     boolean hips;
     /** The blow that has begun is meant for a zombie on the ground. */
     boolean low;
-    /** The blow that has begun is one at a human: the weapon goes up slower, for so many seconds by now. See Raise. */
+    /** The blow that has begun is one at a human: the weapon goes up slower. See Raise. */
     boolean raises;
-    float raised;
     /** Animations that run slower for that, and their own speed. */
     final Map<AnimationTrack, Float> slowed = new IdentityHashMap<>();
     /** Where it looked when that blow began: it does not follow a foe who steps aside. */
