@@ -47,7 +47,7 @@ final class Down {
         return posture(foe) == STANDS || !hasBones(foe) ? null : CombatManager.getBoneWorldPos(foe, hips ? HIPS : HEAD, BONE);
     }
 
-    private static boolean hasBones(IsoGameCharacter foe) {
+    static boolean hasBones(IsoGameCharacter foe) {
         AnimationPlayer bones = foe.getAnimationPlayer();
         return bones != null && bones.isReady();
     }

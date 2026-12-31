@@ -5,9 +5,11 @@ import zombie.CombatManager;
 import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
+import zombie.characters.animals.IsoAnimal;
 import zombie.characters.skills.PerkFactory;
 import zombie.core.math.PZMath;
 import zombie.core.physics.BallisticsController;
+import zombie.core.physics.BallisticsTarget;
 import zombie.core.physics.Bullet;
 import zombie.core.physics.RagdollBodyPart;
 import zombie.core.random.Rand;
@@ -24,8 +26,15 @@ import zombie.network.fields.hit.HitInfo;
  * 3 h tiles further up on both axes (IsoUtils.XToIso). That point is put where it would be with the cursor on the foe.
  */
 final class Shot {
-    /** Heights of what is aimed at, in floors. */
-    private static final float CHEST = 0.42f, HEAD = 0.62f, LYING = 0.06f;
+    /** Heights of what is aimed at, in floors: without bones, and above the bone. */
+    private static final float CHEST = 0.42f, HEAD = 0.55f, LYING = 0.06f, OVER_CHEST = 0.03f, OVER_HEAD = 0.06f;
+    private static final String CHEST_BONE = "Bip01_Spine1", HEAD_BONE = "Bip01_Head";
+    private static final Vector3 BONE = new Vector3();
+    /** Tiles from the line of fire: who is closer may be hit as well. */
+    private static final float BESIDE = 1f;
+    /** A bullet finds only who has been in the physics for a step or two; one step is 10 ms: this and TRACKED updates. */
+    private static final long TRACK = 60_000_000L;
+    private static final int TRACKED = 4;
     private static final float RISE = 3f;
     /** With so many of a hundred for each level of aiming it goes for the head. */
     private static final int HEADS = 7;
@@ -45,17 +54,59 @@ final class Shot {
     static void aim(Npc n, IsoPlayer body, BallisticsController barrel) {
         IsoGameCharacter foe = n.foe;
         if (foe == null || gun(body) == null || !body.isWeaponReady()) return;
-        float x = foe.getX(), y = foe.getY(), up = n.head ? HEAD : CHEST;
+        float x = foe.getX(), y = foe.getY(), z = foe.getZ() + (n.head ? HEAD : CHEST);
         Vector3 low = Down.aim(foe, false);
         if (low != null) {
             x = low.x;
             y = low.y;
-            up = LYING;
+            z = foe.getZ() + LYING;
+        } else if (Down.hasBones(foe)) {
+            CombatManager.getBoneWorldPos(foe, n.head ? HEAD_BONE : CHEST_BONE, BONE);
+            x = BONE.x;
+            y = BONE.y;
+            z = BONE.z + (n.head ? OVER_HEAD : OVER_CHEST);
         }
-        float h = (foe.getZ() + up) * RISE;
+        float h = z * RISE;
         barrel.getIsoAimingPosition().set(x - h, y - h, 0);
         Bullet.updateBallisticsAimReticlePosition(body.getID(), x - h, 0, y - h);
         Hooks.reticle++;
+    }
+
+    /**
+     * With the gun raised, in every update: puts the foe and whoever stands next to the line of fire into the physics, where
+     * the bullet looks for them. The game does it for the one at the keyboard (CombatManager.updateReticle) and drops them
+     * again two updates later. Without it a shot finds nobody, however good the aim: 0.2.0.
+     */
+    static void track(Npc n, IsoPlayer body) {
+        IsoGameCharacter foe = n.foe;
+        HandWeapon gun = gun(body);
+        if (gun == null || foe == null) {
+            n.tracked = 0;
+            return;
+        }
+        if (n.tracked++ == 0) n.trackedSince = System.nanoTime();
+        float dx = foe.getX() - body.getX(), dy = foe.getY() - body.getY(), far = (float) Math.hypot(dx, dy);
+        float range = gun.getMaxRange(body) * gun.getRangeMod(body);
+        put(foe);
+        if (far < 0.01f) return;
+        dx /= far;
+        dy /= far;
+        for (IsoMovingObject one : body.getCell().getObjectList()) {
+            if (one == body || one == foe || !(one instanceof IsoGameCharacter other) || other instanceof IsoAnimal) continue;
+            float x = one.getX() - body.getX(), y = one.getY() - body.getY(), along = x * dx + y * dy;
+            if (along > 0 && along < range && Math.abs(x * dy - y * dx) < BESIDE && Math.abs(one.getZ() - body.getZ()) < 0.5f) put(other);
+        }
+    }
+
+    private static void put(IsoGameCharacter one) {
+        if (one.isDead() || one.getCurrentSquare() == null || !Down.hasBones(one)) return;
+        BallisticsTarget target = one.ensureExistsBallisticsTarget(one);
+        if (target != null) target.add();
+    }
+
+    /** Can a bullet find them yet? */
+    static boolean tracks(Npc n) {
+        return n.tracked >= TRACKED && System.nanoTime() - n.trackedSince > TRACK;
     }
 
     /** So many of a hundred shots would hit now. -1: too far, on another floor, or something is in between. */

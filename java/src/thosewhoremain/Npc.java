@@ -33,6 +33,9 @@ final class Npc {
     boolean shove;
     /** The next shot is for the head: Shot. */
     boolean head;
+    /** Its foe and those next to the line of fire have been in the physics for so many updates, since then: Shot.track. */
+    int tracked;
+    long trackedSince;
     /** Of one on the ground: its hips, not its head. */
     boolean hips;
     /** The blow that has begun is meant for somebody on the ground. */

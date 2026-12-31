@@ -50,6 +50,7 @@ final class Fight {
     private Fight() {}
 
     static void stance(Npc n, IsoGameCharacter foe) {
+        if (n.foe != foe) n.tracked = 0;
         n.foe = foe;
         n.ahead = 0;
         n.side = 0;
@@ -67,6 +68,8 @@ final class Fight {
         // The game copies this into the body right after: a blow that has just been struck would be taken back
         vars.initiateAttack = body.isInitiateAttack();
         vars.aiming = false;
+        int tracked = n.tracked;
+        n.tracked = 0;
         freeStuck(n, body, vars);
         if (n.swings && !striking(body)) {
             n.swings = false;
@@ -94,6 +97,8 @@ final class Fight {
         }
         vars.aiming = true;
         vars.running = false;
+        n.tracked = tracked;
+        Shot.track(n, body);
         body.setForwardDirection(dx, dy);
         turned(dx, dy, bones);
         boolean faces = STEP.y >= (!n.shove && Shot.gun(body) != null ? POINTING : FACING);
@@ -106,7 +111,7 @@ final class Fight {
         n.moved = steps ? 0.5f : 0;
         if (n.wish != 0) {
             if (System.nanoTime() > n.wish) n.wish = 0;
-            else if (faces && ready(body)) strike(n, body, vars, far);
+            else if (faces && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
         }
         return true;
     }

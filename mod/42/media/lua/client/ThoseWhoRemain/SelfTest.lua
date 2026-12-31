@@ -34,17 +34,20 @@ S.squareAround = squareAround
 -- One stretch of the way; "there" is kept for the way back
 local function stretch(t, pace, goal, seconds, keep)
     if not t.going then
-        t.going = true
+        t.going, t.startX, t.startY, t.started = true, t.npc.body:getX(), t.npc.body:getY(), nil
         if not goal then return "skip", "no free ground to walk on" end
         if not T.People.go(t.npc, goal, pace) then return "fail", "refused the order" end
         t.tiles = T.People.distance(t.npc.body, goal:getX() + 0.5, goal:getY() + 0.5)
         return nil
     end
     local order = t.npc.order
+    -- Until then the game was looking for the way
+    if not t.started and T.People.distance(t.npc.body, t.startX, t.startY) > 0.2 then t.started = seconds end
     if order.gaveUp then return "fail", "gave up, the reason is a few lines above" end
     if order.kind == "hold" then
-        t[keep] = seconds / math.max(1, t.tiles)       -- there and back are not quite as far
-        return "ok", string.format("%.1f tiles in %.1f s", t.tiles, seconds)
+        local waited = t.started or 0
+        t[keep] = (seconds - waited) / math.max(1, t.tiles)       -- there and back are not quite as far
+        return "ok", string.format("%.1f tiles in %.1f s, after %.1f s", t.tiles, seconds - waited, waited)
     end
     return nil
 end
