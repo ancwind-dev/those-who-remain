@@ -9,6 +9,7 @@ import java.util.Map;
 import se.krka.kahlua.vm.KahluaTable;
 import zombie.Lua.LuaManager;
 import zombie.SandboxOptions;
+import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
 import zombie.characters.Stats;
@@ -134,8 +135,7 @@ final class Sight {
         for (IsoZombie z : n.inView) {
             if (!isEnemy(z, body)) continue;
             double gap = Math.sqrt(distSq(z, body));
-            boolean runs = z.speedType == IsoZombie.SPEED_SPRINTER && !z.isCrawling();
-            boolean heard = z.getTarget() != null && gap < (runs ? HEARD_RUNNING_TILES : HEARD_TILES);
+            boolean heard = z.getTarget() != null && gap < (runs(z) ? HEARD_RUNNING_TILES : HEARD_TILES);
             if (gap > radius || !heard && !inSight(body, z, cone, near)) continue;
             KahluaTable one = LuaManager.platform.newTable();
             one.rawset("z", z);
@@ -254,6 +254,10 @@ final class Sight {
                 && Down.posture(z) == Down.STANDS) found++;
         }
         return found;
+    }
+
+    static boolean runs(IsoGameCharacter who) {
+        return who instanceof IsoZombie z && z.speedType == IsoZombie.SPEED_SPRINTER && !z.isCrawling() && z.getTarget() != null;
     }
 
     private static double distSq(IsoMovingObject a, IsoMovingObject b) {

@@ -37,8 +37,12 @@ final class Fight {
     private static final String REELING = "hitreactionpvp";
     /** A wish to strike is forgotten after this: the foe has moved on. */
     private static final long WISH = 300_000_000L;
+    /** One that waits for the foe to come is renewed with every thought of Fight.lua: no blow after it has thought better of it. */
+    private static final long AWAITED = 130_000_000L;
     /** Facing the foe well enough to strike, and to shoot: the cosine. */
     private static final float FACING = 0.85f, POINTING = 0.97f;
+    /** Seconds from the beginning of a blow to where it lands (seen: 0.11 to 0.14). */
+    private static final float LANDS = 0.13f;
     /** The game was told to strike and has not begun after this: something came in between. */
     private static final long STUCK = 1_500_000_000L;
 
@@ -50,7 +54,13 @@ final class Fight {
     private Fight() {}
 
     static void stance(Npc n, IsoGameCharacter foe) {
-        if (n.foe != foe) n.tracked = 0;
+        if (n.foe != foe) {
+            n.tracked = 0;
+            n.far = -1;
+            n.closing = 0;
+        }
+        n.beside = 0;
+        n.walks = false;
         n.foe = foe;
         n.ahead = 0;
         n.side = 0;
@@ -58,9 +68,41 @@ final class Fight {
         n.hips = false;
     }
 
-    static void wish(Npc n, boolean shove) {
-        n.wish = System.nanoTime() + WISH;
+    /** reach: not before the foe will be this near when the blow lands; 0: at once. */
+    static void wish(Npc n, boolean shove, double reach) {
+        n.wish = System.nanoTime() + (reach > 0 ? AWAITED : WISH);
         n.shove = shove;
+        n.reach = (float) reach;
+    }
+
+    /**
+     * To one on the ground at an ordinary walk with the weapon down, until its head (or hips) is this near; 0: in the stance
+     * again. True while there is some way to go.
+     */
+    static boolean walkUp(Npc n, IsoPlayer body, double near) {
+        n.beside = (float) near;
+        Vector3 at = near <= 0 || n.foe == null ? null : Down.aim(n.foe, n.hips);
+        if (at == null) return n.walks = false;
+        double far = Math.hypot(at.x - body.getX(), at.y - body.getY());
+        if (far > near + 0.3) n.walks = true;
+        else if (far <= near) n.walks = false;
+        return n.walks;
+    }
+
+    /** Eased a little, for the game moves its people in jerks. */
+    private static void measure(Npc n, float far) {
+        long now = System.nanoTime();
+        float passed = (now - n.farAt) / 1e9f;
+        if (n.far < 0 || passed > 0.3f) n.closing = 0;
+        else if (passed > 0.001f) n.closing += ((n.far - far) / passed - n.closing) * Math.min(1, passed / 0.08f);
+        else return;
+        n.far = far;
+        n.farAt = now;
+    }
+
+    /** Is it time to strike at one that comes running? The weapon needs a moment to get there. */
+    private static boolean comes(Npc n, float far) {
+        return n.reach <= 0 || far - Math.max(0, Math.min(6, n.closing)) * LANDS <= n.reach;
     }
 
     /** One update. True: in the stance, and the controls are filled in. Must run while the game takes the body for number INSIDE. */
@@ -95,6 +137,21 @@ final class Fight {
             dx /= far;
             dy /= far;
         }
+        if (low != null && n.beside > 0 && !striking(body)) {
+            if (far <= n.beside) n.walks = false;
+            // Not there yet, or it has not yet come to lie: as a player who has let go of the right mouse button
+            if (n.walks || Down.posture(foe) == Down.FALLS) {
+                body.setForwardDirection(dx, dy);
+                vars.running = false;
+                vars.strafeX = 0;
+                vars.strafeY = 0;
+                vars.justMoved = n.walks;
+                n.moved = n.walks ? 0.5f : 0;
+                n.wish = 0;
+                return true;
+            }
+        }
+        measure(n, far);
         vars.aiming = true;
         vars.running = false;
         n.tracked = tracked;
@@ -111,7 +168,7 @@ final class Fight {
         n.moved = steps ? 0.5f : 0;
         if (n.wish != 0) {
             if (System.nanoTime() > n.wish) n.wish = 0;
-            else if (faces && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
+            else if (faces && comes(n, far) && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
         }
         return true;
     }

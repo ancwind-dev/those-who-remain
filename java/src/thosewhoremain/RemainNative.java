@@ -18,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 13;
+    public static final int API_VERSION = 14;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -143,7 +143,24 @@ public final class RemainNative {
     /** Strike, or shoot, within the next moment, as soon as the game lets it. shove: with the hands, one on the ground is kicked. */
     public static void strike(IsoPlayer body, boolean shove) {
         Npc n = Bodies.npc(body);
-        if (n != null) Fight.wish(n, shove);
+        if (n != null) Fight.wish(n, shove, 0);
+    }
+
+    /** The same, but it is to land when the foe has come this near: begun a moment earlier the faster that one comes. */
+    public static void meet(IsoPlayer body, boolean shove, double reach) {
+        Npc n = Bodies.npc(body);
+        if (n != null) Fight.wish(n, shove, reach);
+    }
+
+    /** One on the ground: walk up to it, weapon down, until it is this near; 0: in the stance. True: still on the way. */
+    public static boolean walkUp(IsoPlayer body, double near) {
+        Npc n = Bodies.npc(body);
+        return n != null && Fight.walkUp(n, body, near);
+    }
+
+    /** A zombie that is after somebody and runs. */
+    public static boolean runs(IsoGameCharacter foe) {
+        return Sight.runs(foe);
     }
 
     /** How often it has struck so far. */

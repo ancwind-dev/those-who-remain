@@ -645,6 +645,7 @@ do
     end
     -- One comes: it stays where it is, lets it come, makes an end of it
     home()
+    local other
     local z = zombie(8, 0)
     tick(60)
     check(n.order.kind == "hold", "still far away")
@@ -652,6 +653,22 @@ do
     check(math.abs(body.x - 60.5) < 0.2 and z.x - body.x > 4, "without running up to it")
     check(until_(function() return z:isDead() end, 2000) and until_(function() return n.order.kind == "hold" end, 300), "makes an end of it")
     check(journal("self-defence") and P.distance(body, 60.5, 40.5) < P.POST_TILES + 1, "and is where it was")
+    -- One that comes running: the stance in time, without a step towards it, and the blow before it is upon it
+    home()
+    z = zombie(9.5, 0, 1) z.health = 20
+    check(until_(function() return body.foe == z end, 300) and z.x - body.x > 4, "ready early for one that runs")
+    check(until_(function() return RemainNative.striking(body) end, 300) and body.at > 1.2 and math.abs(body.x - 60.5) < 0.2, "strikes before it is here: " .. tostring(body.at))
+    until_(function() return z:isDead() end, 3000)
+    -- One on the ground: up to it at a walk, weapon down; not with others about
+    home()
+    z = zombie(3, 0) z.down, z.health, body.plain = true, 100, 0
+    P.fight(n, z, "told to")
+    check(until_(function() return z:isDead() end, 3000) and body.plain > 10 and journal("weapon down, I walk up to it"), "walks up to it")
+    home()
+    z = zombie(3, 0) z.down, z.health, body.plain = true, 100, 0
+    other = zombie(2, 3) other.target, other.stuck = player, true
+    P.fight(n, z, "told to") tick(200)
+    check(body.plain == 0, "stays on its guard with others about")
     -- One that wants somebody else is none of its business
     home()
     z = zombie(3, 0) z.target = player z.stuck = true
@@ -699,10 +716,19 @@ do
         check(until_(function() return n.order.kind == "hold" end, 900), "got away") until_(function() return n.order.kind == "go" end, 1200)
     end
     check(runs == H.RETREATS + 1 and n.order.kind == "hold" and journal("I do not go back there"), "gives it up after " .. runs)
-    -- Those that run, and near: it faces them
+    -- Those that run: away in time, but not when they are here already or it has no breath left
     home()
-    for i = 1, 3 do zombie(5, i - 2, 1) end
-    check(until_(function() return n.order.kind == "fight" end, 100) and journal("too fast to run from"), "no use running")
+    for i = 1, 3 do zombie(8, i - 2, 1) end
+    check(until_(function() return n.order.kind == "flee" end, 100), "gets away in time")
+    check(until_(function() return n.pace == "sprint" end, 30), "as fast as it can")
+    home()
+    body.tired = 2
+    for i = 1, 3 do zombie(7, i - 2, 1) end
+    check(until_(function() return n.order.kind == "fight" end, 100) and journal("no breath left to run"), "no breath left")
+    body.tired = nil
+    home()
+    for i = 1, 3 do zombie(3.5, i - 2, 1) end
+    check(until_(function() return n.order.kind == "fight" end, 100) and journal("too close to run"), "no use running")
     check(until_(function() return #zombies == 0 end, 4000) and until_(function() return n.order.kind == "hold" end, 300), "all of them, one after the other")
     -- Nowhere to go: neither
     home()
@@ -723,7 +749,7 @@ do
     home()
     z = zombie(4.5, 0) z.stuck, z.health = true, 100000
     check(until_(function() return n.order.foe == z end, 100), "the first one")
-    local other = zombie(-2, 0) other.health = 100000
+    other = zombie(-2, 0) other.health = 100000
     local since = n.order.since
     check(until_(function() return n.order.foe == other end, 300) and n.order.since == since and journal("more urgent"), "the nearer one")
     check(until_(function() return body.foe == other end, 200), "and strikes at it")

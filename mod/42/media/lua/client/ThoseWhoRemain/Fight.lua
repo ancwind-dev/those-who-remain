@@ -15,6 +15,13 @@ local T = ThoseWhoRemain
 local F = {
     NEAR = 3,               -- tiles: from here on in the stance ...
     FAR = 4.2,              -- ... and beyond this running again
+    RUNNER = 7,             -- one that comes running is awaited in the stance from here on, standing still ...
+    RUNNER_FAR = 9,
+    RUNNER_PAUSE = { 30, 180 }, -- ... and gets no more time than this between two blows
+    COMES = 0.1,            -- tiles nearer since the last look: it comes ...
+    COMES_MS = 700,         -- ... and is taken to do so for so long
+    BESIDE = 0.5,           -- walk up to the head of one on the ground this near, weapon down ...
+    ALONE_TILES = 4,        -- ... with nobody else on their feet this close
     REACH = 0.95,           -- strike from this part of the weapon's reach
     TIGHT = 0.12,           -- closer than the weapon's shortest range and this: no room for it (the game measures to the nearest limb)
     WINDOW = 0.15,          -- but between too close and too far there is always so much, for knives
@@ -128,6 +135,7 @@ function F.turn(npc, foe)
     o.foe, o.name = foe, F.nameOf(foe)
     o.low, o.tight, o.fallAt, o.backAt, o.sightAt, o.trigger, o.waitAt = nil, nil, nil, nil, nil, nil, nil
     o.x, o.tried, o.nextLook, o.waitUntil = nil, nil, nil, nil
+    o.gapWas, o.comesAt, o.walked = nil, nil, nil
     if o.stance then RemainNative.stance(npc.body, foe) end
 end
 
@@ -180,7 +188,7 @@ end
 -- One on the ground: get over the head, where a blow counts three times, and strike with the foot or the weapon.
 -- The blow meets what is in front, as a player's does. No way to its head: its body; not that either: whatever is there.
 -- Returns the step ahead
-local function finish(npc, o, now, ready)
+local function finish(npc, o, now, ready, walks)
     local body, foe = npc.body, o.foe
     local d = o.low
     if not d then
@@ -206,6 +214,10 @@ local function finish(npc, o, now, ready)
     if now - d.seen > 300 then d.at = now end      -- the time of the blows themselves does not count
     d.seen = now
     RemainNative.hips(body, d.stage > 1)
+    if walks then
+        d.at = now
+        return 0
+    end
     local part = RemainNative.under(body, foot)
     local meets = part == "head" or d.stage > 1 and part == "body" or d.stage > 2
     if meets and foot then
@@ -226,13 +238,41 @@ local function finish(npc, o, now, ready)
 end
 
 -- It falls and no blow gets at it: be over its head by the time it lies there, or keep away when others are close
-local function awaitFall(npc, gap, reach)
+local function awaitFall(npc, gap, reach, walks)
+    if walks then return 0 end
     if RemainNative.standing(npc.body, F.CROWD_TILES) >= F.CROWD then return gap < reach + F.BACK and -1 or 0 end
     return RemainNative.under(npc.body, true) == "head" and 0 or 1
 end
 
+-- A zombie on the ground and nobody else around: nobody creeps up to it with the weapon raised. True: on the way there
+local function walkUp(npc, o, posture)
+    local body = npc.body
+    if posture == "stands" or not instanceof(o.foe, "IsoZombie") then
+        o.walked = nil
+        return RemainNative.walkUp(body, 0)
+    end
+    local alone = RemainNative.standing(body, F.ALONE_TILES) == 0
+    local walks = RemainNative.walkUp(body, alone and F.BESIDE or 0)
+    if walks and not o.walked then
+        o.walked = true
+        T.note(npc, "it is down and nobody else is close: weapon down, I walk up to it")
+    end
+    return walks
+end
+
+-- It runs at us, by what was seen of it since the last look
+local function comes(o, now, gap, stands)
+    if not stands or not RemainNative.runs(o.foe) then
+        o.gapWas = nil
+        return false
+    end
+    if o.gapWas and o.gapWas - gap > F.COMES then o.comesAt = now end
+    o.gapWas = gap
+    return o.comesAt ~= nil and now - o.comesAt < F.COMES_MS
+end
+
 -- In the stance: where to step, and whether to strike. room: it wants to draw another weapon, so the foe is to be got off
-local function exchange(npc, o, now, gap, room)
+local function exchange(npc, o, now, gap, room, coming)
     local body, foe = npc.body, o.foe
     local weapon = inHand(body)
     local bare = not weapon or room or spares(npc, o, weapon)
@@ -253,21 +293,23 @@ local function exchange(npc, o, now, gap, room)
     if posture ~= "falls" then o.fallAt = nil else o.fallAt = o.fallAt or now end
     if posture == "falls" and now - o.fallAt > F.FALL then posture = "stands" end
     if posture == "stands" then o.low = nil end
+    local runs = posture == "stands" and RemainNative.runs(foe)
+    local walks = walkUp(npc, o, posture)
     if gap >= near then o.tight = nil end
     if o.struck then o.struck, o.reel, o.hurt = nil, now + between(rush and F.RUSH_REEL or F.REEL), true end
     if o.hurt and not striking then o.hurt, o.pause = nil, now end
     if striking then
         -- Hit during the blow: anger, not another pause on top of the reeling
-        o.pause = o.hurt and now or now + between(rush and F.RUSH_PAUSE or F.PAUSE)
+        o.pause = o.hurt and now or now + between(rush and F.RUSH_PAUSE or runs and F.RUNNER_PAUSE or F.PAUSE)
         o.side = ZombRand(4) - 1
         if o.side > 1 then o.side = 0 end
         if posture == "stands" then ahead = gap > math.max((near + reach) / 2, reach * 0.8) and 1 or gap < near and -1 or 0 end
     elseif now < o.reel then
         ahead, side = rush and (gap > reach and 1 or 0) or -1, o.side
     elseif posture == "lies" then
-        ahead = finish(npc, o, now, ready)
+        ahead = finish(npc, o, now, ready, walks)
     elseif posture == "falls" then
-        ahead = awaitFall(npc, gap, reach)
+        ahead = awaitFall(npc, gap, reach, walks)
     elseif room then
         if ready and gap <= reach then RemainNative.strike(body, true) else ahead = -1 end
     elseif now < o.rest then
@@ -277,13 +319,16 @@ local function exchange(npc, o, now, gap, room)
         elseif gap < guard + F.BACK then ahead = -1 elseif gap > guard + F.LOOSE then ahead = 1 end
         side = o.side
         if gap <= reach then o.pause = math.min(o.pause, now + F.FLINCH) end
-    elseif gap < near and now - (o.tight or now) < F.ROOM then
+    -- One that runs is upon it again before there is any room: off with it at once
+    elseif gap < near and not runs and now - (o.tight or now) < F.ROOM then
         o.tight = o.tight or now
         ahead = -1
     elseif gap <= reach then
         RemainNative.strike(body, bare)
     else
-        ahead = 1
+        ahead = coming and 0 or 1
+        -- The blow begins before it is here, or it will be too close for the weapon by then
+        if instanceof(foe, "IsoZombie") then RemainNative.meet(body, bare, reach) end
     end
     if ahead == -1 then
         if cornered(npc, o, now) then
@@ -364,14 +409,15 @@ function F.step(npc, now, halt)
         return "far"
     end
     local rush = stands and short(body, foe)
-    local most = now < o.rest and F.FAR * 2 or o.stance and (rush and F.RUSH_FAR or F.FAR) or rush and F.RUSH or F.NEAR
+    local coming = comes(o, now, gap, stands)
+    local most = coming and (o.stance and F.RUNNER_FAR or F.RUNNER) or now < o.rest and F.FAR * 2 or o.stance and (rush and F.RUSH_FAR or F.FAR) or rush and F.RUSH or F.NEAR
     if gap <= most and RemainNative.clearWay(body, foe) then
         if not o.stance then
             halt(npc)
             npc.entry, npc.detour, npc.fails = nil, nil, 0
             setStance(npc, o, true)
         end
-        exchange(npc, o, now, gap, arms == "soon")
+        exchange(npc, o, now, gap, arms == "soon", coming)
         return "near"
     end
     setStance(npc, o, false)

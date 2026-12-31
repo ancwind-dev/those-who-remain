@@ -304,7 +304,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 13 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 14 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -318,7 +318,7 @@ RemainNative = {
     strays = function() local n = 0 for _, z in ipairs(zombies) do if z.target and not live[z.target] then n = n + 1 end end return n end, isBody = function(b) return live[b] ~= nil end,
     count = function() local n = 0 for _ in pairs(live) do n = n + 1 end return n end, sweep = function() return 0 end, reset = function() live = {} end,
     pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
-    stance = function(b, foe) assert(not foe or not current[b], "raises the weapon while it walks") b.foe, b.ahead, b.side, b.wish, b.hips = foe, 0, 0, nil, nil end,
+    stance = function(b, foe) assert(not foe or not current[b], "raises the weapon while it walks") b.foe, b.ahead, b.side, b.wish, b.hips, b.walks, b.beside = foe, 0, 0, nil, nil, nil, nil end,
     wear = function(b, left)
         b.hand:setCondition(left)
         if left == 0 and handles then b.hand = instanceItem("Base.Handle") b.hand.far = 1.1 end
@@ -348,7 +348,15 @@ RemainNative = {
         return n
     end,
     step = function(b, ahead, side) assert(ahead and side) b.ahead, b.side = ahead, side end,
-    strike = function(b, shove) assert(type(shove) == "boolean") b.wish, b.shove = 20, shove end, strikes = function(b) return b.strikes or 0 end, landed = function(b) return b.landed or 0 end,
+    runs = function(foe) return foe.class == "IsoZombie" and foe.speed == 1 and foe.target ~= nil end,
+    meet = function(b, shove, reach) assert(type(shove) == "boolean" and reach > 0.5) b.wish, b.shove, b.reach = 20, shove, reach end,
+    walkUp = function(b, near)
+        assert(near >= 0) b.beside = near
+        local far = b.foe and (b.foe.down or b.foe.falls) and near > 0 and math.sqrt((b.foe.x - b.x) ^ 2 + (b.foe.y - b.y) ^ 2) or 0
+        b.walks = far > near + 0.3 or b.walks and far > near
+        return b.walks
+    end,
+    strike = function(b, shove) assert(type(shove) == "boolean") b.wish, b.shove, b.reach = 20, shove, nil end, strikes = function(b) return b.strikes or 0 end, landed = function(b) return b.landed or 0 end,
     striking = function(b) return (b.swing or 0) > 0 end, chance = function(b, foe)
         local gap = math.sqrt((foe.x - b.x) ^ 2 + (foe.y - b.y) ^ 2)
         if (b.x >= 100) ~= (foe.x >= 100) or gap > 15 or hidden then return -1 end
@@ -416,7 +424,7 @@ local function fight(b)
                 if b.hand.kind == "Pistol" then rack(b.hand) else pumps = b end
                 b.blur = 15
             end
-            if (shot or gap <= 1.25) and not harmless then
+            if (shot or gap <= math.max(1.25, not b.shove and b.hand and b.hand:getMaxRange() or 0)) and not harmless then
                 local prey = foe.class == "IsoZombie"
                 if not b.shove or foe.down and not painless then foe.health = foe.health - 20 end
                 if b.shove and not foe.down and (b.pushes or prey and b.landed % 3 == 0) then foe.down = true end
@@ -440,13 +448,18 @@ local function fight(b)
     if not foe or foe.health <= 0 then return end
     local dx, dy = foe.x - b.x, foe.y - b.y
     local far = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+    if b.walks then
+        if far <= b.beside then b.walks = false else b.x, b.y = b.x + dx / far * 0.05, b.y + dy / far * 0.05 end
+        b.plain, b.wish = (b.plain or 0) + 1, nil
+        return
+    end
     if not (walled and b.ahead < 0) and (far > 0.4 or b.ahead < 0) then
         b.x, b.y = b.x + (dx * b.ahead - dy * b.side) / far * 0.03, b.y + (dy * b.ahead + dx * b.side) / far * 0.03
     end
     if b.wish then
         b.wish = b.wish - 1
         if b.delay == 0 and b.hand and b.hand.broken then b.hand = nil end      -- as the game does: IsoGameCharacter.CanAttack
-        if b.delay == 0 then b.wish, b.swing, b.strikes, b.at = nil, 30, (b.strikes or 0) + 1, far fire("OnWeaponSwing", b, b.hand) elseif b.wish == 0 then b.wish = nil end
+        if b.delay == 0 and (not b.reach or far - (foe.speed == 1 and 0.8 or 0) <= b.reach) then b.wish, b.swing, b.strikes, b.at = nil, 30, (b.strikes or 0) + 1, far fire("OnWeaponSwing", b, b.hand) elseif b.wish == 0 then b.wish = nil end
     end
 end
 

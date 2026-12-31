@@ -38,6 +38,15 @@ final class Npc {
     long trackedSince;
     /** Of one on the ground: its hips, not its head. */
     boolean hips;
+    /** Walk up to one on the ground like anybody, the weapon down, as near as this; 0: in the stance. walks: not there yet. */
+    float beside;
+    boolean walks;
+    /** The blow is to land when the foe is this near: Fight.comes. 0: at once. */
+    float reach;
+    /** How far the foe was in the last update, when that was, and how fast it has been coming nearer, tiles a second. */
+    float far = -1;
+    long farAt;
+    float closing;
     /** The blow that has begun is meant for somebody on the ground. */
     boolean low;
     /** What the last blow at one on the ground met, "" for one at somebody on their feet. */

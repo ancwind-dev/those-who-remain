@@ -18,7 +18,10 @@ local H = {
     -- How dangerous one is, by the speed the game gives it: 1 runs, 2 fast, 3 slow
     WEIGHT = { 1.6, 1, 0.7 },
     LYING = 0.3,            -- on the ground, or crawling
-    FAR = 8,                -- further away than this it counts for half
+    FAR = 8,                -- further away than this it counts for half ...
+    FAR_FAST = 14,          -- ... one that runs is here in no time
+    COMPANY = 0.35,         -- others around that are not after it yet: so much of what they would count for ...
+    COMPANY_TILES = 10,     -- ... up to so far away
     -- How much it dares
     BARE = 1.1,             -- with nothing in its hands: one that walks
     ARMED = 2.6,            -- three that walk, or one that runs
@@ -42,9 +45,13 @@ local H = {
     STICK = 1,              -- tiles nearer another one must be to change over to it ...
     TURN_MS = 1500,         -- ... and no more often than this
     -- Getting away
-    OUTRUN = 6,             -- one that runs and is nearer than this will catch up: better face it
+    OUTRUN = 4,             -- they run no faster than we do, but nearer than this they are here before it has turned round ...
+    OUTRUN_TIRED = 9,       -- ... and somebody out of breath does not get away from them at all
+    TIRED = 2,              -- the game's level for that
     REFUGE = { 16, 11, 7 }, -- so far away, the farther the better
     ROOM = 2.5,             -- keep so far from them on the way
+    SPRINT = 6,             -- slow ones this near: as fast as it can ...
+    SPRINT_ON = 9,          -- ... until it has got so far
     CAUGHT = 1.4,           -- so near ...
     CAUGHT_MS = 1200,       -- ... for so long: running does not help
     STAND_MS = 8000,        -- then it fights for so long before it thinks of running again
@@ -143,13 +150,20 @@ local function judge(npc, now)
         k.gap = distance(npc.body, k.x, k.y)
         if wants(k, now) and (now >= (k.ignored or 0) or k.gap < H.CLOSER) then
             local weight = k.stands and (H.WEIGHT[k.speed] or H.WEIGHT[3]) or H.LYING
-            t.danger = t.danger + weight * (k.gap > H.FAR and 0.5 or 1)
+            t.danger = t.danger + weight * (k.gap > (k.speed == 1 and H.FAR_FAST or H.FAR) and 0.5 or 1)
             table.insert(t.list, k)
             if k.stands and (not t.near or k.gap < t.near.gap) then t.near = k end
             if k.stands and k.speed == 1 and (not t.fast or k.gap < t.fast) then t.fast = k.gap end
         end
     end
-    if #t.list > 0 then t.courage = H.courage(npc) end
+    if #t.list > 0 then
+        for _, k in ipairs(npc.known) do
+            if k.at == now and k.stands and not wants(k, now) and k.gap < H.COMPANY_TILES then
+                t.danger = t.danger + (H.WEIGHT[k.speed] or H.WEIGHT[3]) * H.COMPANY
+            end
+        end
+        t.courage = H.courage(npc)
+    end
     npc.threat = t
     return t
 end
@@ -235,9 +249,10 @@ end
 
 local function scared(npc, now, t)
     if t.danger <= t.courage or now < (npc.standUntil or 0) then return false end
-    if t.fast and t.fast < H.OUTRUN then
+    local tired = npc.body:getMoodles():getMoodleLevel(MoodleType.ENDURANCE) >= H.TIRED
+    if t.fast and t.fast < (tired and H.OUTRUN_TIRED or H.OUTRUN) then
         npc.standUntil = now + H.STAND_MS
-        T.log("too many of them, and too fast to run from: " .. outline(t), npc)
+        T.log((tired and "too many of them, and I have no breath left to run: " or "too many of them, and too close to run: ") .. outline(t), npc)
         return false
     end
     return true
@@ -331,7 +346,7 @@ function H.run(npc, now)
         busy = false
         T.note(npc, string.format("away from here, to %d,%d", o.x, o.y))
     end
-    local pace = (t.fast or t.near and t.near.gap < 6) and "sprint" or "run"
+    local pace = (t.fast or t.near and t.near.gap < (npc.pace == "sprint" and H.SPRINT_ON or H.SPRINT)) and "sprint" or "run"
     if npc.pace ~= pace then P.setPace(npc, pace) end
     if not busy then
         local square = getCell():getGridSquare(o.x, o.y, o.z)
