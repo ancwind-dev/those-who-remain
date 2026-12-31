@@ -476,6 +476,10 @@ public final class Bodies {
         int index = body.playerIndex;
         body.playerIndex = INSIDE;
         try {
+            InventoryItem before = body.getPrimaryHandItem(), other = body.getSecondaryHandItem();
+            // What was held with both hands leaves both: ISEquipWeaponAction.complete
+            if (other != null && (both || other == before || other == item)) body.setSecondaryHandItem(null);
+            if (before != null && before != item) body.setPrimaryHandItem(null);
             body.setPrimaryHandItem(item);
             if (both) body.setSecondaryHandItem(item);
         } finally {

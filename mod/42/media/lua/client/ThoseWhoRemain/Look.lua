@@ -3,6 +3,7 @@
 -- comes from the game's list of what goes with that outfit (AttachedWeaponDefinitions): other mods add theirs there.
 
 require "ThoseWhoRemain/Journal"
+require "ThoseWhoRemain/Arms"
 
 local T = ThoseWhoRemain
 local L = {
@@ -11,6 +12,9 @@ local L = {
     BLOOD = 2,
     -- When the outfit's own list has nothing for the hand
     WEAPONS = { "Base.BaseballBat", "Base.Crowbar", "Base.HandAxe", "Base.HuntingKnife", "Base.Machete", "Base.Hammer" },
+    -- A second one, for when the first is gone: what hangs on a belt
+    SIDEARMS = { "Base.HuntingKnife", "Base.HandAxe", "Base.Hammer", "Base.KitchenKnife", "Base.Nightstick", "Base.MeatCleaver", "Base.Screwdriver" },
+    SIDEARM = 70,           -- so many of a hundred have one
     TRIES = 20,
     SKILL = { 2, 5 },       -- with the weapon it carries
     NIMBLE = { 1, 3 },
@@ -41,12 +45,29 @@ function L.pickWeapon(outfit)
     return weapon(one(L.WEAPONS))
 end
 
-local function arm(body, item)
-    if not item then return "nothing" end
-    body:getInventory():AddItem(item)
+local function used(item)
     item:setCondition(math.max(1, math.floor(item:getConditionMax() * ZombRand(L.WORN[1], L.WORN[2] + 1) / 100)))
+end
+
+local function arm(body, item)
+    if not item then return end
+    body:getInventory():AddItem(item)
+    used(item)
     RemainNative.equip(body, item, item:isTwoHandWeapon())
-    return item:getType()
+end
+
+-- The better one is in the hand, the other on the belt if there is one, else among the things
+local function second(body)
+    if ZombRand(100) >= L.SIDEARM then return nil end
+    local first, item = body:getPrimaryHandItem(), weapon(one(L.SIDEARMS))
+    if not item or first and item:getType() == first:getType() then return nil end
+    body:getInventory():AddItem(item)
+    used(item)
+    if T.Arms.find(body) == item then
+        RemainNative.equip(body, item, item:isTwoHandWeapon())
+        item = first
+    end
+    return item, item and T.Arms.hang(body, item)
 end
 
 local function pack(body)
@@ -72,11 +93,12 @@ function L.skills(npc)
     learn(Perks.Strength, 5)
     learn(Perks.Fitness, 5)
     local nimble = learn(Perks.Nimble, ZombRand(L.NIMBLE[1], L.NIMBLE[2] + 1))
-    local said, item = "", body:getPrimaryHandItem()
-    if item and instanceof(item, "HandWeapon") then
+    local said, known = "", {}
+    for _, item in ipairs(T.Arms.carried(body)) do
         for category, perk in pairs({ AXE = "Axe", BLUNT = "Blunt", SMALL_BLUNT = "SmallBlunt", LONG_BLADE = "LongBlade", SMALL_BLADE = "SmallBlade",
                 SPEAR = "Spear" }) do
-            if item:getScriptItem():containsWeaponCategory(WeaponCategory[category]) then
+            if not known[perk] and item:getScriptItem():containsWeaponCategory(WeaponCategory[category]) then
+                known[perk] = true
                 said = said .. string.format(", %s %d", perk, learn(Perks[perk], ZombRand(L.SKILL[1], L.SKILL[2] + 1)))
             end
         end
@@ -90,7 +112,11 @@ function L.make(npc)
     if not RemainNative.dress(body, outfit) then T.log("PROBLEM the game has no outfit " .. tostring(outfit), npc) end
     RemainNative.wearOut(body, L.DIRT, L.BLOOD)
     npc.outfit = outfit
-    local armed = arm(body, L.pickWeapon(outfit))
-    T.note(npc, string.format("looks: %s, %d pieces, %s; in hand %s", outfit, body:getWornItems():size(), pack(body), armed))
+    arm(body, L.pickWeapon(outfit))
+    local bag = pack(body)
+    local other, slot = second(body)
+    local hand = body:getPrimaryHandItem()
+    T.note(npc, string.format("looks: %s, %d pieces, %s; in hand %s, besides %s", outfit, body:getWornItems():size(), bag, hand and hand:getType() or "nothing",
+        other and other:getType() .. " (" .. (slot or "among the things") .. ")" or "nothing"))
     L.skills(npc)
 end

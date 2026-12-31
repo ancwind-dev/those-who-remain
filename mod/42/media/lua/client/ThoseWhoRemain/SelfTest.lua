@@ -61,6 +61,26 @@ local function mend(npc)
     if not npc.body:isDead() then npc.body:getBodyDamage():RestoreToFullHealth() end
 end
 
+-- Nothing left to strike with
+local function disarm(npc)
+    local body = npc.body
+    RemainNative.equip(body, nil, false)
+    for _, item in ipairs(T.Arms.carried(body)) do
+        body:removeAttachedItem(item)
+        item:getContainer():Remove(item)
+    end
+    npc.arms, npc.fetchAt = nil, nil
+    if npc.action and npc.action.draws then npc.action = nil end
+end
+
+-- What hangs on its belt or back to strike with
+local function belt(body)
+    for _, item in ipairs(T.Arms.carried(body)) do
+        if body:isAttachedItem(item) then return item:getType() end
+    end
+    return "nothing"
+end
+
 local function blows(npc)
     return string.format("%d strikes, %d came through", RemainNative.strikes(npc.body), RemainNative.landed(npc.body))
 end
@@ -105,7 +125,7 @@ local STEPS = {
     end },
     { name = "out of the world and back, the same", limit = 6, check = function(t, seconds)
         if not t.record then
-            t.bodies, t.before = RemainNative.count(), T.Save.outline(t.npc.body)
+            t.bodies, t.before, t.belt = RemainNative.count(), T.Save.outline(t.npc.body), belt(t.npc.body)
             t.record = T.People.store(t.npc, "self-test")
             if not t.record then return "fail", "could not be packed" end
             t.record.waits = true
@@ -122,6 +142,7 @@ local STEPS = {
                 return "fail", string.format("bodies: %d before, %d without it, %d after", t.bodies, without, RemainNative.count())
             end
             if after ~= t.before then return "fail", "was: " .. t.before .. "; is: " .. after end
+            if belt(t.npc.body) ~= t.belt then return "fail", "on the belt was: " .. t.belt .. "; is: " .. belt(t.npc.body) end
             return nil
         end
         if seconds < 2.5 then return nil end
@@ -220,6 +241,37 @@ local STEPS = {
         if hand and hand:isBroken() then return "fail", "holds on to what is broken. " .. text end
         return "ok", string.format("%s, %.0f s", text, seconds)
     end },
+    { name = "it draws another weapon when its own breaks", limit = 15, check = function(t, seconds)
+        local body = t.npc.body
+        if not t.spare then
+            disarm(t.npc)
+            local first = instanceItem("Base.Hammer")
+            t.spare = instanceItem("Base.HuntingKnife")
+            body:getInventory():AddItem(first)
+            RemainNative.equip(body, first, false)
+            body:getInventory():AddItem(t.spare)
+            t.hangs = T.Arms.hang(body, t.spare) or "among the things"
+            RemainNative.wear(body, 0)
+            return nil
+        end
+        local hand = body:getPrimaryHandItem()
+        if hand ~= t.spare then return nil, "in hand " .. (hand and hand:getType() or "nothing") .. ", the other one: " .. t.hangs end
+        if body:isAttachedItem(hand) then return "fail", "in the hand and still on the belt" end
+        return "ok", string.format("%s, %.1f s", t.hangs, seconds)
+    end },
+    { name = "it picks up a weapon", limit = 25, check = function(t, seconds)
+        local body = t.npc.body
+        if not t.lying then
+            disarm(t.npc)
+            local square = squareAround(body:getX(), body:getY(), t.z, { 2, 3 }, t.room)
+            if not square then return "skip", "no free ground for it" end
+            t.lying = square:AddWorldInventoryItem("Base.HandAxe", 0.5, 0.5, 0)
+            t.npc.mayTake = t.lying
+            return nil
+        end
+        if body:getPrimaryHandItem() ~= t.lying then return nil, tostring(t.npc.state) .. (t.lying:getWorldItem() and ", it still lies there" or "") end
+        return "ok", string.format("%.1f s", seconds)
+    end },
     { name = "a zombie notices it", limit = 25, late = "skip", check = function(t)
         local body = t.npc.body
         if RemainNative.look(body, 14) > 0 then return "ok", RemainNative.threats(body, 14) end     -- one from around here will do
@@ -232,6 +284,9 @@ local STEPS = {
         if t.zombie:getTarget() == body then return "ok", RemainNative.threats(body, 14) end
         if t.zombie:getTarget() == getSpecificPlayer(0) then return "skip", "it went for the player instead" end
         if t.zombie:isUseless() then return "skip", "it is asleep by the will of another mod" end
+        -- With its back to somebody no zombie ever notices them (IsoZombie.spotted), and it is made facing anywhere
+        t.zombie:faceThisObject(body)
+        if not T.People.busy(t.npc) then body:faceThisObject(t.zombie) end
         return nil
     end },
     { name = "nobody was taken for the player", limit = 2, check = function()
@@ -253,6 +308,12 @@ local STEPS = {
 }
 
 local function clean(t)
+    local left = t.lying and t.lying:getWorldItem()
+    if left and left:getSquare() then
+        left:getSquare():transmitRemoveItemFromSquare(left)
+        left:removeFromWorld()
+        left:removeFromSquare()
+    end
     if t.record then
         for i = #T.Save.stored, 1, -1 do
             if T.Save.stored[i] == t.record then table.remove(T.Save.stored, i) end

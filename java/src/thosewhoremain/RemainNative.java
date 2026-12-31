@@ -18,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 10;
+    public static final int API_VERSION = 11;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -109,7 +109,7 @@ public final class RemainNative {
         Bodies.pace(body, pace);
     }
 
-    /** Take this in the hand, or in both. */
+    /** Take this in the hand, or in both; what was there stays with the things. null: empty hands. */
     public static void equip(IsoPlayer body, InventoryItem item, boolean both) {
         Bodies.equip(body, item, both);
     }

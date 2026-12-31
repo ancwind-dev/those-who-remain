@@ -6,6 +6,7 @@
 
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Windows"
+require "ThoseWhoRemain/Arms"
 require "ThoseWhoRemain/Look"
 require "ThoseWhoRemain/Save"
 require "ThoseWhoRemain/Fight"
@@ -99,6 +100,8 @@ local function busy(npc)
     return npc.action ~= nil and ISTimedActionQueue.hasAction(npc.action)
 end
 
+P.busy = busy
+
 -- Stop what the hands and feet do. Only our own action is cancelled, and only when there is one.
 local function halt(npc)
     if busy(npc) then ISTimedActionQueue.clear(npc.body) end
@@ -109,6 +112,7 @@ local function halt(npc)
     end
     T.Windows.letGo(npc.body)
 end
+P.halt = halt
 
 local function takeOut(npc)
     for i = #T.people, 1, -1 do
@@ -148,6 +152,15 @@ local function start(npc, action)
     ISTimedActionQueue.add(action)
 end
 
+P.start = start
+
+-- Something for the hands alone: the stance stays as it is
+function P.act(npc, action)
+    if busy(npc) then ISTimedActionQueue.clear(npc.body) end
+    npc.action = action
+    ISTimedActionQueue.add(action)
+end
+
 local function walk(npc, square)
     npc.moved, npc.slipped = nil, nil
     -- On its way already: only the goal changes. A new walk would stop the body until the game has found the way
@@ -161,6 +174,7 @@ local function walk(npc, square)
     end
     start(npc, Walk:new(npc.body, square))
 end
+P.walk = walk
 
 local function setState(npc, state, why)
     if npc.state == state then return end
@@ -178,6 +192,7 @@ end
 local function setOrder(npc, order)
     halt(npc)
     npc.order = order
+    npc.fetch, npc.drawSince = nil, nil
     forget(npc)
     local here = npc.body:getCurrentSquare()
     order.from = here and here:getRoom() or nil
@@ -300,6 +315,7 @@ end
 local function inBlow(body)
     return RemainNative.striking(body) or body:getCurrentStateName() == "SwipeStatePlayer"
 end
+P.inBlow = inBlow
 
 -- A shut door next to the body, in words, or "": the likely reason why a walk ends early
 local function shutDoor(body)
@@ -337,6 +353,11 @@ local function obey(npc, now)
             setState(npc, "fighting", order.name)
             return
         end
+        if result == "fetch" then
+            setState(npc, "getting a weapon", "before I fight " .. order.name)
+            T.Arms.fetch(npc, now)
+            return
+        end
         local moved = T.Fight.follow(npc, now)
         if moved then
             if moved == "elsewhere" then
@@ -354,7 +375,7 @@ local function obey(npc, now)
             return
         end
     elseif order.kind ~= "go" then
-        setState(npc, "holding", order.gaveUp and "no way there" or nil)
+        setState(npc, T.Arms.rest(npc, now) or "holding", order.gaveUp and "no way there" or nil)
         return
     end
     local here, goal = body:getCurrentSquare(), getCell():getGridSquare(order.x, order.y, order.z)

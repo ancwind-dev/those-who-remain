@@ -7,6 +7,7 @@
 -- Whether to fight at all is for the head (step 3 of the roadmap): so far by order, or when somebody has struck first.
 
 require "ThoseWhoRemain/Journal"
+require "ThoseWhoRemain/Arms"
 
 local T = ThoseWhoRemain
 local F = {
@@ -58,11 +59,7 @@ function F.nameOf(foe)
     return npc and npc.name or foe == getSpecificPlayer(0) and "the player" or instanceof(foe, "IsoZombie") and "a zombie" or "somebody"
 end
 
--- What it can strike with; a gun is not for that yet
-local function inHand(body)
-    local item = body:getPrimaryHandItem()
-    return item and instanceof(item, "HandWeapon") and not item:isRanged() and not item:isBroken() and item or nil
-end
+local inHand, left = T.Arms.inHand, T.Arms.left
 
 -- The nearest and the farthest a blow is of use, as the game counts it; bare hands: a shove
 local function rangeOf(weapon)
@@ -70,22 +67,21 @@ local function rangeOf(weapon)
     return weapon and math.min(weapon:getMinRange() + F.TIGHT, far - F.WINDOW) or 0, far
 end
 
-local function left(weapon) return weapon:getCondition() / math.max(1, weapon:getConditionMax()) end
-
 local function outline(weapon)
     return weapon and string.format("%s %d/%d", weapon:getType(), weapon:getCondition(), weapon:getConditionMax()) or "nothing"
 end
 
 -- The game wears the weapon out and takes a broken one out of the hands, often leaving a handle or half of it there. What
--- there is to it is to notice: the distance to keep, the way to finish somebody, and the journal
+-- there is to it is to notice: the distance to keep, the way to finish somebody, and the journal. Another weapon: Arms.lua
 local function watchWeapon(npc, o)
     local weapon = inHand(npc.body)
     local worn = weapon and weapon:getCondition()
     if o.armed == nil then
         T.note(npc, "I fight with " .. outline(weapon))
     elseif weapon ~= (o.armed or nil) then
-        -- Only the blow itself changes what is in the hands: the last one has broken, or somebody has taken it
-        T.log((o.armed and "my " .. o.armedType .. (o.armed:isBroken() and " broke" or " is gone") or "my hands were empty") .. ", in hand now: " .. outline(weapon), npc)
+        -- The last one has broken, it has drawn another one, or somebody has taken it
+        T.log((o.armed and "my " .. o.armedType .. (o.armed:isBroken() and " broke" or o.armed:getContainer() == npc.body:getInventory() and " is put away" or " is gone")
+            or "my hands were empty") .. ", in hand now: " .. outline(weapon), npc)
         o.low = nil
     elseif weapon and worn < o.worn then
         T.note(npc, "my weapon wears out: " .. outline(weapon))
@@ -207,11 +203,11 @@ local function awaitFall(npc, gap, reach)
     return RemainNative.under(npc.body, true) == "head" and 0 or 1
 end
 
--- In the stance: where to step, and whether to strike
-local function exchange(npc, o, now, gap)
+-- In the stance: where to step, and whether to strike. room: it wants to draw another weapon, so the foe is to be got off
+local function exchange(npc, o, now, gap, room)
     local body, foe = npc.body, o.foe
     local weapon = inHand(body)
-    local bare = not weapon or spares(npc, o, weapon)
+    local bare = not weapon or room or spares(npc, o, weapon)
     local near, reach = rangeOf(not bare and weapon or nil)
     -- Waiting for the next blow one stays out of the reach of both weapons
     local guard = reach
@@ -241,6 +237,8 @@ local function exchange(npc, o, now, gap)
         ahead = finish(npc, o, now, ready)
     elseif posture == "falls" then
         ahead = awaitFall(npc, gap, reach)
+    elseif room then
+        if ready and gap <= reach then RemainNative.strike(body, true) else ahead = -1 end
     elseif now < o.rest then
         if gap < guard + F.REST_TILES then ahead = -1 end
     elseif now < o.pause or not ready then
@@ -273,7 +271,8 @@ local function breath(npc, o, now)
     T.note(npc, "out of breath: keeping away for " .. F.REST / 1000 .. " s")
 end
 
--- "over", "near" (all is done for now) or "far": the way to order.x, order.y, order.z is to be walked.
+-- "over", "near" (all is done for now), "fetch": there is a weapon to be picked up first (Arms.fetch), or "far": the way
+-- to order.x, order.y, order.z is to be walked.
 -- halt stops the feet and lowers the weapon
 function F.step(npc, now, halt)
     local body, o = npc.body, npc.order
@@ -295,7 +294,17 @@ function F.step(npc, now, halt)
         return "near"
     end
     breath(npc, o, now)
-    local gap = T.People.distance(body, foe:getX(), foe:getY())
+    local gap, stands = T.People.distance(body, foe:getX(), foe:getY()), RemainNative.posture(foe) == "stands"
+    local arms = T.Arms.draw(npc, now, gap, stands)
+    if arms == "drawing" then
+        -- Backwards, if anything, and the eyes on the foe
+        if o.stance then RemainNative.step(body, stands and gap < F.NEAR and -1 or 0, 0) end
+        return "near"
+    end
+    if not arms and T.Arms.fetches(npc, now, gap, stands) then
+        setStance(npc, o, false)
+        return "fetch"
+    end
     local most = now < o.rest and F.FAR * 2 or o.stance and F.FAR or F.NEAR
     if gap <= most and RemainNative.clearWay(body, foe) then
         if not o.stance then
@@ -303,7 +312,7 @@ function F.step(npc, now, halt)
             npc.entry, npc.detour, npc.fails = nil, nil, 0
             setStance(npc, o, true)
         end
-        exchange(npc, o, now, gap)
+        exchange(npc, o, now, gap, arms == "soon")
         return "near"
     end
     setStance(npc, o, false)
