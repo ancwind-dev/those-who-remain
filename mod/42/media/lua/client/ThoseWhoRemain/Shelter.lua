@@ -30,6 +30,7 @@ local S = {
     STUCK_MS = 2500,
     HEAR_TILES = 15,
     HEAR_MS = 500,
+    LINGER_MS = 120000,     -- after a fight in a house it does not walk out to those it still hears, for no longer than this
     QUIET_MS = 30000,       -- nothing seen or heard for so long: they are gone. (They forget in 5 to 30 s)
 }
 T.Shelter = S
@@ -189,6 +190,11 @@ function STEPS.hide(npc, s, now)
         T.log("nothing to be heard of them any more", npc)
         T.People.calm(npc, now)
     end
+end
+
+-- A fight in a house is over, and there are more of them at the doors
+function S.lingers(npc, now, since)
+    return now - since < S.LINGER_MS and building(npc.body) ~= nil and RemainNative.heard(npc.body, S.HEAR_TILES) > 0
 end
 
 -- One thought of one that hides, or is on its way there. True: that was all; otherwise Head.run goes on

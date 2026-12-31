@@ -856,6 +856,18 @@ do
     z = zombie(-4, 0) z.target, z.stuck = player, true
     check(until_(function() return n.order.kind == "fight" and n.order.foe == z end, 100), "takes on one that has not seen it")
     check(until_(function() return z:isDead() end, 1500), "goes up to it")
+    -- More of them at the door: it does not walk out to them
+    clear() outside() runners(9.5)
+    check(until_(function() return stage() == "hide" end, 2500), "in there again")
+    clear() other = zombie(-9.5, -3.5) other.stuck, other.thumps, other.target = true, true, player
+    z = zombie(-4, 0)
+    check(until_(function() return z:isDead() end, 1500) and until_(function() return n.order.kind == "hold" and n.order.lingers end, 50), "waits after the fight")
+    tick(2500)
+    check(n.order.kind == "hold" and body.x > 100, "as long as it hears them")
+    z = zombie(-3, 0)
+    check(until_(function() return z:isDead() end, 1500) and until_(function() return n.order.lingers end, 50), "one more, and it waits on")
+    other.thumps = nil
+    check(until_(function() return n.order.kind == "go" and body.x < 100 end, 3000), "then back out after all")
     -- Too many of them, but they have not noticed it either
     clear() outside() runners(9.5)
     check(until_(function() return stage() == "hide" end, 2500), "and once more")

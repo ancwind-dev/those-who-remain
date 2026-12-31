@@ -425,7 +425,13 @@ local function obey(npc, now)
         local result = T.Fight.step(npc, now, halt)
         if result == "over" then
             P.setPace(npc, order.pace)
-            if not T.Head.next(npc, now) then P.resume(npc, order.before) end
+            if T.Head.next(npc, now) then return end
+            if order.wary and T.Shelter.lingers(npc, now, now) then
+                T.log("I still hear them: I wait in here before I go on", npc)
+                setOrder(npc, { kind = "hold", after = order.before, backAt = now + T.Head.CALM_MS, lingers = now })
+            else
+                P.resume(npc, order.before)
+            end
             return
         end
         if result == "near" then
@@ -460,6 +466,10 @@ local function obey(npc, now)
         if npc.order == order then setState(npc, T.Shelter.describe(npc) or "getting away") end
         return
     elseif order.kind ~= "go" then
+        if order.lingers and now >= (order.hearAt or 0) then
+            order.hearAt = now + T.Shelter.HEAR_MS
+            if T.Shelter.lingers(npc, now, order.lingers) then order.backAt = now + T.Head.CALM_MS end
+        end
         if order.backAt and now >= order.backAt and not (npc.threat and #npc.threat.list > 0) then
             order.backAt = nil
             if order.after then
