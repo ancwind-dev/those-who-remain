@@ -29,8 +29,8 @@ local function squareAround(cx, cy, z, range, like, score)
             local dx, dy = x + 0.5 - cx, y + 0.5 - cy
             local gap = math.sqrt(dx * dx + dy * dy)
             if square and gap >= range[1] and gap <= range[2] and square:isFree(false) and square:getRoom() == like then
-                local s = score and score(x + 0.5, y + 0.5) or ZombRand(1000)
-                if not best or s > bestScore then best, bestScore = square, s end
+                local s = not score and ZombRand(1000) or score and score(x + 0.5, y + 0.5, square)
+                if s and (not best or s > bestScore) then best, bestScore = square, s end
             end
         end
     end
@@ -60,9 +60,12 @@ local function stretch(t, pace, goal, seconds, keep)
 end
 
 local function zombieNear(t, body, range)
-    local square = squareAround(body:getX(), body:getY(), t.z, range or S.ZOMBIE, t.room, function(x, y)
-        return (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y)       -- away from the player
-    end)
+    local function find(hidden)
+        return squareAround(body:getX(), body:getY(), t.z, range or S.ZOMBIE, t.room, function(x, y, square)
+            return (hidden or RemainNative.overlooks(body, square)) and (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y)       -- away from the player
+        end)
+    end
+    local square = find(false) or find(true)        -- not behind a wall if there is a choice
     local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
     return made and made:size() > 0 and T.Quiet.keep(made:get(0)) or nil
 end

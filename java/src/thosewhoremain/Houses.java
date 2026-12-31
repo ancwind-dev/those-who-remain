@@ -27,6 +27,8 @@ final class Houses {
     /** A room without any way in from outside, and one that is not the first, are worth so many tiles more. */
     private static final double WINDOWLESS = 3, OTHER_ROOM = 2;
     private static final double PER_TILE = 0.25;
+    /** Front doors are what they beat on: nearer than so many tiles to one, each tile takes away so much. */
+    private static final double DOOR_TILES = 5, BY_DOOR = 2;
 
     private Houses() {}
 
@@ -133,7 +135,7 @@ final class Houses {
         IsoGridSquare here = body.getCurrentSquare();
         if (cell == null || here == null || here.getBuilding() == null) return list;
         IsoBuilding building = here.getBuilding();
-        List<double[]> openings = new ArrayList<>();
+        List<double[]> openings = new ArrayList<>(), doors = new ArrayList<>();
         Set<IsoRoom> open = new HashSet<>();
         List<IsoGridSquare> squares = new ArrayList<>();
         int r = (int) radius;
@@ -145,15 +147,17 @@ final class Houses {
                 IsoWindow window = square.getWindow();
                 if (window != null) opening(square, window.getOppositeSquare(), window.isNorth(), building, openings, open);
                 IsoDoor door = square.getIsoDoor();
-                if (door != null) opening(square, door.getOppositeSquare(), door.isNorth(), building, openings, open);
+                if (door != null) opening(square, door.getOppositeSquare(), door.isNorth(), building, doors, open);
             }
         }
+        openings.addAll(doors);
         List<Place> places = new ArrayList<>();
         for (IsoGridSquare s : squares) {
-            double x = s.getX() + 0.5, y = s.getY() + 0.5, near = DEEP;
+            double x = s.getX() + 0.5, y = s.getY() + 0.5, near = DEEP, door = DOOR_TILES;
             for (double[] o : openings) near = Math.min(near, Math.hypot(o[0] - x, o[1] - y));
+            for (double[] o : doors) door = Math.min(door, Math.hypot(o[0] - x, o[1] - y));
             places.add(new Place(s, near + (open.contains(s.getRoom()) ? 0 : WINDOWLESS) + (s.getRoom() == here.getRoom() ? 0 : OTHER_ROOM)
-                - PER_TILE * Math.hypot(body.getX() - x, body.getY() - y)));
+                - BY_DOOR * (DOOR_TILES - door) - PER_TILE * Math.hypot(body.getX() - x, body.getY() - y)));
         }
         places.sort((a, b) -> Double.compare(b.score, a.score));
         List<IsoGridSquare> chosen = new ArrayList<>();

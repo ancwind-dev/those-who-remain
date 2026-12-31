@@ -314,7 +314,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 17 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 18 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -346,7 +346,7 @@ RemainNative = {
         for _, z in ipairs(wits and zombies or {}) do
             local gap = math.sqrt((z.x - b.x) ^ 2 + (z.y - b.y) ^ 2)
             if gap <= radius and not z.hidden and not asleep and ((z.x >= 100) == (b.x >= 100) or through and door.open) then
-                table.insert(found, { z = z, gap = gap, me = z.target == b, speed = z.speed or 3, stands = not z.down and not z.falls })
+                table.insert(found, { z = z, gap = gap, me = z.target == b, speed = z.speed or 3, stands = not z.down and not z.falls, inside = z.x >= 100 and b.x >= 100 })
             end
         end
         return found
@@ -361,6 +361,7 @@ RemainNative = {
         return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), gap = 10, start = square(92, 20, 0) } }
     end,
     sic = function(z, b) assert(live[b]) if not blind and not asleep then z.target = b end end,
+    overlooks = function(b, s) assert(s) return not walled end,
     sound = function(b) return noise end, lookout = function(b) lookouts = (lookouts or 0) + 1 return { x = b.x + 5, y = b.y } end,
     hideouts = function(b) assert(b.x >= 100, "hides outside") return { square(108, 24, 0), square(104, 28, 0) } end,
     heard = function(b, radius)

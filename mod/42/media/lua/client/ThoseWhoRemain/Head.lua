@@ -3,7 +3,7 @@
 -- from its weapon, skill, wounds, breath, nature and the rules of this world how much it dares to take on. Then it lets them
 -- come and fights the most dangerous one first, or it gets away before they are here, and goes on afterwards with what it
 -- was doing. Where there is a house it hides in it: Shelter.lua. It is wrong at times, as people are: it does not know what is behind the corner.
--- Zombies that are not after it are left alone. How to fight and how to walk: Fight.lua, People.lua.
+-- Zombies that are not after it are left alone, but not those in the same house: it strikes before they notice it. How to fight and how to walk: Fight.lua, People.lua.
 
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Arms"
@@ -18,6 +18,7 @@ local H = {
     MEMORY_RUN = 10000,     -- ... and on the run for so long: it cannot look back, but knows that they do not give up
     CHASE = { 3.5, 1.2, 0.7 },  -- tiles a second they are taken to come after it meanwhile, by speed
     WANTS = 3000,           -- ... or has seen turning away
+    INTRUDER = 6,           -- tiles: one in the same house counts from here on, whomever it is after
     -- How dangerous one is, by the speed the game gives it: 1 runs, 2 fast, 3 slow
     WEIGHT = { 1.6, 1, 0.7 },
     LYING = 0.3,            -- on the ground, or crawling
@@ -104,12 +105,14 @@ local function notice(npc, now)
             table.insert(known, k)
         end
         k.at, k.x, k.y, k.speed, k.stands = now, seen.z:getX(), seen.z:getY(), seen.speed, seen.stands
+        k.inside = seen.inside and seen.stands and seen.gap < H.INTRUDER
         if seen.me then k.me, k.awayAt = true, nil else k.awayAt = k.awayAt or now end
     end
 end
 
 -- After it. One that has turned away may look round again at once; one it does not see it takes to be coming still
 local function wants(k, now)
+    if k.inside and now - k.at < H.WANTS then return true end
     return k.me and not (k.awayAt and now - k.awayAt > H.WANTS)
 end
 
@@ -248,6 +251,8 @@ function H.awaits(npc, now, gap, stands)
     local o = npc.order
     local k = entry(npc, o.foe)
     if not stands then return nil end
+    -- In the same house and it has not noticed yet: no waiting for that
+    if k and k.inside and now - k.at < H.WANTS and (not k.me or k.awayAt) then return nil end
     if not o.waitAt or gap < o.waitGap - 0.5 then o.waitAt, o.waitGap = now, gap end
     if now - o.waitAt <= H.LETS_COME then return true end
     if k then k.ignored = now + H.IGNORE end

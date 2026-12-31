@@ -10,6 +10,7 @@ import se.krka.kahlua.vm.KahluaTable;
 import zombie.Lua.LuaManager;
 import zombie.SandboxOptions;
 import zombie.ai.State;
+import zombie.ai.states.ClimbThroughWindowState;
 import zombie.ai.states.LungeState;
 import zombie.ai.states.PathFindState;
 import zombie.ai.states.ThumpState;
@@ -131,7 +132,8 @@ final class Sight {
 
     /**
      * The zombies the body itself knows of at this moment, for its head (Head.lua): what it sees, or hears close behind.
-     * Never one behind a wall or a shut door. A list of { z, gap, me: is after this body, speed: 1 runs, 2 fast, 3 slow, stands }.
+     * Never one behind a wall or a shut door. A list of { z, gap, me: is after this body, speed: 1 runs, 2 fast, 3 slow, stands,
+     * inside: in the same house }.
      */
     static KahluaTable noticed(Npc n, IsoPlayer body, double radius) {
         KahluaTable list = LuaManager.platform.newTable();
@@ -150,9 +152,15 @@ final class Sight {
             one.rawset("me", z.getTarget() == body);
             one.rawset("speed", (double) (z.isCrawling() ? IsoZombie.SPEED_SHAMBLER : z.speedType));
             one.rawset("stands", Down.posture(z) == Down.STANDS);
+            one.rawset("inside", housemate(z, body));
             list.rawset((double) ++count, one);
         }
         return list;
+    }
+
+    private static boolean housemate(IsoZombie z, IsoPlayer body) {
+        IsoBuilding house = body.getCurrentSquare().getBuilding();
+        return house != null && z.getCurrentSquare() != null && z.getCurrentSquare().getBuilding() == house;
     }
 
     /**
@@ -267,31 +275,41 @@ final class Sight {
     private static final double STEPS_TILES = 5, STEPS_RUNNING_TILES = 10, BLOWS_TILES = 15;
     private static final double SIGHTS_TILES = 10;
 
-    /** The nearest zombie it hears and does not see, whoever that one is after: { x, y, gap, what }, or null. */
+    /**
+     * The nearest zombie it hears and does not see, whoever that one is after: { x, y, gap, what, inside }, or null. One that
+     * is in the same house, or on its way in through a window or a broken door, comes before all others: "inside".
+     */
     static KahluaTable sound(Npc n, IsoPlayer body) {
         IsoCell cell = IsoWorld.instance.currentCell;
         if (cell == null || n == null || body.getCurrentSquare() == null) return null;
         IsoZombie best = null;
         double bestGap = BLOWS_TILES;
+        boolean inside = false;
         double near = body.getDetectionRange();
         for (IsoZombie z : cell.getZombieList()) {
             double gap = Math.sqrt(distSq(z, body));
-            if (gap >= bestGap || !isEnemy(z, body)) continue;
+            if (gap >= BLOWS_TILES || !isEnemy(z, body)) continue;
             State state = z.getCurrentState();
             boolean blows = state == ThumpState.instance();
-            boolean steps = state == PathFindState.instance() || state == WalkTowardState.instance() || state == LungeState.instance();
+            boolean climbs = state == ClimbThroughWindowState.instance();
+            boolean steps = climbs || state == PathFindState.instance() || state == WalkTowardState.instance() || state == LungeState.instance();
             boolean fast = z.speedType == IsoZombie.SPEED_SPRINTER && !z.isCrawling();
             if (!blows && (!steps || gap > (fast ? STEPS_RUNNING_TILES : STEPS_TILES))) continue;
+            boolean in = !blows && housemate(z, body) || climbs && body.getCurrentSquare().getBuilding() != null;
+            if (inside && !in || inside == in && gap >= bestGap) continue;
             if (n.inView.contains(z) && inSight(body, z, n.cone, near)) continue;
             best = z;
             bestGap = gap;
+            inside = in;
         }
         if (best == null) return null;
         KahluaTable one = LuaManager.platform.newTable();
         one.rawset("x", (double) best.getX());
         one.rawset("y", (double) best.getY());
         one.rawset("gap", bestGap);
-        one.rawset("what", best.getCurrentState() == ThumpState.instance() ? "blows on something" : "steps");
+        State state = best.getCurrentState();
+        one.rawset("what", state == ThumpState.instance() ? "blows on something" : state == ClimbThroughWindowState.instance() ? "somebody climbing in" : "steps");
+        one.rawset("inside", inside);
         return one;
     }
 

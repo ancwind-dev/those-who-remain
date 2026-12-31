@@ -843,6 +843,26 @@ do
     check(until_(function() return n.order.kind == "hold" end, 2500) and journal("nothing to be heard of them any more"), "until it is quiet")
     clear()
     check(until_(function() return n.order.kind == "go" end, 900) and until_(function() return n.order.kind == "hold" end, 3000) and body.x < 100, "then back out")
+    -- It hears one come in and turns to it
+    outside() runners(9.5)
+    check(until_(function() return stage() == "hide" end, 2500), "in once more")
+    clear() body.looks = nil
+    noise = { x = 101, y = 21, gap = 7.5, what = "somebody climbing in", inside = true }
+    tick(2500)
+    check(stage() == "hide" and body.looks and journal("one is in the house: somebody climbing in, 7.5 tiles away"), "hears one come in")
+    noise = nil
+    -- One that has not noticed it: it does not wait for that
+    z = zombie(-4, 0) z.target, z.stuck = player, true
+    check(until_(function() return n.order.kind == "fight" and n.order.foe == z end, 100), "takes on one that has not seen it")
+    check(until_(function() return z:isDead() end, 1500), "goes up to it")
+    -- Too many of them, but they have not noticed it either
+    clear() outside() runners(9.5)
+    check(until_(function() return stage() == "hide" end, 2500), "and once more")
+    clear() for i = 1, 5 do z = zombie(-5, i - 3) z.target, z.stuck = player, true end
+    tick(300)
+    check(stage() == "hide" and journal("5 of them in the house, they have not seen me"), "keeps still")
+    zombies[1].target = body
+    check(until_(function() return not stage() end, 100), "until one has")
     -- They break in: one it takes on, too many not
     outside() runners(9.5)
     check(until_(function() return stage() == "hide" end, 2500), "hides again")
@@ -945,6 +965,7 @@ ruined = true broken("unpack failed") ruined = nil
 fenced = true broken("gave up, the reason") fenced = nil
 harmless = true broken("PROBLEM test: two of them fight. not within 45 s") harmless = nil
 corpses = nil broken("PROBLEM test: one who is killed leaves a body with things. not within 20 s") corpses = true
+walled = true check(T.SelfTest.start() and until_(function() return not T.SelfTest.running end, 30000) and not T.SelfTest.last:find("[1-9]%d* failed"), "walls all around: " .. T.SelfTest.last) walled = nil
 blind = true broken("test skipped: a zombie notices it. not within 25 s") blind = nil
 clinging = true broken("PROBLEM test: zombies let go of one who is gone. 1 still want it") clinging = nil
 blind, asleep = true, true broken("asleep by the will of another mod") blind, asleep = nil, nil

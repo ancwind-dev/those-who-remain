@@ -53,17 +53,18 @@ end
 
 local function tired(npc) return npc.body:getMoodles():getMoodleLevel(MoodleType.ENDURANCE) end
 
--- How dangerous those are that are after it, seen now, in this house, and the nearest; nil: nobody
+-- How dangerous those are that it sees now in this house, the nearest, and whether one of them is after it; nil: nobody
 local function within(t, house, now)
-    local danger, first
+    local danger, first, after
     for _, k in ipairs(t.list) do
         local square = k.at == now and k.z:getCurrentSquare()
         if square and square:getBuilding() == house then
             danger = (danger or 0) + T.Head.weight(k)
             if not first or k.gap < first.gap then first = k end
+            after = after or k.me and not k.awayAt
         end
     end
-    return danger, first
+    return danger, first, after
 end
 
 local function shunned(npc, d, now)
@@ -201,8 +202,12 @@ function S.step(npc, now, t)
         P.halt(npc)
         behind(npc, s)
     end
-    local danger, first = within(t, s.building, now)
-    if not home or danger then
+    local danger, first, after = within(t, s.building, now)
+    -- Too many of them, but none has noticed it: it keeps still
+    local still = home and danger and danger > t.courage and not after
+    if still and not s.still then T.note(npc, string.format("%d of them in the house, they have not seen me: I keep still", #t.list)) end
+    s.still = still
+    if not home or danger and not still then
         npc.breached = { building = s.building, at = now }
         o.shelter, o.x = nil, nil
         P.halt(npc)
@@ -216,7 +221,12 @@ function S.step(npc, now, t)
     end
     if now >= (s.hearAt or 0) then
         s.hearAt = now + S.HEAR_MS
-        local heard = RemainNative.heard(body, S.HEAR_TILES)
+        local heard, sound = RemainNative.heard(body, S.HEAR_TILES), RemainNative.sound(body)
+        local inside = sound and sound.inside or false
+        if inside then heard = math.max(1, heard) end
+        if inside and not s.intruder then T.log(string.format("one is in the house: %s, %.1f tiles away, I turn to it", sound.what, sound.gap), npc) end
+        s.intruder = inside
+        if sound and s.stage == "hide" and not P.busy(npc) then body:faceLocationF(sound.x, sound.y) end
         if heard > 0 then s.quietAt = now end
         if (heard > 0) ~= (s.heard or false) then
             s.heard = heard > 0

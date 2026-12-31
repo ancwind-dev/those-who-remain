@@ -11,6 +11,7 @@ import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
 import zombie.core.Core;
 import zombie.inventory.InventoryItem;
+import zombie.iso.IsoGridSquare;
 import zombie.iso.IsoWorld;
 
 /**
@@ -19,7 +20,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 17;
+    public static final int API_VERSION = 18;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -223,7 +224,7 @@ public final class RemainNative {
         return Houses.fronts(from, radius);
     }
 
-    /** What it hears and does not see: { x, y, gap, what }, or nil, see Sight.sound. */
+    /** What it hears and does not see: { x, y, gap, what, inside }, or nil, see Sight.sound. */
     public static KahluaTable sound(IsoPlayer body) {
         return Sight.sound(Bodies.npc(body), body);
     }
@@ -236,6 +237,11 @@ public final class RemainNative {
     /** For tests: this zombie has seen this body just now, and goes for it as it would by itself. */
     public static void sic(IsoZombie zombie, IsoPlayer body) {
         Sight.sic(zombie, body);
+    }
+
+    /** For the self-test: nothing solid between the body and this square, whichever way it looks. */
+    public static boolean overlooks(IsoPlayer body, IsoGridSquare square) {
+        return Sight.sees(IsoWorld.instance.currentCell, body, square);
     }
 
     /** Squares to hide on in the house it is in, the best first. */
