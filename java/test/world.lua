@@ -2,7 +2,7 @@
 now = 1000
 gameSpeed = 1
 handlers = { OnMainMenuEnter = {}, OnTick = {}, OnGameStart = {}, OnFillWorldObjectContextMenu = {}, OnMouseDown = {}, OnRightMouseDown = {},
-    OnKeyPressed = {}, OnSave = {} }
+    OnKeyPressed = {}, OnSave = {}, OnWeaponHitCharacter = {}, OnWeaponSwing = {} }
 Events = {}
 for name, handled in pairs(handlers) do Events[name] = { Add = function(f) table.insert(handled, f) end } end
 function fire(name, ...) for _, f in ipairs(handlers[name]) do f(...) end end
@@ -15,9 +15,10 @@ function getDebug() return true end
 function getText(key, ...) texts = (texts or 0) + 1 return key end
 seed = 7
 function ZombRand(a, b)
-    seed = (seed * 1103 + 12345) % 65536
-    if b then return a + seed % math.max(1, b - a) end
-    return seed % a
+    seed = (seed * 1109 + 12345) % 65536
+    local n = math.floor(seed / 16)     -- the low bits go round in tiny circles
+    if b then return a + n % math.max(1, b - a) end
+    return n % a
 end
 function instanceof(o, class) return o ~= nil and o.class == class end
 function list(t) return { size = function() return #t end, get = function(_, i) return t[i + 1] end } end
@@ -32,7 +33,17 @@ function square(x, y, z)
         local room = x >= 100 and house or nil
         squares[key] = { getX = function() return x end, getY = function() return y end, getZ = function() return z end,
             isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end, getIsoDoor = function() return nil end,
-            getBuilding = function() return room and "house" or nil end }
+            getBuilding = function() return room and "house" or nil end, getDeadBody = function(s) return s.corpse end,
+            removeCorpse = function(s) s.corpse = nil end, lying = {}, getWorldObjects = function(s) return list(s.lying) end,
+            getDeadBodys = function(s) return list(s.corpse and { s.corpse } or {}) end, isBlockedTo = function(_, other) return (other:getX() >= 100) ~= (x >= 100) end,
+            AddWorldInventoryItem = function(s, item)
+                if type(item) == "string" then item = instanceItem(item) end
+                item.world = { getItem = function() return item end, getSquare = function(w) return w.at end, setSquare = function(w, at) w.at = at end, removeFromWorld = function() end,
+                    removeFromSquare = function() end, at = s }
+                table.insert(s.lying, item.world)
+                return item
+            end,
+            transmitRemoveItemFromSquare = function(s, w) for i = #s.lying, 1, -1 do if s.lying[i] == w then table.remove(s.lying, i) end end end }
     end
     return squares[key]
 end
@@ -105,35 +116,84 @@ function ISButton:new(x, y, w, h, title, target, f)
 end
 
 ----- things -----
-Perks = { Fitness = "Fitness", Strength = "Strength" }
+Perks = { Fitness = "Fitness", Strength = "Strength", Nimble = "Nimble", Axe = "Axe", Blunt = "Blunt", SmallBlunt = "SmallBlunt", LongBlade = "LongBlade",
+    SmallBlade = "SmallBlade", Spear = "Spear", Aiming = "Aiming", Reloading = "Reloading" }
+loot = 1.2
+function getSandboxOptions() return { getOptionByName = function(_, name) assert(name == "RangedWeaponLootNew") return { getValue = function() return loot end } end } end
+WeaponCategory = { AXE = "a", BLUNT = "b", SMALL_BLUNT = "sb", LONG_BLADE = "lb", SMALL_BLADE = "s", SPEAR = "sp" }
+MoodleType = { ENDURANCE = "breath" }
+ItemBodyLocation = { SHOES = "shoes" }
+ISHotbarAttachDefinition = { { type = "SmallBeltLeft", animset = "belt left", attachments = { Knife = "Belt Left Upside" } },
+    { type = "HolsterRight", animset = "holster right", attachments = { Holster = "Holster Right" } },
+    { type = "Back", animset = "back", attachments = { BigWeapon = "Big Weapon On Back" } }, replacements = {} }
+ISInventoryPage = {}
+damages = { BaseballBat = 1, Crowbar = 0.9, HandAxe = 1.1, HuntingKnife = 0.9, Knife = 0.9, Machete = 1.3, Hammer = 0.75, Spear = 1.2, Handle = 0.4, KitchenKnife = 0.5,
+    Nightstick = 0.85, MeatCleaver = 0.6, Screwdriver = 0.5, Pistol = 0.8, Shotgun = 1.9, Fork = 0.1 }
 function instanceItem(name)
     local kind = name:gsub("^Base%.", "")
     if kind == "Nonsense" then return nil end
-    local gun, cloth = kind == "Pistol", kind == "Bedroll"
-    return { class = cloth and "InventoryItem" or "HandWeapon", kind = kind, getType = function() return kind end, isRanged = function() return gun end,
-        isBroken = function() return false end, getConditionMax = function() return 10 end, setCondition = function(s, v) assert(v >= 1 and v <= 10) s.left = v end,
-        isTwoHandWeapon = function() return kind == "BaseballBat" end }
+    local gun, cloth = kind == "Pistol" or kind == "Shotgun", damages[kind] == nil
+    local clip = kind == "Pistol"
+    return { isAimedFirearm = function() return gun end, getAmmoType = function() return { getItemKey = function() return clip and "Base.Bullets9mm" or "Base.Shells" end } end,
+        getMagazineType = function() return clip and "Base.9mmClip" or nil end, getMaxAmmo = function() return clip and 15 or 5 end, getAmmoPerShoot = function() return 1 end,
+        getCurrentAmmoCount = function(s) return s.rounds or 0 end, setCurrentAmmoCount = function(s, n) assert(n == math.floor(n) and n >= 0 and n <= 15) s.rounds = n end,
+        haveChamber = function() return true end, isRoundChambered = function(s) return s.chamber == true end, setRoundChambered = function(s, on) s.chamber = on end,
+        isContainsClip = function(s) return s.clip == true end, setContainsClip = function(s, on) s.clip = on end, isJammed = function(s) return s.jam == true end,
+        isSelectFire = function() return clip end, getFireMode = function(s) return s.mode or "Auto" end, setFireMode = function(s, m) s.mode = m end,
+        getFireModePossibilities = function() return { contains = function(_, m) return m == "Single" end } end, getAimingTime = function() return 25 end,
+        getMaxSightRange = function(_, b) assert(b) return 6 end,
+        getBestMagazine = function(_, b) local best for _, i in ipairs(b.things) do if i.kind == "9mmClip" and (not best or i.rounds > best.rounds) then best = i end end return best end, class = cloth and "InventoryItem" or "HandWeapon", getMinDamage = function() return damages[kind] end, getMaxDamage = function() return damages[kind] end,
+        getContainer = function(s) return s.box end, getAttachmentType = function() return kind == "HuntingKnife" and "Knife" or clip and "Holster" or gun and "Rifle" or nil end,
+        getAttachmentsProvided = function() return kind == "Jacket" and list({ "SmallBeltLeft" }) or kind == "HolsterSimple" and list({ "HolsterRight" }) or nil end, getAttachmentReplacement = function() return nil end,
+        getEquipSound = function() return "draw" end, getActualWeight = function() return 1.5 end, getWorldItem = function(s) return s.world end,
+        setWorldItem = function(s, w) s.world = w end, setAttachedSlot = function() end, setAttachedSlotType = function() end, setAttachedToModel = function() end, kind = kind, getType = function() return kind end, isRanged = function() return gun end,
+        isBroken = function(s) return s.broken == true end, getConditionMax = function() return 10 end, getCondition = function(s) return s.left or 10 end, setCondition = function(s, v) assert(v >= 0 and v <= 10) s.left, s.broken = v, v == 0 end,
+        getMaxRange = function(s) return gun and 15 or s.far or 1.25 end, getMinRange = function(s) return s.near or 0.61 end, getScriptItem = function() return { containsWeaponCategory = function(_, c) assert(c) return c == "lb" end } end,
+        isTwoHandWeapon = function() return kind == "BaseballBat" or kind == "Shotgun" end }
 end
-AttachedWeaponDefinitions = { attachedWeaponCustomOutfit = { Survivalist02_Late = { weapons = { { weapons = { "Base.Pistol" } }, { weapons = { "Base.Bedroll" } },
+AttachedWeaponDefinitions = { attachedWeaponCustomOutfit = { Survivalist02_Late = { weapons = { { weapons = { "Base.Pistol" }, ensureItem = "Base.HolsterSimple" }, { weapons = { "Base.Bedroll" } },
     { weapons = { "Base.Nonsense", "Base.Machete" } }, {} } } } }
+
+-- What holds things: a body's pockets, a corpse
+function box(things)
+    local b
+    for _, item in ipairs(things) do item.box = nil end
+    b = { AddItem = function(s, item) if type(item) == "string" then item = instanceItem(item) end item.box = s table.insert(things, item) return item end,
+        Remove = function(_, item) for i = #things, 1, -1 do if things[i] == item then table.remove(things, i) item.box = nil end end end,
+        contains = function(_, item) return item.box == b end, getItems = function() return list(things) end, isInCharacterInventory = function(_, c) return c:getInventory() == b end,
+        getItemCountRecurse = function(_, key) local n = 0 for _, i in ipairs(things) do if "Base." .. i.kind == key then n = n + 1 end end return n end,
+        hasRoomFor = function() return not full end, getCapacityWeight = function() return 6 end, getMaxWeight = function() return 12 end,
+        getAllEvalRecurse = function(_, f) local found = {} for _, item in ipairs(things) do if f(item) then table.insert(found, item) end end return list(found) end }
+    for _, item in ipairs(things) do item.box = b end
+    return b
+end
 
 ----- a body -----
 function newBody(x, y, z)
-    local things, worn = {}, {}
-    local inventory = { AddItem = function(_, item) if type(item) == "string" then item = instanceItem(item) end table.insert(things, item) return item end,
-        getItems = function() return list(things) end }
+    local things, worn, skills = {}, {}, {}
+    local inventory = box(things)
     local b = { class = "IsoPlayer", x = x, y = y, z = z, things = things, worn = worn, health = 100,
         getX = function(s) return s.x end, getY = function(s) return s.y end, getZ = function(s) return s.z end,
-        isDead = function(s) return s.health <= 0 end, getCurrentSquare = function(s) return square(math.floor(s.x), math.floor(s.y), s.z) end,
-        getCurrentActionContextStateName = function(s) return s.state or "idle" end, setVariable = function() end, getVehicle = function() return nil end,
+        isDead = function(s) return s.health <= 0 end, getCurrentSquare = function(s) return not s.gone and square(math.floor(s.x), math.floor(s.y), s.z) or nil end,
+        getCurrentActionContextStateName = function(s) return s.state or "idle" end,
+        getCurrentStateName = function(s) return (s.swing or 0) > 0 and "SwipeStatePlayer" or "IdleState" end, setVariable = function() end, getVehicle = function() return nil end,
         getInventory = function() return inventory end, getInventoryWeight = function() return #things end, getClothingItem_Back = function() return nil end,
         getWornItems = function() return { size = function() return #worn end, getItemByIndex = function(_, i) return worn[i + 1] end } end,
+        getWornItem = function(s, where) assert(where == "shoes") return not s.barefoot and {} or nil end,
+        attached = {}, getAttachedItem = function(s, place) assert(place) return s.attached[place] end, setAttachedItem = function(s, place, item) assert(place and item) s.attached[place] = item end,
+        removeAttachedItem = function(s, item) for place, i in pairs(s.attached) do if i == item then s.attached[place] = nil end end end,
+        isAttachedItem = function(s, item) for _, i in pairs(s.attached) do if i == item then return true end end return false end,
+        reportEvent = function() end, getEmitter = function() return { playSound = function() return 1 end, stopSound = function() end } end,
         getPrimaryHandItem = function(s) return s.hand end, setPrimaryHandItem = function(s, i) s.hand = i end,
         getSecondaryHandItem = function(s) return s.other end, setSecondaryHandItem = function(s, i) s.other = i end,
-        getPerkLevel = function() return 5 end, getClimbingFailChanceInt = function() return 5 end,
+        getPerkLevel = function(_, perk) assert(perk) return skills[perk] or 0 end, setPerkLevelDebug = function(_, perk, level) assert(perk) skills[perk] = level end,
+        getXp = function() return { setXPToLevel = function(_, perk, level) assert(skills[perk] == level) end } end, skills = skills,
+        isOnFloor = function(s) return s.down == true end, isGodMod = function(s) return s.god == true end, getMeleeDelay = function(s) return s.delay or 0 end, getAimingDelay = function(s) return s.blur or 25 end,
+        getMoodles = function(s) return { getMoodleLevel = function(_, m) assert(m == "breath") return s.tired or 0 end } end,
+        Kill = function(s) s.health = 0 end, getClimbingFailChanceInt = function() return 5 end,
         getDescriptor = function() return { getForename = function() return "Ann" end, getSurname = function() return "Lee" end,
             getVoicePrefix = function() return "VoiceFemale" end, getVoiceType = function() return 1 end } end,
-        getBodyDamage = function(s) return { getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
+        getBodyDamage = function(s) return { RestoreToFullHealth = function() s.health = 100 end, getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
             getNumPartsScratched = function() return 0 end, getNumPartsBleeding = function() return 0 end, IsInfected = function() return false end } end,
         getPathFindBehavior2 = function() return { pathToLocation = function() end } end, faceThisObject = function() end, Say = function(s) said = (said or 0) + 1 end }
     return b
@@ -161,10 +221,65 @@ ISOpenCloseWindow = atWindow("open", 5, function(a) if not jammed then a.window.
 ISSmashWindow = atWindow("smash", 5, function(a) a.window.smashed = true end)
 ISRemoveBrokenGlass = atWindow("clear", 5, function(a) a.window.isGlassRemoved = function() return true end end)
 ISClimbThroughWindow = atWindow("climb", 5, function(a) a.character.x = a.character.x < 100 and 100.5 or 99.5 end)
-ISTimedActionQueue = { queues = {}, clear = function(c) current[c] = nil end, add = function(a) current[a.character] = a end,
+-- The game's own kind of action: so much time, 48 a second
+ISBaseTimedAction = Action:derive("ISBaseTimedAction")
+function ISBaseTimedAction:new(c) local o = Action.new(self, c) o.maxTime = -1 return o end
+function ISBaseTimedAction:adjustMaxTime(t) return t end
+for _, name in ipairs({ "setActionAnim", "setAnimVariable", "setOverrideHandModels", "overrideWeaponType", "restoreWeaponType", "start", "stop", "animEvent" }) do
+    ISBaseTimedAction[name] = function() end
+end
+function ISBaseTimedAction:perform() current[self.character] = nil end
+local function cut(c)
+    local a = current[c]
+    current[c] = nil
+    if a and a.begun then a:stop() end
+end
+ISTimedActionQueue = { queues = setmetatable({}, { __index = function(_, c) return { queue = { current[c] } } end }), clear = function(c) cut(c) end, add = function(a) current[a.character] = a end,
     hasAction = function(a) return current[a.character] == a end }
+-- Loading and racking as ISReloadWeaponAction and ISRackFirearm do it, in one go
+local function handle(b, gun, does)
+    local a = ISBaseTimedAction.new(setmetatable({ Type = "gun" }, { __index = ISBaseTimedAction }), b)
+    a = setmetatable({ character = b, maxTime = 40, Type = "gun", isValid = function() return b.hand == gun end }, { __index = ISBaseTimedAction })
+    a.perform = function(s) if not clumsy then does() end ISBaseTimedAction.perform(s) end
+    return a
+end
+local function rack(gun)
+    gun.jam = nil
+    if not gun.chamber and gun.rounds > 0 then gun.chamber, gun.rounds = true, gun.rounds - 1 end
+end
+ISRackFirearm = { new = function(_, b, gun)
+    local a = handle(b, gun, function() racked = (racked or 0) + 1 rack(gun) end)
+    a.Type = "ISRackFirearm"
+    return a
+end }
+ISReloadWeaponAction = { canShoot = function(b, gun) assert(b) return gun.chamber == true and not gun.jam end,
+    BeginAutomaticReload = function(b, gun)
+        ISTimedActionQueue.add(handle(b, gun, function()
+            loadings = (loadings or 0) + 1
+            local magazine, mine = gun:getBestMagazine(b), b:getInventory()
+            if gun:getMagazineType() then
+                if gun.clip then mine:AddItem("Base.9mmClip").rounds = gun.rounds or 0 end
+                gun.rounds, gun.clip = magazine.rounds, true
+                mine:Remove(magazine)
+            else
+                while gun.rounds < 5 and mine:getItemCountRecurse("Base.Shells") > 0 do
+                    for _, i in ipairs(b.things) do if i.kind == "Shells" then mine:Remove(i) break end end
+                    gun.rounds = gun.rounds + 1
+                end
+            end
+            rack(gun)
+        end))
+    end }
 local function act(c, a)
-    if not a:isValid() then current[c] = nil return end
+    if (c.swing or 0) > 0 or c.shaken then cut(c) return end      -- as the game does in every frame of a blow: SwipeStatePlayer.execute
+    if not a:isValid() then cut(c) return end
+    if a.maxTime then
+        assert(a.maxTime > 1)
+        if not a.begun then a.begun, a.left = true, a.maxTime a:start() end
+        a.left = a.left - 0.8
+        if a.left <= 0 then a:animEvent("detachConnect") a:perform() end
+        return
+    end
     if not a.location then
         a.ticks = a.ticks - 1
         if a.ticks <= 0 then current[c] = nil a.does(a) end
@@ -187,7 +302,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 5 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 12 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -195,21 +310,54 @@ RemainNative = {
     end,
     despawn = function(b)
         live[b], current[b] = nil, nil
+        b.gone = true
         for _, z in ipairs(zombies) do if z.target == b and not clinging then z.target = nil end end
     end,
     strays = function() local n = 0 for _, z in ipairs(zombies) do if z.target and not live[z.target] then n = n + 1 end end return n end, isBody = function(b) return live[b] ~= nil end,
     count = function() local n = 0 for _ in pairs(live) do n = n + 1 end return n end, sweep = function() return 0 end, reset = function() live = {} end,
     pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
-    equip = function(b, item, both) b.hand = item if both then b.other = item end end,
+    stance = function(b, foe) assert(not foe or not current[b], "raises the weapon while it walks") b.foe, b.ahead, b.side, b.wish, b.hips = foe, 0, 0, nil, nil end,
+    wear = function(b, left)
+        b.hand:setCondition(left)
+        if left == 0 and handles then b.hand = instanceItem("Base.Handle") b.hand.far = 1.1 end
+    end,
+    posture = function(foe) return foe.falls and "falls" or foe.down and "lies" or "stands" end,
+    hips = function(b, on) assert(type(on) == "boolean") b.hips = on end, armPain = function(b) return b.ache or 0 end,
+    under = function(b, foot)
+        assert(type(foot) == "boolean")
+        if (b.foe.x - b.x) ^ 2 + (b.foe.y - b.y) ^ 2 > (foot and 0.3 or 1) then return "" end
+        return not headless and "head" or b.hips and "body" or "legs"
+    end,
+    footGap = function(b) return math.sqrt((b.foe.x - b.x) ^ 2 + (b.foe.y - b.y) ^ 2) end,
+    standing = function(b, radius)
+        local n = 0
+        for _, z in ipairs(zombies) do if not z.down and not z.falls and (z.x - b.x) ^ 2 + (z.y - b.y) ^ 2 <= radius * radius then n = n + 1 end end
+        return n
+    end,
+    step = function(b, ahead, side) assert(ahead and side) b.ahead, b.side = ahead, side end,
+    strike = function(b, shove) assert(type(shove) == "boolean") b.wish, b.shove = 20, shove end, strikes = function(b) return b.strikes or 0 end, landed = function(b) return b.landed or 0 end,
+    striking = function(b) return (b.swing or 0) > 0 end, chance = function(b, foe)
+        local gap = math.sqrt((foe.x - b.x) ^ 2 + (foe.y - b.y) ^ 2)
+        if (b.x >= 100) ~= (foe.x >= 100) or gap > 15 or hidden then return -1 end
+        return math.max(5, math.min(95, 90 - gap * 5 - (b.blur or 25)))
+    end,
+    putOn = function(b, cloth) table.insert(b.worn, cloth) if cloth.box ~= b:getInventory() then b:getInventory():AddItem(cloth) end end,
+    clearWay = function(b, foe) return (b.x >= 100) == (foe.x >= 100) end,
+    equip = function(b, item, both)
+        assert(not item or item.box == b:getInventory(), "holds what it does not have")
+        if b.other and (both or b.other == b.hand or b.other == item) then b.other = nil end
+        b.hand = item if both then b.other = item end
+    end,
     outfitForNow = function(o) return o .. "_Late" end, wearOut = function() end,
-    dress = function(b) table.insert(b.worn, instanceItem("Base.Jacket")) table.insert(b.things, b.worn[1]) return true end,
+    dress = function(b) table.insert(b.worn, instanceItem("Base.Jacket")) b:getInventory():AddItem(b.worn[1]) return true end,
     look = function(b) local n = 0 for _, z in ipairs(zombies) do if z.target == b then n = n + 1 end end return n end, threats = function() return "" end,
     pack = function(b) assert(b.health > 0, "packs a dead one") return { bytes = b } end, packedBytes = function() return 2048 end,
     unpack = function(p, x, y, z)
         if ruined then lastError = "unpack failed" return nil end
         local b = newBody(x, y, z)
-        for i, item in ipairs(p.bytes.things) do if not (forgetful and i == 1) then table.insert(b.things, item) end end
+        for i, item in ipairs(p.bytes.things) do if not (forgetful and i == 1) then b:getInventory():AddItem(item) end end
         for _, item in ipairs(p.bytes.worn) do table.insert(b.worn, item) end
+        for perk, level in pairs(p.bytes.skills) do b.skills[perk] = level end
         b.hand, b.other, b.health, b.pace = p.bytes.hand, p.bytes.other, p.bytes.health, "walk"
         live[b] = { updates = 0, draws = 0 }
         return b
@@ -223,11 +371,70 @@ RemainNative = {
     silentPatches = function() return silent or "" end,
 }
 function addZombiesInOutfit(x, y, z)
-    local zombie = { x = x, y = y, getTarget = function(s) return s.target end, isUseless = function() return asleep == true end, isDead = function() return false end,
+    local zombie = { class = "IsoZombie", x = x, y = y, health = 100, getHealth = function(s) return s.health end, getX = function(s) return s.x end, getY = function(s) return s.y end, getZ = function() return z end,
+        isOnFloor = function(s) return s.down == true end, isGodMod = function() return false end, getVehicle = function() return nil end,
+        getCurrentSquare = function(s) return square(math.floor(s.x), math.floor(s.y), z) end,
+        getTarget = function(s) return s.target end, isUseless = function() return asleep == true end, isDead = function(s) return s.health <= 0 end,
         removeFromWorld = function(s) for i = #zombies, 1, -1 do if zombies[i] == s then table.remove(zombies, i) end end end, removeFromSquare = function() end,
-        doSprinter = function() end }
+        faceThisObject = function(s) s.faces = true end, doSprinter = function() end }
     table.insert(zombies, zombie)
     return list({ zombie })
+end
+
+function corpse(b)
+    local held, at = box(b.things), square(math.floor(b.x), math.floor(b.y), b.z)
+    return { getContainer = function() return held end, getSquare = function(s) return at.corpse == s and at or nil end }
+end
+
+-- A blow: 30 ticks, it lands in the middle, and then the arms rest
+local function fight(b)
+    local foe = b.foe
+    b.delay = math.max(0, (b.delay or 0) - 1)
+    b.blur = foe and math.max(0, (b.blur or 25) - 0.6) or 25
+    local shot = b.hand and b.hand:isRanged() and not b.shove
+    if (b.swing or 0) > 0 then
+        b.swing = b.swing - 1
+        if b.swing == 15 and not harmless then b.landed = (b.landed or 0) + 1 end
+        if b.swing == 15 and foe and not foe.god then
+            local gap = math.sqrt((foe.x - b.x) ^ 2 + (foe.y - b.y) ^ 2)
+            if shot then
+                assert(b.hand.chamber, "pulls the trigger of an empty gun")
+                b.shots, b.hand.chamber = (b.shots or 0) + 1, false
+                if b.hand.kind == "Pistol" then rack(b.hand) else pumps = b end
+                b.blur = 15
+            end
+            if (shot or gap <= 1.25) and not harmless then
+                local prey = foe.class == "IsoZombie"
+                if not b.shove or foe.down and not painless then foe.health = foe.health - 20 end
+                if b.shove and not foe.down and (b.pushes or prey and b.landed % 3 == 0) then foe.down = true end
+                if prey or foe.down then
+                    assert(not foe.falls, "strikes at one that falls")
+                    b.how = b.how or { foot = 0, weapon = 0 }
+                    local how = b.shove and "foot" or "weapon"
+                    b.how[how] = b.how[how] + 1
+                end
+                if foe.health <= 0 and foe.removeFromWorld then foe:removeFromWorld() end
+                fire("OnWeaponHitCharacter", b, foe, b.hand, 1)
+            end
+        end
+        if b.swing == 0 then
+            b.delay = 10
+            local gun = b.hand
+            if pumps == b then pumps = nil ISTimedActionQueue.add(handle(b, gun, function() rack(gun) end)) end     -- OnPlayerAttackFinished
+        end
+        return
+    end
+    if not foe or foe.health <= 0 then return end
+    local dx, dy = foe.x - b.x, foe.y - b.y
+    local far = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+    if not (walled and b.ahead < 0) and (far > 0.4 or b.ahead < 0) then
+        b.x, b.y = b.x + (dx * b.ahead - dy * b.side) / far * 0.03, b.y + (dy * b.ahead + dx * b.side) / far * 0.03
+    end
+    if b.wish then
+        b.wish = b.wish - 1
+        if b.delay == 0 and b.hand and b.hand.broken then b.hand = nil end      -- as the game does: IsoGameCharacter.CanAttack
+        if b.delay == 0 then b.wish, b.swing, b.strikes, b.at = nil, 30, (b.strikes or 0) + 1, far fire("OnWeaponSwing", b, b.hand) elseif b.wish == 0 then b.wish = nil end
+    end
 end
 
 function tick(times)
@@ -235,6 +442,13 @@ function tick(times)
         now = now + 16
         if gameSpeed > 0 then
             for c, a in pairs(current) do if live[c] then act(c, a) end end
+            for b in pairs(live) do
+                fight(b)
+                if b.health <= 0 and corpses then
+                    square(math.floor(b.x), math.floor(b.y), b.z).corpse = corpse(b)
+                    live[b] = nil
+                end
+            end
             for b in pairs(live) do
                 if b.holds then b.holds = b.holds - 1 if b.holds == 0 then b.holds, b.state = nil, nil end end
             end

@@ -62,6 +62,18 @@ final class Look {
         return true;
     }
 
+    /** One more piece, put on as ISWearClothing does; the number as in Bodies.equip: the player's quick slots are not ours. */
+    static void putOn(IsoPlayer body, InventoryItem item) {
+        if (item.getContainer() != body.getInventory()) body.getInventory().AddItem(item);
+        int index = body.playerIndex;
+        body.playerIndex = Bodies.INSIDE;
+        try {
+            body.setWornItem(item instanceof Clothing || item.getBodyLocation() != null ? item.getBodyLocation() : item.canBeEquipped(), item);
+        } finally {
+            body.playerIndex = index;
+        }
+    }
+
     /** Nobody has clean clothes any more: so many spots of dirt and blood on each piece, at most. */
     static void wearOut(IsoPlayer body, int dirt, int blood) {
         ThreadLocalRandom random = ThreadLocalRandom.current();

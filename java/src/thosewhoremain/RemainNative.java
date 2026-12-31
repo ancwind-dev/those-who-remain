@@ -6,6 +6,7 @@ import me.zed_0xff.zombie_buddy.Exposer;
 import se.krka.kahlua.vm.KahluaTable;
 import zombie.Lua.LuaManager;
 import zombie.ZomboidFileSystem;
+import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.core.Core;
 import zombie.inventory.InventoryItem;
@@ -17,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 5;
+    public static final int API_VERSION = 12;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -108,14 +109,109 @@ public final class RemainNative {
         Bodies.pace(body, pace);
     }
 
-    /** Take this in the hand, or in both. */
+    /** Take this in the hand, or in both; what was there stays with the things. null: empty hands. */
     public static void equip(IsoPlayer body, InventoryItem item, boolean both) {
         Bodies.equip(body, item, both);
+    }
+
+    /** For tests: so much is left of the weapon in its hand from now on. 0: it breaks, with all the game makes of that. */
+    public static void wear(IsoPlayer body, double condition) {
+        Bodies.wear(body, (int) condition);
     }
 
     /** Whether others push the body aside, and it them. */
     public static void solid(IsoPlayer body, boolean on) {
         body.setSolid(on);
+    }
+
+    // ----- fighting -----
+
+    /** Face this one from now on, weapon raised; null: no longer. While the body walks along a path it does neither. */
+    public static void stance(IsoPlayer body, IsoGameCharacter foe) {
+        Npc n = Bodies.npc(body);
+        if (n != null) Fight.stance(n, foe);
+    }
+
+    /** Steps in the stance until told otherwise: ahead 1 closer to the foe, -1 back; side 1 or -1 round it. */
+    public static void step(IsoPlayer body, double ahead, double side) {
+        Npc n = Bodies.npc(body);
+        if (n == null) return;
+        n.ahead = (float) ahead;
+        n.side = (float) side;
+    }
+
+    /** Strike, or shoot, within the next moment, as soon as the game lets it. shove: with the hands, one on the ground is kicked. */
+    public static void strike(IsoPlayer body, boolean shove) {
+        Npc n = Bodies.npc(body);
+        if (n != null) Fight.wish(n, shove);
+    }
+
+    /** How often it has struck so far. */
+    public static double strikes(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        return n == null ? 0 : n.strikes;
+    }
+
+    /** How many of them came to where a blow lands, whether they met somebody or not: the rest was cut short. */
+    public static double landed(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        return n == null ? 0 : n.landed;
+    }
+
+    /** In the middle of a blow. */
+    public static boolean striking(IsoPlayer body) {
+        return Fight.striking(body);
+    }
+
+    /** "stands", "falls" (no blow gets at it, zombies only) or "lies". */
+    public static String posture(IsoGameCharacter foe) {
+        return Down.posture(foe);
+    }
+
+    /** A foe on the ground: look and step to its hips from now on, or to its head again. */
+    public static void hips(IsoPlayer body, boolean on) {
+        Npc n = Bodies.npc(body);
+        if (n != null) n.hips = on;
+    }
+
+    /** What a blow with the foot, or with the weapon, would meet of the foe on the ground: "head", "body", "legs" or "". */
+    public static String under(IsoPlayer body, boolean foot) {
+        Npc n = Bodies.npc(body);
+        return n == null ? "" : Down.under(body, n.foe, foot);
+    }
+
+    /** From the foot to the nearest one on the ground in front, -1 when there is none: the game stomps below 0.6. */
+    public static double footGap(IsoPlayer body) {
+        return Down.footGap(body);
+    }
+
+    /** So many zombies on their feet are this close. */
+    public static double standing(IsoPlayer body, double radius) {
+        return Sight.standing(body, radius);
+    }
+
+    /** Pain in hands and arms: weakens a weapon, not a stomp. */
+    public static double armPain(IsoPlayer body) {
+        return Down.armPain(body);
+    }
+
+    /** With the gun in its hand: so many of a hundred shots at this one would hit now. -1: no shot at it from here. */
+    public static double chance(IsoPlayer body, IsoGameCharacter foe) {
+        return Shot.chance(body, foe);
+    }
+
+    /** Clothes, a holster: worn from now on, together with the rest. */
+    public static void putOn(IsoPlayer body, InventoryItem item) {
+        try {
+            Look.putOn(body, item);
+        } catch (Throwable t) {
+            Log.error("could not put on " + (item == null ? "nothing" : item.getType()), t);
+        }
+    }
+
+    /** Nothing stands on the straight line between them. */
+    public static boolean clearWay(IsoPlayer body, IsoGameCharacter foe) {
+        return Fight.clear(body, foe);
     }
 
     // ----- looks -----

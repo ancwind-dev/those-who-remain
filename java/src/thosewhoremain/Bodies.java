@@ -13,21 +13,29 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import zombie.ai.AIBrainPlayerControlVars;
+import zombie.AttackType;
+import zombie.CombatManager;
 import zombie.ai.states.OpenWindowState;
+import zombie.ai.states.SwipeStatePlayer;
 import zombie.characters.IsoGameCharacter;
+import zombie.characters.IsoLivingCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
 import zombie.characters.SurvivorDesc;
 import zombie.characters.SurvivorFactory;
+import zombie.characters.animals.IsoAnimal;
 import zombie.characters.component.AIComponent;
 import zombie.characters.component.CharacterInputComponent;
+import zombie.core.physics.BallisticsController;
 import zombie.core.skinnedmodel.advancedanimation.AdvancedAnimator;
 import zombie.core.skinnedmodel.advancedanimation.AnimLayer;
 import zombie.core.skinnedmodel.advancedanimation.SubLayerSlot;
 import zombie.inventory.InventoryItem;
+import zombie.inventory.types.HandWeapon;
 import zombie.iso.IsoCamera;
 import zombie.iso.IsoCell;
 import zombie.iso.IsoGridSquare;
+import zombie.iso.IsoMovingObject;
 import zombie.iso.IsoWorld;
 import zombie.iso.fboRenderChunk.FBORenderCell;
 import zombie.iso.fboRenderChunk.FBORenderTracerEffects;
@@ -53,7 +61,7 @@ import zombie.scripting.objects.MoodleType;
  */
 public final class Bodies {
     /** The fourth split-screen slot: nobody's in single player. */
-    private static final int INSIDE = 3;
+    static final int INSIDE = 3;
     /** Bytes for the points of one way, 16 each: the game's own 3072 are too few. */
     private static final int PATH_BYTES = 65536;
 
@@ -223,6 +231,16 @@ public final class Bodies {
         return false;
     }
 
+    /** As if the key for a blow at the ground were held: FloorKeyHook. */
+    public static boolean floorKey(CharacterInputComponent input, boolean down) {
+        if (down || BODIES.isEmpty()) return down;
+        IsoPlayer owner = input.tryGetECSOwnerEntityAs(IsoPlayer.class);
+        Npc n = owner == null ? null : BODIES.get(owner);
+        if (n == null || !n.low) return false;
+        Hooks.key++;
+        return true;
+    }
+
     /** Right before the game copies the NPC's controls into the body: the legs follow the path the game has found. */
     public static void controls(AIComponent ai, IsoPlayer body) {
         if (BODIES.isEmpty()) return;
@@ -235,13 +253,24 @@ public final class Bodies {
         // Told to go elsewhere the game turns the body on the spot first; a player who runs turns in the stride
         if (n.run && n.ran && !moving && body.hasPath() && !way.stopping) moving = true;
         n.ran = n.run && moving;
-        vars.aiming = false;
+        if (Fight.controls(n, body, vars)) return;
         vars.justMoved = moving;
         vars.strafeX = 0;
         vars.strafeY = 0;
         vars.running = n.run && moving;
         n.moved = vars.running ? 1 : moving ? 0.5f : 0;
         if (vars.running) gait(n, body, vars);
+    }
+
+    /**
+     * A zombie goes back to the pool: ReuseHook. One killed by a body is on no list any more when that body is taken away, so
+     * Sight.forget misses it; it would come back as another zombie that remembers, and keeps in memory, somebody long gone.
+     */
+    public static void reused(IsoZombie zombie) {
+        if (!(zombie.spottedLast instanceof IsoPlayer who)) return;
+        for (IsoPlayer real : IsoPlayer.players) if (real == who) return;    // the game's own business
+        zombie.spottedLast = null;
+        Hooks.reuse++;
     }
 
     /** Running or sprinting, as a player with Shift or Alt: the game has cleared both flags earlier in this update. */
@@ -299,6 +328,88 @@ public final class Bodies {
         } catch (Throwable t) {
             Log.error("the window did not open", t);
         }
+    }
+
+    /** May this blow, or this car, do harm? Only a no between players is looked at again, and only when one is ours. */
+    public static boolean mayHurt(IsoMovingObject from, IsoMovingObject to, boolean allowed) {
+        if (allowed || BODIES.isEmpty()) return allowed;
+        IsoPlayer a = CombatManager.getPVPPlayerFromObject(from), b = CombatManager.getPVPPlayerFromObject(to);
+        if (a == null || b == null || a instanceof IsoAnimal || b instanceof IsoAnimal || !isBody(a) && !isBody(b)) return false;
+        Hooks.pvp++;
+        return !b.isGodMod();
+    }
+
+    /** In the middle of a blow of one of ours: whom does it meet? */
+    public static void blowLands(SwipeStatePlayer swing, IsoGameCharacter by, AttackType type) {
+        Npc n = npcOf(by);
+        if (n == null) return;
+        Hooks.blow++;
+        try {
+            Fight.lands(n, (IsoPlayer) by, swing, type);
+        } catch (Throwable t) {
+            Log.error("a blow", t);
+        }
+    }
+
+    /** Which part of somebody on the ground the blow meets: FloorHook. */
+    public static CombatManager.HitData floorHit(IsoLivingCharacter by, HandWeapon weapon, IsoMovingObject target, CombatManager.HitData data) {
+        Npc n = npcOf(by);
+        if (n == null || data == null || weapon == null || weapon.isRanged() || !by.isAimAtFloor()
+            || !(target instanceof IsoGameCharacter foe) || !foe.isProne()) return data;
+        Hooks.floor++;
+        try {
+            return Down.meets(n, (IsoPlayer) by, weapon, foe, data);
+        } catch (Throwable t) {
+            Log.error("a blow at the ground", t);
+            return data;
+        }
+    }
+
+    public static void swingHeard(IsoGameCharacter by, String sound) {
+        if (npcOf(by) == null) return;
+        Hooks.swing++;
+        try {
+            Fight.heard((IsoPlayer) by, sound);
+        } catch (Throwable t) {
+            Log.error("the sound of a blow", t);
+        }
+    }
+
+    /** With a gun raised: AimHook. The body was turned to its foe in Fight.controls and stays like that, the barrel level. */
+    public static boolean aimsItself(IsoPlayer body) {
+        if (npcOf(body) == null) return false;
+        Hooks.aim++;
+        body.setTargetVerticalAimAngle(0);
+        return true;
+    }
+
+    public static void aimed(BallisticsController barrel) {
+        if (BODIES.isEmpty()) return;
+        for (Map.Entry<IsoPlayer, Npc> e : BODIES.entrySet()) {
+            if (e.getKey().getBallisticsController() != barrel) continue;
+            try {
+                Shot.aim(e.getValue(), e.getKey(), barrel);
+            } catch (Throwable t) {
+                Log.error("taking aim", t);
+            }
+            return;
+        }
+    }
+
+    /** ChanceHook: only number 0 is lit. */
+    public static void chanceBegins(IsoGameCharacter by) {
+        Npc n = npcOf(by);
+        if (n == null || n.savedIndex >= 0) return;
+        Hooks.chance++;
+        n.savedIndex = ((IsoPlayer) by).playerIndex;
+        ((IsoPlayer) by).playerIndex = 0;
+    }
+
+    public static void chanceEnds(IsoGameCharacter by) {
+        Npc n = npcOf(by);
+        if (n == null || n.savedIndex < 0) return;
+        ((IsoPlayer) by).playerIndex = n.savedIndex;
+        n.savedIndex = -1;
     }
 
     private static Npc npcOf(IsoGameCharacter character) {
@@ -403,8 +514,25 @@ public final class Bodies {
         int index = body.playerIndex;
         body.playerIndex = INSIDE;
         try {
+            InventoryItem before = body.getPrimaryHandItem(), other = body.getSecondaryHandItem();
+            // What was held with both hands leaves both: ISEquipWeaponAction.complete
+            if (other != null && (both || other == before || other == item)) body.setSecondaryHandItem(null);
+            if (before != null && before != item) body.setPrimaryHandItem(null);
             body.setPrimaryHandItem(item);
             if (both) body.setSecondaryHandItem(item);
+        } finally {
+            body.playerIndex = index;
+        }
+    }
+
+    /** A weapon that breaks may put its handle into the hand: the same number as in equip. */
+    static void wear(IsoPlayer body, int condition) {
+        InventoryItem item = body.getPrimaryHandItem();
+        if (item == null) return;
+        int index = body.playerIndex;
+        body.playerIndex = INSIDE;
+        try {
+            item.setCondition(condition);
         } finally {
             body.playerIndex = index;
         }
@@ -415,7 +543,10 @@ public final class Bodies {
         body.getInventory().removeItemsFromProcessItems();
         emptyHands(body);
         body.setSceneCulled(true);
+        BallisticsController barrel = body.getBallisticsController();
         body.removeFromWorld();
+        // It goes back to the pool and still knows whose it was
+        if (barrel != null && body.getBallisticsController() == null) barrel.setIsoGameCharacter(null);
         body.removeFromSquare();
         Sight.forget(body);
         letGo(body);
@@ -433,6 +564,9 @@ public final class Bodies {
         SurvivorDesc desc = body.getDescriptor();
         IsoWorld.instance.survivorDescriptors.values().removeIf(d -> d == desc);
         IsoGameCharacter.getSurvivorMap().values().removeIf(d -> d == desc);
+        for (Npc other : BODIES.values()) if (other.foe == body) Fight.stance(other, null);
+        for (IsoPlayer other : BODIES.keySet()) if (other.getAttackedBy() == body) other.setAttackedBy(null);
+        for (IsoPlayer other : IsoPlayer.players) if (other != null && other.getAttackedBy() == body) other.setAttackedBy(null);
         LEAVING.put(body, System.nanoTime());
         GONE.add(new WeakReference<>(body));
     }

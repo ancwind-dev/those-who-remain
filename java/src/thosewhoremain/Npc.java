@@ -23,6 +23,32 @@ final class Npc {
     /** Why it does not run or sprint although it should, "" when it does: said once. */
     String gait = "";
 
+    /** In the fighting stance against this one: Fight. Null: it goes about as usual. */
+    IsoGameCharacter foe;
+    /** Steps in the stance, seen towards the foe: 1 closer, -1 back; and to one side or the other. */
+    float ahead;
+    float side;
+    /** Strike as soon as possible, until this time (System.nanoTime); 0: no wish to. */
+    long wish;
+    boolean shove;
+    /** The next shot is for the head: Shot. */
+    boolean head;
+    /** Its foe and those next to the line of fire have been in the physics for so many updates, since then: Shot.track. */
+    int tracked;
+    long trackedSince;
+    /** Of one on the ground: its hips, not its head. */
+    boolean hips;
+    /** The blow that has begun is meant for somebody on the ground. */
+    boolean low;
+    /** What the last blow at one on the ground met, "" for one at somebody on their feet. */
+    String met = "";
+    int strikes;
+    long struck;
+    /** A blow has begun and not yet come to where it lands. */
+    boolean swings;
+    /** So many came there, whether they met somebody or not. */
+    int landed;
+
     long updates;
     long draws;
 
@@ -32,6 +58,8 @@ final class Npc {
     IsoPlayer savedInstance;
     IsoGameCharacter savedCamera;
     float savedSpeed;
+    /** ChanceHook; -1: not under way. */
+    int savedIndex = -1;
     boolean savedRunning;
     boolean savedSprinting;
 

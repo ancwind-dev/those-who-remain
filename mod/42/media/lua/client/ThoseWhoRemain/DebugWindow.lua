@@ -60,8 +60,41 @@ function T.spawnNpc(square)
     return npc
 end
 
+-- The weapon in its hand: nearly done at the first click, broken at the second
+function T.wear(npc)
+    local item = npc.body:getPrimaryHandItem()
+    if not item then return say("NoWeapon") end
+    local left = item:getCondition() > 1 and 1 or 0
+    T.log("the player wears out its weapon: " .. item:getType() .. ", " .. left .. " left", npc)
+    RemainNative.wear(npc.body, left)
+end
+
+-- One after the other
+local GUNS = { "Base.Pistol", "Base.Shotgun", "Base.Revolver_Long", "Base.HuntingRifle", "Base.DoubleBarrelShotgun" }
+local lastGun = 0
+
+function T.arm(npc)
+    lastGun = lastGun % #GUNS + 1
+    local gun = T.Look.giveGun(npc, GUNS[lastGun])
+    if gun then T.log(string.format("the player gives it a gun: %s, %d more", T.Guns.describe(gun), T.Guns.spare(npc.body, gun)), npc) end
+end
+
 local function send(pace)
     return function(w, square) if w.chosen and not w.chosen.dead then P.go(w.chosen, square, pace) end end
+end
+
+-- Whom a click there means: the nearest NPC or zombie, or the player
+local function characterAt(square, but)
+    local best, bestGap = nil, 1.6
+    local function look(other)
+        local gap = P.distance(other, square:getX() + 0.5, square:getY() + 0.5)
+        if other ~= but and not other:isDead() and math.floor(other:getZ()) == square:getZ() and gap < bestGap then best, bestGap = other, gap end
+    end
+    for _, npc in ipairs(T.people) do look(npc.body) end
+    local all = getCell():getZombieList()
+    for i = 0, all:size() - 1 do look(all:get(i)) end
+    look(getSpecificPlayer(0))
+    return best
 end
 
 local BUTTONS = {
@@ -72,7 +105,14 @@ local BUTTONS = {
     { key = "Run", npc = true, pick = send("run") },
     { key = "Sprint", npc = true, pick = send("sprint") },
     { key = "Come", npc = true, click = function(w) P.go(w.chosen, getSpecificPlayer(0):getCurrentSquare()) end },
+    { key = "FightMe", npc = true, click = function(w) P.fight(w.chosen, getSpecificPlayer(0), "told to") end },
+    { key = "Fight", npc = true, pick = function(w, square)
+        local foe = characterAt(square, w.chosen.body)
+        if foe then P.fight(w.chosen, foe, "told to") else say("NobodyThere") end
+    end },
     { key = "Hold", npc = true, click = function(w) P.hold(w.chosen) end },
+    { key = "Wear", npc = true, click = function(w) T.wear(w.chosen) end },
+    { key = "Gun", npc = true, click = function(w) T.arm(w.chosen) end },
     { key = "Remove", npc = true, click = function(w) P.remove(w.chosen, "by the player") end },
     { key = "Test", click = function() if T.SelfTest.running then T.SelfTest.stop() else T.SelfTest.start() end end },
     { key = "Bench", click = function() if T.Bench.running then T.Bench.stop() else T.Bench.start() end end },
@@ -210,7 +250,8 @@ local function describe(npc)
     if npc then
         local b, o = npc.body, npc.order
         table.insert(out, text("LineName", npc.name .. (npc.dead and " +" or ""), tostring(npc.outfit or "-")))
-        table.insert(out, text("LineState", tostring(npc.state), o.kind == "go" and string.format("%d,%d,%d", o.x, o.y, o.z) or o.kind, npc.pace))
+        table.insert(out, text("LineState", tostring(npc.state), o.kind == "go" and string.format("%d,%d,%d", o.x, o.y, o.z)
+            or o.kind == "fight" and o.kind .. ", " .. o.name or o.kind, npc.pace))
         table.insert(out, text("LineBody", string.format("%.1f, %.1f, %d", b:getX(), b:getY(), math.floor(b:getZ())),
             tostring(b:getCurrentActionContextStateName()), string.format("%.0f", b:getBodyDamage():getOverallBodyHealth())))
         table.insert(out, text("LineZombies", string.format("%d", npc.chasers)))

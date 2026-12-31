@@ -67,6 +67,44 @@ public final class StoreRun {
         }
     }
 
+    /** A zombie back in the pool forgets one of ours it noticed last, and only one of ours. */
+    private static void reuse() throws Exception {
+        var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        f.setAccessible(true);
+        var unsafe = (sun.misc.Unsafe) f.get(null);
+        var walker = (zombie.characters.IsoZombie) unsafe.allocateInstance(zombie.characters.IsoZombie.class);
+        var npc = (zombie.characters.IsoPlayer) unsafe.allocateInstance(zombie.characters.IsoPlayer.class);
+        var player = (zombie.characters.IsoPlayer) unsafe.allocateInstance(zombie.characters.IsoPlayer.class);
+        zombie.characters.IsoPlayer.players[0] = player;
+        walker.spottedLast = npc;
+        Bodies.reused(walker);
+        check(walker.spottedLast == null, "a zombie used again forgets an NPC");
+        walker.spottedLast = player;
+        Bodies.reused(walker);
+        check(walker.spottedLast == player, "the real player is the game's own business");
+        zombie.characters.IsoPlayer.players[0] = null;
+    }
+
+    /** A step in the fighting stance: ahead is ahead, whichever way the body looks. The game's own class for the angle. */
+    private static void steps() throws Exception {
+        var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        f.setAccessible(true);
+        var bones = (zombie.core.skinnedmodel.animation.AnimationPlayer) ((sun.misc.Unsafe) f.get(null))
+            .allocateInstance(zombie.core.skinnedmodel.animation.AnimationPlayer.class);
+        Field angle = bones.getClass().getDeclaredField("angle");
+        angle.setAccessible(true);
+        for (double a = -3; a <= 3; a += 0.5) {
+            float x = (float) Math.cos(a), y = (float) Math.sin(a);
+            angle.setFloat(bones, (float) a);
+            Fight.turned(x, y, bones);
+            check(Math.abs(Fight.STEP.x) < 0.01 && Fight.STEP.y > 0.99, "a step ahead, looking " + a);
+            Fight.turned(-x, -y, bones);
+            check(Math.abs(Fight.STEP.x) < 0.01 && Fight.STEP.y < -0.99, "a step back, looking " + a);
+            Fight.turned(-y, x, bones);
+            check(Math.abs(Fight.STEP.x) > 0.99 && Math.abs(Fight.STEP.y) < 0.01, "a step aside, looking " + a);
+        }
+    }
+
     private static KahluaTable npc(String name, int length) {
         KahluaTable searched = TABLES.get();
         for (int i = 0; i < 5000; i++) searched.rawset("12,34,0 crate " + i, true);
@@ -105,6 +143,8 @@ public final class StoreRun {
 
     public static void main(String[] args) throws Exception {
         skeletons();
+        reuse();
+        steps();
         Path folder = Files.createTempDirectory("twrstore");
         try {
             run(folder);

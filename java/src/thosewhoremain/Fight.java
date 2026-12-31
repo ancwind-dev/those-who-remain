@@ -1,0 +1,244 @@
+package thosewhoremain;
+
+import java.util.List;
+import java.util.Locale;
+import zombie.AttackType;
+import zombie.CombatManager;
+import zombie.ai.AIBrainPlayerControlVars;
+import zombie.ai.states.PlayerHitReactionState;
+import zombie.ai.states.SwipeStatePlayer;
+import zombie.characters.IsoGameCharacter;
+import zombie.characters.IsoPlayer;
+import zombie.characters.IsoZombie;
+import zombie.core.skinnedmodel.animation.AnimationPlayer;
+import zombie.inventory.InventoryItem;
+import zombie.inventory.types.HandWeapon;
+import zombie.iso.Vector2;
+import zombie.iso.Vector3;
+import zombie.pathfind.PolygonalMap2;
+import zombie.scripting.objects.ItemTag;
+
+/**
+ * The fighting stance of a body: what a player does with the right mouse button held. It looks at its foe, steps in any
+ * direction without turning away, and strikes. When to do what is decided in Lua (Fight.lua), a few times a second; here
+ * it is carried out in every update. The blow itself, whom it hits and what it does to them is the game's: AttemptAttack,
+ * under the conditions the game sets the player in IsoPlayer.updateInternal2, where this branch is closed to an NPC; and
+ * CombatManager.attackCollisionCheck when the weapon is there, which the game asks for a real player only. With a gun in
+ * the hands the blow is a shot: Shot.
+ */
+final class Fight {
+    /**
+     * While its animation is one of these a body can neither aim nor step nor strike: how the game's names for them begin.
+     * Not so REELING, the answer to a blow by a human: there the game lets a player go on with all three (0.1.0 did not and
+     * its NPCs stood still under the blows).
+     */
+    private static final List<String> HELPLESS = List.of("hitreaction", "knockeddown", "onground", "getup", "fall", "bumped",
+        "collide", "death", "climb");
+    private static final String REELING = "hitreactionpvp";
+    /** A wish to strike is forgotten after this: the foe has moved on. */
+    private static final long WISH = 300_000_000L;
+    /** Facing the foe well enough to strike, and to shoot: the cosine. */
+    private static final float FACING = 0.85f, POINTING = 0.97f;
+    /** The game was told to strike and has not begun after this: something came in between. */
+    private static final long STUCK = 1_500_000_000L;
+
+    /** The game's own mark that a blow has been heard. */
+    private static final String HEARD = "PlayedSwingSound";
+
+    static final Vector2 STEP = new Vector2();
+
+    private Fight() {}
+
+    static void stance(Npc n, IsoGameCharacter foe) {
+        if (n.foe != foe) n.tracked = 0;
+        n.foe = foe;
+        n.ahead = 0;
+        n.side = 0;
+        n.wish = 0;
+        n.hips = false;
+    }
+
+    static void wish(Npc n, boolean shove) {
+        n.wish = System.nanoTime() + WISH;
+        n.shove = shove;
+    }
+
+    /** One update. True: in the stance, and the controls are filled in. Must run while the game takes the body for number INSIDE. */
+    static boolean controls(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars) {
+        // The game copies this into the body right after: a blow that has just been struck would be taken back
+        vars.initiateAttack = body.isInitiateAttack();
+        vars.aiming = false;
+        int tracked = n.tracked;
+        n.tracked = 0;
+        freeStuck(n, body, vars);
+        if (n.swings && !striking(body)) {
+            n.swings = false;
+            n.low = false;
+            n.note(String.format(Locale.ROOT, "blow %d was cut short", n.strikes));
+        }
+        IsoGameCharacter foe = n.foe;
+        if (foe == null || body.hasPath()) return false;
+        if (foe.isDead() || foe.getCurrentSquare() == null) {
+            stance(n, null);
+            return false;
+        }
+        AnimationPlayer bones = body.getAnimationPlayer();
+        if (helpless(body) || bones == null || !bones.isReady()) return false;
+        Vector3 low = Down.aim(foe, n.hips);
+        float dx = (low == null ? foe.getX() : low.x) - body.getX(), dy = (low == null ? foe.getY() : low.y) - body.getY();
+        float far = (float) Math.hypot(dx, dy);
+        if (low != null && far < 0.05f) {
+            dx = body.getForwardDirectionX();    // right over it: there is no better way to look
+            dy = body.getForwardDirectionY();
+        } else {
+            if (far < 0.01f) return false;
+            dx /= far;
+            dy /= far;
+        }
+        vars.aiming = true;
+        vars.running = false;
+        n.tracked = tracked;
+        Shot.track(n, body);
+        body.setForwardDirection(dx, dy);
+        turned(dx, dy, bones);
+        boolean faces = STEP.y >= (!n.shove && Shot.gun(body) != null ? POINTING : FACING);
+        float mx = dx * n.ahead - dy * n.side, my = dy * n.ahead + dx * n.side;
+        boolean steps = mx != 0 || my != 0;
+        if (steps) turned(mx, my, bones);
+        vars.strafeX = steps ? STEP.x : 0;
+        vars.strafeY = steps ? STEP.y : 0;
+        vars.justMoved = steps;
+        n.moved = steps ? 0.5f : 0;
+        if (n.wish != 0) {
+            if (System.nanoTime() > n.wish) n.wish = 0;
+            else if (faces && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
+        }
+        return true;
+    }
+
+    /** A direction in the world as the game's animations want it, x to the right and y ahead: IsoPlayer.updateMovementFromInput. */
+    static void turned(float x, float y, AnimationPlayer bones) {
+        STEP.set(x, -y);
+        STEP.normalize();
+        STEP.rotate(bones.getRenderedAngle());
+    }
+
+    private static boolean helpless(IsoPlayer body) {
+        String state = body.getCurrentActionContextStateName();
+        if (state != null && !state.equals(REELING)) for (String begin : HELPLESS) if (state.startsWith(begin)) return true;
+        return body.isKnockedDown() || body.isOnFloor() || body.isCurrentState(PlayerHitReactionState.instance());
+    }
+
+    /** What the game asks of a player who presses the button. */
+    private static boolean ready(IsoPlayer body) {
+        return !body.isAttackStarted() && body.getRecoilDelay() <= 0 && body.getMeleeDelay() <= 0 && body.CanAttack();
+    }
+
+    private static void strike(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars, float far) {
+        n.wish = 0;
+        if (n.shove) body.setDoShove(true);
+        n.low = Down.posture(n.foe) == Down.LIES;
+        body.clearVariable(HEARD);
+        HandWeapon gun = n.shove ? null : Shot.gun(body);
+        double chance = gun == null ? 0 : Shot.chance(body, n.foe);
+        if (gun != null) Shot.choose(n, body);
+        body.AttemptAttack(0);
+        vars.initiateAttack = body.isInitiateAttack();
+        if (!body.isAttackStarted()) {
+            body.setDoShove(false);
+            n.low = false;
+            n.note("I wanted to strike and the game did not let me");
+            return;
+        }
+        n.strikes++;
+        n.swings = true;
+        // SwipeStatePlayer.enter plays these for a real player only
+        if (body.isDoShove()) body.playSound(body.isAimAtFloor() ? "AttackStomp" : "AttackShove");
+        n.struck = System.nanoTime();
+        if (gun != null && !body.isDoShove()) {
+            n.note(String.format(Locale.ROOT, "shot %d at %.1f tiles with %s, %.0f of 100, at the %s", n.strikes, far, gun.getType(), chance,
+                n.head ? "head" : "chest"));
+            return;
+        }
+        InventoryItem held = body.getPrimaryHandItem();
+        n.note(String.format(Locale.ROOT, "strike %d at %.2f tiles: %s%s%s", n.strikes, far,
+            body.isDoShove() ? body.isAimAtFloor() ? "a stomp" : "a shove" : held == null ? "bare hands" : held.getType(),
+            n.low ? n.hips ? ", at its body" : ", at its head" : "",
+            body.isCriticalHit() ? ", a critical one" : ""));
+    }
+
+    /** Hit in the moment of the blow, the swing never comes, and the game would wait for it for ever. */
+    private static void freeStuck(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars) {
+        if (!body.isAttackStarted() || body.isPerformingAttackAnimation() || body.isCurrentState(SwipeStatePlayer.instance())
+            || System.nanoTime() - n.struck < STUCK) return;
+        body.setAttackStarted(false);
+        body.setInitiateAttack(false);
+        body.setAttackType(AttackType.NONE);
+        body.setDoShove(false);
+        vars.initiateAttack = false;
+        n.swings = false;
+        n.low = false;
+        n.note("my blow never came, I can strike again");
+    }
+
+    /** What SwipeStatePlayer does for a real player when the weapon has come to where the blow lands: whom does it meet? */
+    static void lands(Npc n, IsoPlayer body, SwipeStatePlayer swing, AttackType type) {
+        if (body.get(SwipeStatePlayer.ATTACKED)) return;    // once for each blow
+        CombatManager combat = CombatManager.getInstance();
+        HandWeapon weapon = combat.getWeapon(body);
+        if (weapon == null || weapon.hasTag(ItemTag.FAKE_WEAPON)) return;
+        n.swings = false;
+        n.met = "";
+        IsoZombie prey = n.foe instanceof IsoZombie z ? z : null;
+        float health = prey == null ? 0 : prey.getHealth();
+        // SwipeStatePlayer.enter asks this of a real player only; a stomp without it does no harm
+        if (body.isDoShove() && body.isAimAtFloor() && body.targetOnGround != null) body.setShoveStompAnim(true);
+        boolean shot = weapon.isAimedFirearm();
+        float before = shot ? Shot.health(n.foe) : 0;
+        if (shot && body.getBallisticsController() == null) body.updateBallistics();    // the game takes it for granted
+        int index = body.playerIndex;
+        body.playerIndex = Bodies.INSIDE;   // a weapon may break in its hands: see Bodies.equip
+        try {
+            combat.attackCollisionCheck(body, weapon, swing, type);
+        } finally {
+            body.playerIndex = index;
+            n.low = false;
+        }
+        n.landed++;
+        if (shot) {
+            n.note(Shot.told(n, body, weapon, before));
+            return;
+        }
+        if (body.getLastHitCount() > 0) {
+            if (!n.met.isEmpty()) Down.sound(body, weapon);
+            if (prey != null) n.note(String.format(Locale.ROOT, "blow %d%s: its health %.2f -> %.2f%s", n.strikes,
+                n.met.isEmpty() ? "" : " met " + n.met, health, prey.getHealth(), prey.isDead() ? ", dead" : ""));
+            else if (!n.met.isEmpty()) n.note(String.format(Locale.ROOT, "blow %d met %s", n.strikes, n.met));
+            return;
+        }
+        IsoGameCharacter foe = n.foe;
+        n.note(String.format(Locale.ROOT, "blow %d met nobody%s", n.strikes, foe == null ? ""
+            : String.format(Locale.ROOT, ", the foe is at %.2f tiles", Math.hypot(foe.getX() - body.getX(), foe.getY() - body.getY()))));
+    }
+
+    /** What SwipeStatePlayer does for a real player: one sound for each blow. */
+    static void heard(IsoPlayer body, String sound) {
+        if (body.getVariableBoolean(HEARD)) return;
+        body.setVariable(HEARD, true);
+        HandWeapon weapon = CombatManager.getInstance().getWeapon(body);
+        if (weapon == null) return;
+        String own = sound == null || sound.isBlank() ? null : weapon.getSoundByID(sound);
+        body.playSound(own != null ? own : weapon.getSwingSound());
+    }
+
+    static boolean striking(IsoPlayer body) {
+        return body.isAttackStarted() || body.isPerformingAttackAnimation();
+    }
+
+    /** Nothing to walk into on the straight line between the two, and both on one floor. */
+    static boolean clear(IsoPlayer body, IsoGameCharacter foe) {
+        int z = (int) Math.floor(body.getZ());
+        return Math.abs(body.getZ() - foe.getZ()) < 0.5f
+            && !PolygonalMap2.instance.lineClearCollide(body.getX(), body.getY(), foe.getX(), foe.getY(), z, foe);
+    }
+}

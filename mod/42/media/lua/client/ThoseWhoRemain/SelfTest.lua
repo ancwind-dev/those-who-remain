@@ -1,5 +1,5 @@
--- The body tests itself: one button in the debug window, about a minute, and the journal says what works and what does
--- not ("test ok", "PROBLEM test"). It makes one NPC and one zombie near the player and takes both away again; neither is
+-- The body tests itself: one button in the debug window, a minute or two, and the journal says what works and what does
+-- not ("test ok", "PROBLEM test"). It makes two NPCs and one zombie near the player and takes them away again; none is
 -- ever written to the save. Best outside, on open ground, with no zombies about.
 
 require "ThoseWhoRemain/People"
@@ -8,7 +8,9 @@ local T = ThoseWhoRemain
 local S = {
     WALK = { 5, 9 },        -- tiles from here to there, at least and at most
     ZOMBIE = { 2.5, 4 },    -- close, and the body looks its way: further off it is a matter of luck
-    FASTER = 0.85,          -- a run takes no more than this part of the time of the walk
+    WEAK = 60,              -- below this health it is mended in the middle of a fight
+    TARGET = { 4, 6 },      -- for the gun
+    FASTER = 0.85,          -- a run takes no more than this part of the time of the walk, for each tile
 }
 T.SelfTest = S
 
@@ -32,19 +34,72 @@ S.squareAround = squareAround
 -- One stretch of the way; "there" is kept for the way back
 local function stretch(t, pace, goal, seconds, keep)
     if not t.going then
-        t.going = true
+        t.going, t.startX, t.startY, t.started = true, t.npc.body:getX(), t.npc.body:getY(), nil
         if not goal then return "skip", "no free ground to walk on" end
         if not T.People.go(t.npc, goal, pace) then return "fail", "refused the order" end
         t.tiles = T.People.distance(t.npc.body, goal:getX() + 0.5, goal:getY() + 0.5)
         return nil
     end
     local order = t.npc.order
+    -- Until then the game was looking for the way
+    if not t.started and T.People.distance(t.npc.body, t.startX, t.startY) > 0.2 then t.started = seconds end
     if order.gaveUp then return "fail", "gave up, the reason is a few lines above" end
     if order.kind == "hold" then
-        t[keep] = seconds
-        return "ok", string.format("%.1f tiles in %.1f s", t.tiles, seconds)
+        local waited = t.started or 0
+        t[keep] = (seconds - waited) / math.max(1, t.tiles)       -- there and back are not quite as far
+        return "ok", string.format("%.1f tiles in %.1f s, after %.1f s", t.tiles, seconds - waited, waited)
     end
     return nil
+end
+
+local function zombieNear(t, body, range)
+    local square = squareAround(body:getX(), body:getY(), t.z, range or S.ZOMBIE, t.room, function(x, y)
+        return (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y)       -- away from the player
+    end)
+    local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
+    return made and made:size() > 0 and made:get(0) or nil
+end
+
+-- Nobody is to die of a test
+local function mend(npc)
+    if not npc.body:isDead() then npc.body:getBodyDamage():RestoreToFullHealth() end
+end
+
+-- Nothing left to strike with
+local function disarm(npc)
+    local body = npc.body
+    RemainNative.equip(body, nil, false)
+    for _, item in ipairs(T.Arms.carried(body)) do
+        body:removeAttachedItem(item)
+        item:getContainer():Remove(item)
+    end
+    for _, gun in ipairs(T.Guns.carried(body)) do
+        body:removeAttachedItem(gun)
+        gun:getContainer():Remove(gun)
+    end
+    npc.arms, npc.guns, npc.fetchAt = nil, nil, nil
+    if npc.action and npc.action.draws then npc.action = nil end
+end
+
+-- The tests of blows are not to be decided by a shot
+local function noGun(npc)
+    for _, gun in ipairs(T.Guns.carried(npc.body)) do
+        npc.body:removeAttachedItem(gun)
+        gun:getContainer():Remove(gun)
+    end
+    npc.guns = nil
+end
+
+-- What hangs on its belt or back to strike with
+local function belt(body)
+    for _, item in ipairs(T.Arms.carried(body)) do
+        if body:isAttachedItem(item) then return item:getType() end
+    end
+    return "nothing"
+end
+
+local function blows(npc)
+    return string.format("%d strikes, %d came through", RemainNative.strikes(npc.body), RemainNative.landed(npc.body))
 end
 
 -- begin(t) once, then check(t, seconds) each tick until it says "ok", "fail" or "skip"
@@ -55,6 +110,7 @@ local STEPS = {
         t.npc = T.People.spawn(square)
         if not t.npc then return "fail", tostring(RemainNative.lastError()) end
         t.npc.test = true
+        noGun(t.npc)
         return "ok", t.npc.name
     end },
     { name = "it is updated, drawn, dressed and armed", limit = 5, check = function(t, seconds)
@@ -81,13 +137,13 @@ local STEPS = {
     { name = "it runs back", limit = 40, check = function(t, seconds)
         local result, text = stretch(t, "run", t.there and t.back, seconds, "ran")
         if result == "ok" and t.walked and t.ran > t.walked * S.FASTER then
-            return "fail", string.format("no faster than walking: %.1f s and %.1f s", t.ran, t.walked)
+            return "fail", string.format("no faster than walking: %.2f and %.2f s a tile", t.ran, t.walked)
         end
         return result, text
     end },
     { name = "out of the world and back, the same", limit = 6, check = function(t, seconds)
         if not t.record then
-            t.bodies, t.before = RemainNative.count(), T.Save.outline(t.npc.body)
+            t.bodies, t.before, t.belt = RemainNative.count(), T.Save.outline(t.npc.body), belt(t.npc.body)
             t.record = T.People.store(t.npc, "self-test")
             if not t.record then return "fail", "could not be packed" end
             t.record.waits = true
@@ -104,28 +160,191 @@ local STEPS = {
                 return "fail", string.format("bodies: %d before, %d without it, %d after", t.bodies, without, RemainNative.count())
             end
             if after ~= t.before then return "fail", "was: " .. t.before .. "; is: " .. after end
+            if belt(t.npc.body) ~= t.belt then return "fail", "on the belt was: " .. t.belt .. "; is: " .. belt(t.npc.body) end
             return nil
         end
         if seconds < 2.5 then return nil end
         if RemainNative.updates(t.npc.body) < 20 or RemainNative.draws(t.npc.body) < 20 then return "fail", RemainNative.describe(t.npc.body) end
         return "ok", string.format("%.0f KB", RemainNative.packedBytes(t.record.body) / 1024)
     end },
+    { name = "two of them fight", limit = 45, check = function(t, seconds)
+        if not t.other then
+            local b = t.npc.body
+            local square = squareAround(b:getX(), b:getY(), t.z, { 2, 5 }, t.room)
+            if not square then return "skip", "no free ground for another one" end
+            t.other = T.People.spawn(square)
+            if not t.other then return "fail", tostring(RemainNative.lastError()) end
+            t.other.test = true
+            noGun(t.other)
+            T.People.fight(t.npc, t.other.body, "told to")
+            return nil
+        end
+        if seconds < 1 then return nil end
+        -- Both must hurt the other: the one told to, and the one who only strikes back
+        local all, text = true, {}
+        for _, npc in ipairs({ t.npc, t.other }) do
+            local health = npc.body:getBodyDamage():getOverallBodyHealth()
+            npc.least = math.min(npc.least or 100, health)
+            if npc.least > 99.5 then all = false elseif not npc.body:isDead() and health < S.WEAK then mend(npc) end
+            table.insert(text, string.format("%s: %s, health down to %.0f", npc.name, blows(npc), npc.least))
+        end
+        text = table.concat(text, "; ")
+        if t.other.body:isDead() and not all then return "fail", "one is dead and never struck back. " .. text end
+        if not all then return nil, text end
+        for _, npc in ipairs({ t.npc, t.other }) do
+            T.People.hold(npc)
+            npc.struckBy = nil
+            mend(npc)
+        end
+        return "ok", string.format("%s; %.0f s", text, seconds)
+    end },
+    { name = "one who is killed leaves a body with things", limit = 20, check = function(t)
+        if not t.other then return "skip", "there was no other one" end
+        if not t.killed then
+            t.killed, t.things = true, t.other.body:getInventory():getItems():size()
+            t.fell = { x = math.floor(t.other.body:getX()), y = math.floor(t.other.body:getY()) }
+            if not t.other.body:isDead() then t.other.body:Kill(t.npc.body) end
+            return nil
+        end
+        if RemainNative.isBody(t.other.body) then return nil end
+        for x = t.fell.x - 2, t.fell.x + 2 do
+            for y = t.fell.y - 2, t.fell.y + 2 do
+                local square = getCell():getGridSquare(x, y, t.z)
+                local corpse = square and square:getDeadBody()
+                if corpse then
+                    local left = corpse:getContainer() and corpse:getContainer():getItems():size() or 0
+                    square:removeCorpse(corpse, false)
+                    return left > 0 and "ok" or "fail", string.format("%d things, %d when alive", left, t.things)
+                end
+            end
+        end
+        return nil
+    end },
+    { name = "it kills a zombie", limit = 60, check = function(t, seconds)
+        local body = t.npc.body
+        if not t.prey then
+            t.prey = zombieNear(t, body)
+            if not t.prey then return "skip", "no zombie could be made" end
+            t.sofar = { RemainNative.strikes(body), RemainNative.landed(body) }
+            T.People.fight(t.npc, t.prey, "told to")
+            return nil
+        end
+        local text = string.format("%d strikes, %d came through", RemainNative.strikes(body) - t.sofar[1], RemainNative.landed(body) - t.sofar[2])
+        if not body:isDead() and body:getBodyDamage():getOverallBodyHealth() < S.WEAK then mend(t.npc) end
+        if not t.prey:isDead() then return nil, text end
+        if t.npc.order.kind == "fight" then return nil, text end      -- it has yet to see that
+        mend(t.npc)
+        return "ok", string.format("%s, %.0f s", text, seconds)
+    end },
+    { name = "its weapon breaks and it fights on", limit = 75, check = function(t, seconds)
+        local body = t.npc.body
+        if not t.second then
+            local item = body:getPrimaryHandItem()
+            if not item then return "skip", "empty hands" end
+            t.second = zombieNear(t, body)
+            if not t.second then return "skip", "no zombie could be made" end
+            t.broke = item:getType()
+            RemainNative.wear(body, 0)
+            if not item:isBroken() then return "fail", t.broke .. " did not break" end
+            t.sofar = { RemainNative.strikes(body), RemainNative.landed(body) }
+            T.People.fight(t.npc, t.second, "told to")
+            return nil
+        end
+        local hand = body:getPrimaryHandItem()
+        local text = string.format("%s broke, in hand %s, %d strikes, %d came through", t.broke, hand and hand:getType() or "nothing",
+            RemainNative.strikes(body) - t.sofar[1], RemainNative.landed(body) - t.sofar[2])
+        if not body:isDead() and body:getBodyDamage():getOverallBodyHealth() < S.WEAK then mend(t.npc) end
+        if t.npc.order.gaveUp then return "fail", "gave up. " .. text end
+        if not t.second:isDead() or t.npc.order.kind == "fight" then return nil, text end
+        mend(t.npc)
+        if hand and hand:isBroken() then return "fail", "holds on to what is broken. " .. text end
+        return "ok", string.format("%s, %.0f s", text, seconds)
+    end },
+    { name = "it draws another weapon when its own breaks", limit = 15, check = function(t, seconds)
+        local body = t.npc.body
+        if not t.spare then
+            disarm(t.npc)
+            local first = instanceItem("Base.Hammer")
+            t.spare = instanceItem("Base.HuntingKnife")
+            body:getInventory():AddItem(first)
+            RemainNative.equip(body, first, false)
+            body:getInventory():AddItem(t.spare)
+            t.hangs = T.Arms.hang(body, t.spare) or "among the things"
+            RemainNative.wear(body, 0)
+            return nil
+        end
+        local hand = body:getPrimaryHandItem()
+        if hand ~= t.spare then return nil, "in hand " .. (hand and hand:getType() or "nothing") .. ", the other one: " .. t.hangs end
+        if body:isAttachedItem(hand) then return "fail", "in the hand and still on the belt" end
+        return "ok", string.format("%s, %.1f s", t.hangs, seconds)
+    end },
+    { name = "it picks up a weapon", limit = 25, check = function(t, seconds)
+        local body = t.npc.body
+        if not t.lying then
+            disarm(t.npc)
+            local square = squareAround(body:getX(), body:getY(), t.z, { 2, 3 }, t.room)
+            if not square then return "skip", "no free ground for it" end
+            t.lying = square:AddWorldInventoryItem("Base.HandAxe", 0.5, 0.5, 0)
+            t.npc.mayTake = t.lying
+            return nil
+        end
+        if body:getPrimaryHandItem() ~= t.lying then return nil, tostring(t.npc.state) .. (t.lying:getWorldItem() and ", it still lies there" or "") end
+        return "ok", string.format("%.1f s", seconds)
+    end },
+    { name = "it shoots a zombie", limit = 60, check = function(t, seconds)
+        local body = t.npc.body
+        if not t.mark then
+            disarm(t.npc)
+            t.mark = zombieNear(t, body, S.TARGET)
+            if not t.mark then return "skip", "no free ground for a zombie" end
+            t.gun = T.Look.giveGun(t.npc, "Base.Pistol")
+            if not t.gun then return "fail", "there is no Base.Pistol" end
+            t.gun:setCurrentAmmoCount(t.gun:getMaxAmmo())
+            t.rounds, t.whole = T.Guns.rounds(t.gun), t.mark:getHealth()
+            T.People.fight(t.npc, t.mark, "told to")
+            return nil
+        end
+        local shots = t.rounds - T.Guns.rounds(t.gun)
+        local text = string.format("%d rounds of %d gone, %s", shots, t.rounds, T.Guns.describe(t.gun))
+        if not body:isDead() and body:getBodyDamage():getOverallBodyHealth() < S.WEAK then mend(t.npc) end
+        if not t.mark:isDead() or t.npc.order.kind == "fight" then return nil, text end
+        mend(t.npc)
+        if body:getPrimaryHandItem() ~= t.gun then return "fail", "the gun is not in its hand. " .. text end
+        if shots <= 0 then return "fail", "it did not shoot. " .. text end
+        return "ok", string.format("%s, %.0f s", text, seconds)
+    end },
+    { name = "it loads its gun", limit = 25, check = function(t, seconds)
+        if not t.gun then return "skip", "there was no gun" end
+        if not t.emptied then
+            t.emptied = true
+            t.gun:setCurrentAmmoCount(0)
+            t.gun:setRoundChambered(false)
+            t.gun:setContainsClip(true)
+            local magazine = instanceItem(t.gun:getMagazineType())
+            magazine:setCurrentAmmoCount(9)
+            t.npc.body:getInventory():AddItem(magazine)
+            return nil
+        end
+        local text = T.Guns.describe(t.gun)
+        if T.Guns.loading(t.npc) or not ISReloadWeaponAction.canShoot(t.npc.body, t.gun) then return nil, text end
+        disarm(t.npc)
+        return "ok", string.format("%s, %.1f s", text, seconds)
+    end },
     { name = "a zombie notices it", limit = 25, late = "skip", check = function(t)
         local body = t.npc.body
-        if t.npc.chasers > 0 then return "ok", RemainNative.threats(body, 14) end     -- one from around here will do
+        if RemainNative.look(body, 14) > 0 then return "ok", RemainNative.threats(body, 14) end     -- one from around here will do
         if not t.zombie then
-            local square = squareAround(body:getX(), body:getY(), t.z, S.ZOMBIE, t.room, function(x, y)
-                return (x - t.x) * (x - t.x) + (y - t.y) * (y - t.y)       -- away from the player
-            end)
-            local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
-            if not made or made:size() == 0 then return "skip", "no zombie could be made" end
-            t.zombie = made:get(0)
+            t.zombie = zombieNear(t, body)
+            if not t.zombie then return "skip", "no zombie could be made" end
             body:faceThisObject(t.zombie)
             return nil
         end
         if t.zombie:getTarget() == body then return "ok", RemainNative.threats(body, 14) end
         if t.zombie:getTarget() == getSpecificPlayer(0) then return "skip", "it went for the player instead" end
         if t.zombie:isUseless() then return "skip", "it is asleep by the will of another mod" end
+        -- With its back to somebody no zombie ever notices them (IsoZombie.spotted), and it is made facing anywhere
+        t.zombie:faceThisObject(body)
+        if not T.People.busy(t.npc) then body:faceThisObject(t.zombie) end
         return nil
     end },
     { name = "nobody was taken for the player", limit = 2, check = function()
@@ -147,15 +366,25 @@ local STEPS = {
 }
 
 local function clean(t)
+    local left = t.lying and t.lying:getWorldItem()
+    if left and left:getSquare() then
+        left:getSquare():transmitRemoveItemFromSquare(left)
+        left:removeFromWorld()
+        left:removeFromSquare()
+    end
     if t.record then
         for i = #T.Save.stored, 1, -1 do
             if T.Save.stored[i] == t.record then table.remove(T.Save.stored, i) end
         end
     end
-    if t.npc and not t.npc.removed and RemainNative.isBody(t.npc.body) then T.People.remove(t.npc, "end of the self-test") end
-    if t.zombie and not t.zombie:isDead() then
-        t.zombie:removeFromWorld()
-        t.zombie:removeFromSquare()
+    for _, npc in ipairs({ t.npc or t.other, t.other }) do
+        if not npc.removed and RemainNative.isBody(npc.body) then T.People.remove(npc, "end of the self-test") end
+    end
+    for _, zombie in pairs({ first = t.prey, second = t.second, third = t.zombie, fourth = t.mark }) do
+        if not zombie:isDead() then
+            zombie:removeFromWorld()
+            zombie:removeFromSquare()
+        end
     end
 end
 
@@ -206,7 +435,7 @@ function S.tick()
     local good, result, text = pcall(step.check, t, t.seconds)
     if not good then result, text = "fail", "ERROR " .. tostring(result) end
     if not result and t.seconds > step.limit then
-        result, text = step.late or "fail", string.format("not within %d s", step.limit)
+        result, text = step.late or "fail", string.format("not within %d s%s", step.limit, text and ". " .. text or "")
     end
     if not result then return end
     t[result] = t[result] + 1
