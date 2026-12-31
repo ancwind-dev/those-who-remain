@@ -1,9 +1,9 @@
 name=Those Who Remain
 id=ThoseWhoRemain
 author=anchorwind
-modversion=0.2.1
+modversion=0.3.0
 versionMin=42.23
-description=Prototype: the body of a survivor NPC that can fight hand to hand and with guns. Debug menu only, single player only. Requires ZombieBuddy.
+description=Prototype: the body of a survivor NPC that can fight hand to hand and with guns, and defends itself against zombies. Debug menu only, single player only. Requires ZombieBuddy.
 tags=Build 42
 require=\ZombieBuddy
 javaJarFile=media/java/client/ThoseWhoRemain.jar

@@ -1,5 +1,5 @@
 -- The body tests itself: one button in the debug window, a minute or two, and the journal says what works and what does
--- not ("test ok", "PROBLEM test"). It makes two NPCs and one zombie near the player and takes them away again; none is
+-- not ("test ok", "PROBLEM test"). It makes two NPCs and a few zombies, one after the other, near the player and takes them away again; none is
 -- ever written to the save. Best outside, on open ground, with no zombies about.
 
 require "ThoseWhoRemain/People"
@@ -10,6 +10,10 @@ local S = {
     ZOMBIE = { 2.5, 4 },    -- close, and the body looks its way: further off it is a matter of luck
     WEAK = 60,              -- below this health it is mended in the middle of a fight
     TARGET = { 4, 6 },      -- for the gun
+    BRAVE = 3,              -- dares so many times as much as usual ...
+    TIMID = 0.1,            -- ... or as little
+    NOTICE = 25,            -- s: a zombie that has not noticed anybody by now is of no use
+    AWAY = 5,
     FASTER = 0.85,          -- a run takes no more than this part of the time of the walk, for each tile
 }
 T.SelfTest = S
@@ -58,6 +62,22 @@ local function zombieNear(t, body, range)
     end)
     local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
     return made and made:size() > 0 and made:get(0) or nil
+end
+
+-- With its back to somebody no zombie ever notices them. "skip" when it is of no use for the test
+local function lure(zombie, body)
+    local target = zombie:getTarget()
+    if target == body then return nil end
+    if target == getSpecificPlayer(0) then return "skip", "it went for the player instead" end
+    if zombie:isUseless() then return "skip", "it is asleep by the will of another mod" end
+    zombie:faceThisObject(body)
+    return nil
+end
+
+local function takeAway(zombie)
+    if zombie:isDead() then return end
+    zombie:removeFromWorld()
+    zombie:removeFromSquare()
 end
 
 -- Nobody is to die of a test
@@ -330,6 +350,67 @@ local STEPS = {
         disarm(t.npc)
         return "ok", string.format("%s, %.1f s", text, seconds)
     end },
+    { name = "it defends itself against a zombie, without an order", limit = 60, check = function(t, seconds)
+        local npc, body = t.npc, t.npc.body
+        if not t.comer then
+            local hammer = instanceItem("Base.Hammer")
+            body:getInventory():AddItem(hammer)
+            RemainNative.equip(body, hammer, false)
+            T.People.hold(npc)
+            t.comer = zombieNear(t, body, S.TARGET)
+            if not t.comer then return "skip", "no free ground for a zombie" end
+            npc.wits, npc.nerve = true, S.BRAVE
+            return nil
+        end
+        local text = T.Head.describe(npc)
+        t.defends = t.defends or npc.order.kind == "fight"
+        if not body:isDead() and body:getBodyDamage():getOverallBodyHealth() < S.WEAK then mend(npc) end
+        if not t.comer:isDead() then
+            local result, why = lure(t.comer, body)
+            if result and not t.defends or not t.defends and seconds > S.NOTICE then
+                npc.wits, npc.nerve = nil, nil
+                takeAway(t.comer)
+                return "skip", why or "the zombie did not notice it"
+            end
+            return nil, text
+        end
+        if npc.order.kind == "fight" then return nil, text end
+        npc.wits, npc.nerve = nil, nil
+        T.People.hold(npc)
+        mend(npc)
+        if not t.defends then return "skip", "somebody else killed the zombie" end
+        return "ok", string.format("%.0f s", seconds)
+    end },
+    { name = "it gets away from one it does not dare to fight", limit = 40, check = function(t, seconds)
+        local npc, body = t.npc, t.npc.body
+        local function done(result, why)
+            npc.wits, npc.nerve = nil, nil
+            T.People.setPace(npc, "walk")
+            T.People.hold(npc)
+            mend(npc)
+            takeAway(t.hunter)
+            return result, why
+        end
+        if not t.hunter then
+            t.hunter = zombieNear(t, body, S.TARGET)
+            if not t.hunter then return "skip", "no free ground for a zombie" end
+            t.hunter:doShambler()
+            npc.wits, npc.nerve = true, S.TIMID
+            return nil
+        end
+        if npc.order.kind == "flee" and not t.fled then t.fled = { x = body:getX(), y = body:getY() } end
+        if not t.fled then
+            local result, why = lure(t.hunter, body)
+            if result or seconds > S.NOTICE then return done("skip", why or "the zombie did not notice it") end
+            return nil, T.Head.describe(npc)
+        end
+        local far = T.People.distance(body, t.fled.x, t.fled.y)
+        local gap = T.People.distance(body, t.hunter:getX(), t.hunter:getY())
+        local text = string.format("%.1f tiles away from there, %.1f from the zombie", far, gap)
+        if npc.order.kind == "fight" then return done("fail", "it fights after all. " .. text) end
+        if far < S.AWAY then return nil, text end
+        return done("ok", string.format("%s, %.1f s", text, seconds))
+    end },
     { name = "a zombie notices it", limit = 25, late = "skip", check = function(t)
         local body = t.npc.body
         if RemainNative.look(body, 14) > 0 then return "ok", RemainNative.threats(body, 14) end     -- one from around here will do
@@ -372,20 +453,14 @@ local function clean(t)
         left:removeFromWorld()
         left:removeFromSquare()
     end
-    if t.record then
-        for i = #T.Save.stored, 1, -1 do
-            if T.Save.stored[i] == t.record then table.remove(T.Save.stored, i) end
-        end
+    -- Those on their way back, and one that got too far from the player
+    for i = #T.Save.stored, 1, -1 do
+        if T.Save.stored[i].test then table.remove(T.Save.stored, i) end
     end
     for _, npc in ipairs({ t.npc or t.other, t.other }) do
         if not npc.removed and RemainNative.isBody(npc.body) then T.People.remove(npc, "end of the self-test") end
     end
-    for _, zombie in pairs({ first = t.prey, second = t.second, third = t.zombie, fourth = t.mark }) do
-        if not zombie:isDead() then
-            zombie:removeFromWorld()
-            zombie:removeFromSquare()
-        end
-    end
+    for _, zombie in pairs({ first = t.prey, second = t.second, third = t.zombie, fourth = t.mark, fifth = t.comer, sixth = t.hunter }) do takeAway(zombie) end
 end
 
 local function finish(t, why)

@@ -38,6 +38,7 @@ end
 -- Everything about an NPC that can be written down. What is measured in this session's milliseconds is left out.
 local function record(npc)
     local body, o = npc.body, npc.order
+    while o.after or o.before do o = o.after or o.before end        -- what it was told, not what came in between
     local packed = RemainNative.pack(body)
     if not packed then
         if not npc.packTold then T.log("PROBLEM cannot be saved: " .. tostring(RemainNative.lastError()), npc) end

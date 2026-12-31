@@ -5,7 +5,7 @@
 -- wears out: one that is nearly done is spared, and when it breaks the fight goes on with what is left in the hands.
 -- Here it is decided a few times a second what to do. The stance itself, every step and the blow are carried out in Java
 -- (Fight.java) by the game's rules: whom a blow hits, what it does and what it costs is the game's business.
--- Whether to fight at all is for the head (step 3 of the roadmap): so far by order, or when somebody has struck first.
+-- Whether to fight at all is for the head (Head.lua): by order, when somebody has struck first, or when zombies come for it.
 
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Arms"
@@ -120,6 +120,15 @@ end
 
 function F.order(foe)
     return { kind = "fight", foe = foe, name = F.nameOf(foe), reel = 0, pause = 0, rest = 0, on = 0, side = 0, hits = 0, blows = 0 }
+end
+
+-- The same fight goes on with another one: the weapon stays raised
+function F.turn(npc, foe)
+    local o = npc.order
+    o.foe, o.name = foe, F.nameOf(foe)
+    o.low, o.tight, o.fallAt, o.backAt, o.sightAt, o.trigger, o.waitAt = nil, nil, nil, nil, nil, nil, nil
+    o.x, o.tried, o.nextLook, o.waitUntil = nil, nil, nil, nil
+    if o.stance then RemainNative.stance(npc.body, foe) end
 end
 
 -- How it went, in words
@@ -294,6 +303,19 @@ local function breath(npc, o, now)
     T.note(npc, "out of breath: keeping away for " .. F.REST / 1000 .. " s")
 end
 
+-- In self-defence nobody runs up to a zombie: it comes by itself. "near", "over", or nil: it lies there, on to it
+local function await(npc, o, now, gap, stands, halt)
+    local waits, why = T.Head.awaits(npc, now, gap, stands)
+    if not waits then return nil end
+    if waits == "over" then
+        T.log(why .. ". " .. F.score(npc, o, now), npc)
+        return "over"
+    end
+    if T.People.busy(npc) then halt(npc) end
+    if not npc.loading then npc.body:faceThisObject(o.foe) end
+    return "near"
+end
+
 -- "over", "near" (all is done for now), "fetch": there is a weapon to be picked up first (Arms.fetch), or "far": the way
 -- to order.x, order.y, order.z is to be walked.
 -- halt stops the feet and lowers the weapon
@@ -316,6 +338,10 @@ function F.step(npc, now, halt)
         halt(npc)
         return "near"
     end
+    if o.wary and T.Head.over(npc, now, T.People.distance(body, foe:getX(), foe:getY())) then
+        T.log(o.name .. " is no longer after me. " .. F.score(npc, o, now), npc)
+        return "over"
+    end
     breath(npc, o, now)
     local gap, stands = T.People.distance(body, foe:getX(), foe:getY()), RemainNative.posture(foe) == "stands"
     local arms = T.Arms.draw(npc, now, gap, stands)
@@ -332,6 +358,8 @@ function F.step(npc, now, halt)
     if not arms and stands and gun and T.Guns.good(npc, gun, now) then
         if T.Guns.step(npc, o, gun, now, gap, setStance, halt, cornered) then return "near" end
         setStance(npc, o, false)
+        local waits = o.wary and await(npc, o, now, gap, stands, halt)
+        if waits then return waits end
         if npc.pace ~= "run" then T.People.setPace(npc, "run") end
         return "far"
     end
@@ -347,6 +375,8 @@ function F.step(npc, now, halt)
         return "near"
     end
     setStance(npc, o, false)
+    local waits = o.wary and await(npc, o, now, gap, stands, halt)
+    if waits then return waits end
     local pace = now < o.rest and "walk" or "run"
     if npc.pace ~= pace then T.People.setPace(npc, pace) end
     return "far"
@@ -385,6 +415,12 @@ Events.OnWeaponHitCharacter.Add(function(from, to, weapon, damage)
         if hurt.order.kind == "fight" then
             hurt.order.blows = hurt.order.blows + 1
             hurt.order.struck = true
+            -- By a human while it has a zombie to deal with: that one next
+            local o = hurt.order
+            if from and from ~= to and from ~= o.foe and instanceof(o.foe, "IsoZombie") and not instanceof(from, "IsoZombie")
+                    and not (o.before and o.before.foe == from) then
+                o.before = { kind = "fight", foe = from, before = o.before }
+            end
         elseif from and from ~= to and not to:isDead() then
             hurt.struckBy = from        -- strikes back at its next thought
         end

@@ -18,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 12;
+    public static final int API_VERSION = 13;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -188,6 +188,11 @@ public final class RemainNative {
     /** So many zombies on their feet are this close. */
     public static double standing(IsoPlayer body, double radius) {
         return Sight.standing(body, radius);
+    }
+
+    /** The zombies it sees or hears itself, up to so far away: a list of { z, gap, me, speed, stands }, see Sight.noticed. */
+    public static KahluaTable noticed(IsoPlayer body, double radius) {
+        return Sight.noticed(Bodies.npc(body), body, radius);
     }
 
     /** Pain in hands and arms: weakens a weapon, not a stomp. */

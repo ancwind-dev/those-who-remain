@@ -119,7 +119,8 @@ end
 Perks = { Fitness = "Fitness", Strength = "Strength", Nimble = "Nimble", Axe = "Axe", Blunt = "Blunt", SmallBlunt = "SmallBlunt", LongBlade = "LongBlade",
     SmallBlade = "SmallBlade", Spear = "Spear", Aiming = "Aiming", Reloading = "Reloading" }
 loot = 1.2
-function getSandboxOptions() return { getOptionByName = function(_, name) assert(name == "RangedWeaponLootNew") return { getValue = function() return loot end } end } end
+function getSandboxOptions() return { getOptionByName = function(_, name) return { getValue = function() if name == "RangedWeaponLootNew" then return loot end return lore[name:match("^ZombieLore%.(%a+)$")] end } end } end
+lore = { Strength = 2, Toughness = 4, Transmission = 1 }
 WeaponCategory = { AXE = "a", BLUNT = "b", SMALL_BLUNT = "sb", LONG_BLADE = "lb", SMALL_BLADE = "s", SPEAR = "sp" }
 MoodleType = { ENDURANCE = "breath" }
 ItemBodyLocation = { SHOES = "shoes" }
@@ -195,6 +196,7 @@ function newBody(x, y, z)
             getVoicePrefix = function() return "VoiceFemale" end, getVoiceType = function() return 1 end } end,
         getBodyDamage = function(s) return { RestoreToFullHealth = function() s.health = 100 end, getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
             getNumPartsScratched = function() return 0 end, getNumPartsBleeding = function() return 0 end, IsInfected = function() return false end } end,
+        getWeaponLevel = function(_, weapon) assert(weapon) return 0 end, faceLocationF = function(s, x, y) assert(x and y) s.looks = true end,
         getPathFindBehavior2 = function() return { pathToLocation = function() end } end, faceThisObject = function() end, Say = function(s) said = (said or 0) + 1 end }
     return b
 end
@@ -302,7 +304,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 12 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 13 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -327,6 +329,17 @@ RemainNative = {
         assert(type(foot) == "boolean")
         if (b.foe.x - b.x) ^ 2 + (b.foe.y - b.y) ^ 2 > (foot and 0.3 or 1) then return "" end
         return not headless and "head" or b.hips and "body" or "legs"
+    end,
+    -- Only while the head is being tested: everything else is about the hands and feet
+    noticed = function(b, radius)
+        local found = {}
+        for _, z in ipairs(wits and zombies or {}) do
+            local gap = math.sqrt((z.x - b.x) ^ 2 + (z.y - b.y) ^ 2)
+            if gap <= radius and not z.hidden and not asleep and (z.x >= 100) == (b.x >= 100) then
+                table.insert(found, { z = z, gap = gap, me = z.target == b, speed = z.speed or 3, stands = not z.down and not z.falls })
+            end
+        end
+        return found
     end,
     footGap = function(b) return math.sqrt((b.foe.x - b.x) ^ 2 + (b.foe.y - b.y) ^ 2) end,
     standing = function(b, radius)
@@ -376,7 +389,7 @@ function addZombiesInOutfit(x, y, z)
         getCurrentSquare = function(s) return square(math.floor(s.x), math.floor(s.y), z) end,
         getTarget = function(s) return s.target end, isUseless = function() return asleep == true end, isDead = function(s) return s.health <= 0 end,
         removeFromWorld = function(s) for i = #zombies, 1, -1 do if zombies[i] == s then table.remove(zombies, i) end end end, removeFromSquare = function() end,
-        faceThisObject = function(s) s.faces = true end, doSprinter = function() end }
+        faceThisObject = function(s) s.faces = true end, doSprinter = function(s) s.speed = 1 end, doShambler = function(s) s.speed = 3 end }
     table.insert(zombies, zombie)
     return list({ zombie })
 end
@@ -455,6 +468,12 @@ function tick(times)
             for _, n in pairs(live) do n.updates, n.draws = n.updates + 1, n.draws + 1 end
             for _, z in ipairs(zombies) do
                 for b in pairs(live) do if not blind and not z.target then z.target = b end end
+                local at = z.target
+                if wits and at and not z.down and not z.stuck and (z.x >= 100) == (at.x >= 100) then
+                    local dx, dy = at.x - z.x, at.y - z.y
+                    local far, step = math.sqrt(dx * dx + dy * dy), z.speed == 1 and 0.1 or 0.02
+                    if far > 0.7 then z.x, z.y = z.x + dx / far * step, z.y + dy / far * step end
+                end
             end
         end
         fire("OnTick")

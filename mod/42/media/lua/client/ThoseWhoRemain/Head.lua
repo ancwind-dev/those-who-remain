@@ -1,0 +1,367 @@
+-- The head, its first part: zombies. An NPC knows only those it sees or hears itself (RemainNative.noticed) and remembers
+-- them for a few seconds. From those that are after it, how fast they are and how near, it reckons how dangerous things are;
+-- from its weapon, skill, wounds, breath, nature and the rules of this world how much it dares to take on. Then it lets them
+-- come and fights the most dangerous one first, or it gets away before they are here, and goes on afterwards with what it
+-- was doing. It is wrong at times, as people are: it does not know what is behind the corner.
+-- Zombies that are not after it are left alone. How to fight and how to walk: Fight.lua, People.lua.
+
+require "ThoseWhoRemain/Journal"
+require "ThoseWhoRemain/Arms"
+require "ThoseWhoRemain/Guns"
+
+local T = ThoseWhoRemain
+local H = {
+    LOOK_MS = 300,
+    LOOK_TILES = 16,
+    MEMORY = 5000,          -- ms: no longer than this it reckons with one it does not see or hear any more ...
+    WANTS = 3000,           -- ... or has seen turning away
+    -- How dangerous one is, by the speed the game gives it: 1 runs, 2 fast, 3 slow
+    WEIGHT = { 1.6, 1, 0.7 },
+    LYING = 0.3,            -- on the ground, or crawling
+    FAR = 8,                -- further away than this it counts for half
+    -- How much it dares
+    BARE = 1.1,             -- with nothing in its hands: one that walks
+    ARMED = 2.6,            -- three that walk, or one that runs
+    SKILL = 0.25,           -- for each level with this weapon
+    ROUND = 0.25,           -- for each round in the gun, up to ...
+    ROUNDS = 10,            -- ... so many
+    BREATH = { 0.95, 0.75, 0.5, 0.3 },      -- the game's levels of being out of breath
+    LEAST = 0.3,            -- wounds take away no more than down to this part
+    NERVE = { 80, 120 },    -- of a hundred: by nature one dares more than another
+    TOUGH = 0.85,           -- zombies stronger, or tougher, than normal; the other way round it is so much more:
+    WEAK = 1.15,
+    HARMLESS = 1.3,         -- a bite does not kill in this world
+    -- When to begin
+    MEET = 5,               -- tiles: a slow one is awaited from here on, weapon ready ...
+    MEET_FAST = 10,         -- ... one that runs
+    PASSING = 3.5,          -- on its way somewhere it does not stop for them before this ...
+    PASSING_FAST = 8,
+    CLOSER = 2.5,           -- in a fight with a human: so close the zombie comes first
+    LETS_COME = 6000,       -- ms: one that gets no nearer for so long cannot, or does not want to ...
+    IGNORE = 10000,         -- ... and is left alone for so long
+    STICK = 1,              -- tiles nearer another one must be to change over to it ...
+    TURN_MS = 1500,         -- ... and no more often than this
+    -- Getting away
+    OUTRUN = 6,             -- one that runs and is nearer than this will catch up: better face it
+    REFUGE = { 16, 11, 7 }, -- so far away, the farther the better
+    ROOM = 2.5,             -- keep so far from them on the way
+    CAUGHT = 1.4,           -- so near ...
+    CAUGHT_MS = 1200,       -- ... for so long: running does not help
+    STAND_MS = 8000,        -- then it fights for so long before it thinks of running again
+    STUCK_MS = 2000,
+    CHANGE_MS = 800,        -- another goal no more often than this
+    MOST_FAILS = 4,
+    CALM_MS = 10000,        -- nobody after it any more: so long until it goes back to what it was doing
+    RETREATS = 2,           -- gone back so often and driven away again ...
+    RETREATS_MS = 240000,   -- ... within this time: not once more
+}
+T.Head = H
+
+local NOBODY = { list = {}, danger = 0, courage = 0 }
+
+-- The self-test wants to decide itself, but for the steps about the head
+local function off(npc) return npc.test and not npc.wits end
+
+local function asleep(npc) return off(npc) or npc.dead end
+
+local function distance(body, x, y) return T.People.distance(body, x, y) end
+
+----- what it knows -----
+
+local function entry(npc, zombie)
+    for _, k in ipairs(npc.known or {}) do
+        if k.z == zombie then return k end
+    end
+    return nil
+end
+
+local function notice(npc, now)
+    local known = {}
+    for _, k in ipairs(npc.known or {}) do
+        if now - k.at <= H.MEMORY and not k.z:isDead() then table.insert(known, k)
+        elseif k.me then npc.lastSeen = { x = k.x, y = k.y } end
+    end
+    npc.known = known
+    for _, seen in ipairs(RemainNative.noticed(npc.body, H.LOOK_TILES)) do
+        local k = entry(npc, seen.z)
+        if not k then
+            k = { z = seen.z }
+            table.insert(known, k)
+        end
+        k.at, k.x, k.y, k.speed, k.stands = now, seen.z:getX(), seen.z:getY(), seen.speed, seen.stands
+        if seen.me then k.me, k.awayAt = true, nil else k.awayAt = k.awayAt or now end
+    end
+end
+
+-- After it. One that has turned away may look round again at once; one it does not see it takes to be coming still
+local function wants(k, now)
+    return k.me and not (k.awayAt and now - k.awayAt > H.WANTS)
+end
+
+----- how bad it is -----
+
+-- Its nature, the same after a load: out of its number
+local function nerve(npc)
+    if not npc.nerve then
+        local sum = 0
+        for i = 1, #npc.id do sum = sum + npc.id:byte(i) * i end
+        npc.nerve = (H.NERVE[1] + sum % (H.NERVE[2] - H.NERVE[1] + 1)) / 100
+    end
+    return npc.nerve
+end
+
+-- 1: worse than normal, 3: better; anything else, random too, is normal
+local function lore(name)
+    local option = getSandboxOptions():getOptionByName("ZombieLore." .. name)
+    return option and option:getValue() or 0
+end
+
+local function world()
+    local factor = 1
+    for _, name in ipairs({ "Strength", "Toughness" }) do
+        local value = lore(name)
+        factor = factor * (value == 1 and H.TOUGH or value == 3 and H.WEAK or 1)
+    end
+    return lore("Transmission") == 4 and factor * H.HARMLESS or factor
+end
+
+function H.courage(npc)
+    local body = npc.body
+    local weapon = T.Arms.inHand(body) or T.Arms.carried(body)[1]
+    local dares = weapon and H.ARMED + H.SKILL * math.max(0, body:getWeaponLevel(weapon)) or H.BARE
+    local gun = T.Guns.inHand(body) or T.Guns.carried(body)[1]
+    if gun then dares = dares + H.ROUND * math.min(H.ROUNDS, T.Guns.rounds(gun)) end
+    local health = math.max(H.LEAST, math.min(1, body:getBodyDamage():getOverallBodyHealth() * 1.25 / 100))
+    local breath = H.BREATH[body:getMoodles():getMoodleLevel(MoodleType.ENDURANCE)] or 1
+    return dares * health * breath * nerve(npc) * world()
+end
+
+-- Those after it, all together
+local function judge(npc, now)
+    local t = { list = {}, danger = 0, courage = 0 }
+    for _, k in ipairs(npc.known) do
+        k.gap = distance(npc.body, k.x, k.y)
+        if wants(k, now) and (now >= (k.ignored or 0) or k.gap < H.CLOSER) then
+            local weight = k.stands and (H.WEIGHT[k.speed] or H.WEIGHT[3]) or H.LYING
+            t.danger = t.danger + weight * (k.gap > H.FAR and 0.5 or 1)
+            table.insert(t.list, k)
+            if k.stands and (not t.near or k.gap < t.near.gap) then t.near = k end
+            if k.stands and k.speed == 1 and (not t.fast or k.gap < t.fast) then t.fast = k.gap end
+        end
+    end
+    if #t.list > 0 then t.courage = H.courage(npc) end
+    npc.threat = t
+    return t
+end
+
+local function outline(t)
+    return string.format("%d after me, danger %.1f, I dare %.1f", #t.list, t.danger, t.courage)
+end
+
+-- For the journal
+function H.describe(npc)
+    local t = npc.threat
+    return t and #t.list > 0 and outline(t) or "calm"
+end
+
+----- fight -----
+
+-- The lower the sooner: near ones, those that run, and last those on the ground
+local function urgency(k)
+    return k.gap - (k.speed == 1 and 1 or 0) + (k.stands and 0 or 2.5)
+end
+
+-- Only one it knows of at this moment
+local function worst(t, now)
+    local best
+    for _, k in ipairs(t.list) do
+        if k.at == now and (not best or urgency(k) < urgency(best)) then best = k end
+    end
+    return best
+end
+
+local function meets(k, passing)
+    if k.speed == 1 then return k.gap <= (passing and H.PASSING_FAST or H.MEET_FAST) end
+    return k.gap <= (passing and H.PASSING or H.MEET)
+end
+
+local function defend(npc, k, t)
+    T.note(npc, "I defend myself: " .. outline(t))
+    return T.People.fight(npc, k.z, "self-defence")
+end
+
+local function consider(npc, now, t)
+    local o, best = npc.order, worst(t, now)
+    if not best then return end
+    if o.kind ~= "fight" then
+        if meets(best, o.kind == "go") then defend(npc, best, t)
+        elseif o.kind == "hold" and not T.People.busy(npc) and not npc.loading then npc.body:faceThisObject(best.z) end
+        return
+    end
+    if o.foe == best.z or o.foe:isDead() then return end
+    local gap = distance(npc.body, o.foe:getX(), o.foe:getY())
+    if not instanceof(o.foe, "IsoZombie") then
+        if best.gap < H.CLOSER and best.gap < gap + 0.5 then defend(npc, best, t) end
+        return
+    end
+    if now < (o.turnAt or 0) then return end
+    local stands = RemainNative.posture(o.foe) == "stands"
+    local present = entry(npc, o.foe)
+    if urgency(best) + H.STICK > urgency({ gap = gap, stands = stands, speed = present and present.speed }) then return end
+    if not o.wary then return defend(npc, best, t) end
+    o.turnAt = now + H.TURN_MS
+    T.Fight.turn(npc, best.z)
+    T.note(npc, string.format("another one is more urgent, %.1f tiles away", best.gap))
+end
+
+-- One it awaits. True: let it come; "over": it does not want to or cannot; nil: up to it and make an end of it
+function H.awaits(npc, now, gap, stands)
+    local o = npc.order
+    local k = entry(npc, o.foe)
+    if not stands then return nil end
+    if not o.waitAt or gap < o.waitGap - 0.5 then o.waitAt, o.waitGap = now, gap end
+    if now - o.waitAt <= H.LETS_COME then return true end
+    if k then k.ignored = now + H.IGNORE end
+    return "over", "it does not come any nearer"
+end
+
+-- In self-defence: has it lost interest, or got lost?
+function H.over(npc, now, gap)
+    local k = entry(npc, npc.order.foe)
+    return gap > 2 and (not k or not wants(k, now))
+end
+
+----- or get away -----
+
+local function scared(npc, now, t)
+    if t.danger <= t.courage or now < (npc.standUntil or 0) then return false end
+    if t.fast and t.fast < H.OUTRUN then
+        npc.standUntil = now + H.STAND_MS
+        T.log("too many of them, and too fast to run from: " .. outline(t), npc)
+        return false
+    end
+    return true
+end
+
+-- How close the straight way from here to there passes by it
+local function passes(body, x, y, k)
+    local fx, fy = body:getX(), body:getY()
+    local dx, dy = x - fx, y - fy
+    local along = ((k.x - fx) * dx + (k.y - fy) * dy) / math.max(0.01, dx * dx + dy * dy)
+    along = math.max(0, math.min(1, along))
+    local px, py = fx + dx * along - k.x, fy + dy * along - k.y
+    return math.sqrt(px * px + py * py)
+end
+
+-- The best place around to run to: far from all of them, and not past them
+local function refuge(npc)
+    local body, o = npc.body, npc.order
+    local here, z = body:getCurrentSquare(), math.floor(body:getZ())
+    local best, bestScore
+    if not here then return nil end
+    for i = 0, 15 do
+        local angle = i * math.pi / 8
+        for _, tiles in ipairs(H.REFUGE) do
+            local square = getCell():getGridSquare(math.floor(body:getX() + math.cos(angle) * tiles), math.floor(body:getY() + math.sin(angle) * tiles), z)
+            if square and square:isFree(false) then
+                local x, y = square:getX() + 0.5, square:getY() + 0.5
+                local score, least = square:getRoom() == here:getRoom() and 0 or -3, 100
+                for _, k in ipairs(npc.known) do
+                    local dx, dy = x - k.x, y - k.y
+                    least = math.min(least, math.sqrt(dx * dx + dy * dy))
+                    score = score - 6 * math.max(0, H.ROOM - passes(body, x, y, k))
+                end
+                for _, bad in ipairs(o.bad) do
+                    if math.abs(bad.x - x) + math.abs(bad.y - y) < 5 then score = score - 20 end
+                end
+                score = score + least
+                if not best or score > bestScore then best, bestScore = square, score end
+            end
+        end
+    end
+    return best
+end
+
+local function spoiled(npc, o)
+    local mine = distance(npc.body, o.x + 0.5, o.y + 0.5)
+    for _, k in ipairs(npc.known) do
+        local dx, dy = o.x + 0.5 - k.x, o.y + 0.5 - k.y
+        if math.sqrt(dx * dx + dy * dy) < math.min(mine, 4) then return true end
+    end
+    return false
+end
+
+local function stand(npc, now, t, why)
+    npc.standUntil = now + H.STAND_MS
+    T.log("no more running, " .. why .. ": " .. outline(t), npc)
+    local k = t.near or t.list[1]
+    if not T.People.fight(npc, k.z, "self-defence") then T.People.calm(npc, now) end
+end
+
+-- Got away: is there anybody coming after it?
+function H.lookBack(npc)
+    local last = npc.lastSeen
+    if last then npc.body:faceLocationF(last.x, last.y) end
+end
+
+-- One thought on the run. The way itself: People.lua
+function H.run(npc, now)
+    local P, body, o, t = T.People, npc.body, npc.order, npc.threat or NOBODY
+    if P.inBlow(body) then return end
+    if #t.list == 0 then return P.calm(npc, now) end
+    if t.near and distance(body, t.near.z:getX(), t.near.z:getY()) < H.CAUGHT then
+        o.caughtAt = o.caughtAt or now
+        if now - o.caughtAt > H.CAUGHT_MS then return stand(npc, now, t, "they are upon me") end
+    else
+        o.caughtAt = nil
+    end
+    local busy = P.busy(npc)
+    local there = o.x and distance(body, o.x + 0.5, o.y + 0.5) < 1.5
+    if o.x and not there and (npc.action and not busy or busy and npc.moved and now - npc.moved.at > H.STUCK_MS) then
+        table.insert(o.bad, { x = o.x + 0.5, y = o.y + 0.5 })
+        T.note(npc, string.format("no getting away to %d,%d", o.x, o.y))
+        P.halt(npc)
+        o.x, busy = nil, false
+        if #o.bad >= H.MOST_FAILS then return stand(npc, now, t, "I do not get away") end
+    end
+    if not o.x or there or now >= (o.changeAt or 0) and spoiled(npc, o) then
+        local square = refuge(npc)
+        if not square then return stand(npc, now, t, "there is nowhere to go") end
+        o.x, o.y, o.z, o.changeAt = square:getX(), square:getY(), square:getZ(), now + H.CHANGE_MS
+        busy = false
+        T.note(npc, string.format("away from here, to %d,%d", o.x, o.y))
+    end
+    local pace = (t.fast or t.near and t.near.gap < 6) and "sprint" or "run"
+    if npc.pace ~= pace then P.setPace(npc, pace) end
+    if not busy then
+        local square = getCell():getGridSquare(o.x, o.y, o.z)
+        if square then P.walk(npc, square) else o.x = nil end
+    end
+end
+
+----- thinking -----
+
+-- A few times a second: may give a new order
+function H.step(npc, now)
+    if asleep(npc) or now < (npc.nextMind or 0) then return end
+    npc.nextMind = now + H.LOOK_MS
+    notice(npc, now)
+    local t = judge(npc, now)
+    if #t.list == 0 or npc.order.kind == "flee" or T.People.inBlow(npc.body) then return end
+    if scared(npc, now, t) then return T.People.flee(npc, now, outline(t)) end
+    consider(npc, now, t)
+end
+
+-- A fight is over: is there another one to be dealt with first? True: there is a new order
+function H.next(npc, now)
+    if asleep(npc) then return false end
+    notice(npc, now)
+    local t = judge(npc, now)
+    if #t.list == 0 then return false end
+    if scared(npc, now, t) then
+        T.People.flee(npc, now, outline(t))
+        return true
+    end
+    local best = worst(t, now)
+    return best ~= nil and meets(best) and defend(npc, best, t)
+end

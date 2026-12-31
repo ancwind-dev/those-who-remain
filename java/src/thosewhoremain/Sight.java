@@ -1,10 +1,13 @@
 package thosewhoremain;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import se.krka.kahlua.vm.KahluaTable;
+import zombie.Lua.LuaManager;
 import zombie.SandboxOptions;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
@@ -29,6 +32,10 @@ final class Sight {
     private static final long VIEW_MS = 200;
     /** A zombie that wants somebody else is written about only this close. */
     private static final double CLOSE_TILES = 4;
+    /** One that is after somebody groans and stamps: heard so near without being seen, and a running one from further away. */
+    private static final double HEARD_TILES = 4, HEARD_RUNNING_TILES = 8;
+
+    private static final Field LUMA = eased("lumaInvertedLerp"), WIDTH = eased("visionConeLerp");
 
     private Sight() {}
 
@@ -60,18 +67,85 @@ final class Sight {
             }
         }
         if (n.inView.isEmpty()) return;
-        double cone = -LightingJNI.calculateVisionCone(body);
+        double cone = n.cone = cone(n, body);
         double near = body.getDetectionRange();
         for (IsoZombie z : n.inView) {
             if (z.isDead() || z.getCurrentSquare() == null) continue;
-            double dx = z.getX() - body.getX();
-            double dy = z.getY() - body.getY();
-            double d = Math.hypot(dx, dy);
-            if (d < near || dx * body.getForwardDirectionX() + dy * body.getForwardDirectionY() >= cone * d) {
+            if (inSight(body, z, cone, near)) {
                 body.TestZombieSpotPlayer(z);
                 Watch.shown(z);
             }
         }
+    }
+
+    /**
+     * The game eases the width of the view from frame to frame, in two values there is only one of each: the player's. Each
+     * body has its own, put in their place for the moment. (Before 0.3.0 a body looked with the player's eyes and
+     * narrowed or widened the player's view with its own light.)
+     */
+    private static double cone(Npc n, IsoPlayer body) {
+        if (LUMA == null || WIDTH == null) return -LightingJNI.calculateVisionCone(body);
+        try {
+            float luma = LUMA.getFloat(null), width = WIDTH.getFloat(null);
+            LUMA.setFloat(null, n.luma);
+            WIDTH.setFloat(null, n.width);
+            try {
+                return -LightingJNI.calculateVisionCone(body);
+            } finally {
+                n.luma = LUMA.getFloat(null);
+                n.width = WIDTH.getFloat(null);
+                LUMA.setFloat(null, luma);
+                WIDTH.setFloat(null, width);
+            }
+        } catch (IllegalAccessException e) {
+            return -LightingJNI.calculateVisionCone(body);
+        }
+    }
+
+    private static Field eased(String name) {
+        try {
+            Field f = LightingJNI.class.getDeclaredField(name);
+            f.setAccessible(true);
+            return f;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            Log.error("the game has no " + name + " any more: NPCs look with the player's eyes", e);
+            return null;
+        }
+    }
+
+    /** Before its eyes, or so near that a player would know without looking. */
+    private static boolean inSight(IsoPlayer body, IsoZombie z, double cone, double near) {
+        double dx = z.getX() - body.getX();
+        double dy = z.getY() - body.getY();
+        double d = Math.hypot(dx, dy);
+        return d < near || dx * body.getForwardDirectionX() + dy * body.getForwardDirectionY() >= cone * d;
+    }
+
+    /**
+     * The zombies the body itself knows of at this moment, for its head (Head.lua): what it sees, or hears close behind.
+     * Never one behind a wall or a shut door. A list of { z, gap, me: is after this body, speed: 1 runs, 2 fast, 3 slow, stands }.
+     */
+    static KahluaTable noticed(Npc n, IsoPlayer body, double radius) {
+        KahluaTable list = LuaManager.platform.newTable();
+        if (n == null || n.inView.isEmpty() || body.isDead() || body.getCurrentSquare() == null) return list;
+        double cone = n.cone;       // of its last update
+        double near = body.getDetectionRange();
+        int count = 0;
+        for (IsoZombie z : n.inView) {
+            if (!isEnemy(z, body)) continue;
+            double gap = Math.sqrt(distSq(z, body));
+            boolean runs = z.speedType == IsoZombie.SPEED_SPRINTER && !z.isCrawling();
+            boolean heard = z.getTarget() != null && gap < (runs ? HEARD_RUNNING_TILES : HEARD_TILES);
+            if (gap > radius || !heard && !inSight(body, z, cone, near)) continue;
+            KahluaTable one = LuaManager.platform.newTable();
+            one.rawset("z", z);
+            one.rawset("gap", gap);
+            one.rawset("me", z.getTarget() == body);
+            one.rawset("speed", (double) (z.isCrawling() ? IsoZombie.SPEED_SHAMBLER : z.speedType));
+            one.rawset("stands", Down.posture(z) == Down.STANDS);
+            list.rawset((double) ++count, one);
+        }
+        return list;
     }
 
     /**

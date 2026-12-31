@@ -620,6 +620,145 @@ check(J.problems > 0 and not journal("ERROR in state fighting"), "no errors in t
 player.health = 100
 fire("OnSave")
 
+-- The head: zombies that come for it
+do
+    wits = true
+    player.x, player.y = 60, 20
+    local H, far = T.Head, P.FAR_TILES
+    P.FAR_TILES = 500       -- it may run as far as it likes
+    local n = P.spawn(square(60, 40, 0))
+    local body = n.body
+    local hammer = instanceItem("Base.Hammer")
+    while #body.things > 0 do body:getInventory():Remove(body.things[1]) end
+    body.attached = {}
+    body:getInventory():AddItem(hammer) body.hand, body.other = hammer, nil
+    n.arms, n.guns, n.nerve = nil, nil, 1
+    body.health = 1000
+    local function zombie(dx, dy, speed)
+        local z = addZombiesInOutfit(body.x + dx, body.y + dy, 0):get(0)
+        z.speed, z.health = speed or 3, 40
+        return z
+    end
+    local function clear() while #zombies > 0 do table.remove(zombies) end n.known, n.threat, n.standUntil = nil, nil, nil end
+    local function home()
+        clear() P.hold(n) body.x, body.y = 60.5, 40.5 tick(5)
+    end
+    -- One comes: it stays where it is, lets it come, makes an end of it
+    home()
+    local z = zombie(8, 0)
+    tick(60)
+    check(n.order.kind == "hold", "still far away")
+    check(until_(function() return n.order.kind == "fight" end, 600) and n.order.foe == z and n.order.wary, "defends itself")
+    check(math.abs(body.x - 60.5) < 0.2 and z.x - body.x > 4, "without running up to it")
+    check(until_(function() return z:isDead() end, 2000) and until_(function() return n.order.kind == "hold" end, 300), "makes an end of it")
+    check(journal("self-defence") and P.distance(body, 60.5, 40.5) < P.POST_TILES + 1, "and is where it was")
+    -- One that wants somebody else is none of its business
+    home()
+    z = zombie(3, 0) z.target = player z.stuck = true
+    tick(300)
+    check(n.order.kind == "hold", "leaves others alone")
+    -- One that turns away in the middle of it
+    home()
+    z = zombie(4.5, 0) z.stuck = true
+    check(until_(function() return n.order.kind == "fight" end, 100), "ready for it")
+    z.target = player
+    check(until_(function() return n.order.kind == "hold" end, 600) and journal("is no longer after me"), "lets it go")
+    -- One that cannot get to it: not for ever, and not again at once
+    home()
+    z = zombie(4.5, 0) z.stuck = true
+    check(until_(function() return n.order.kind == "fight" end, 100), "waits for it")
+    check(until_(function() return n.order.kind == "hold" end, 900) and journal("does not come any nearer"), "waits no longer")
+    tick(300)
+    check(n.order.kind == "hold", "and does not begin again at once")
+    -- Too many: away, wait, back
+    home()
+    local crowd = {}
+    for i = 1, 6 do crowd[i] = zombie(6, i - 3) end
+    check(until_(function() return n.order.kind == "flee" end, 100) and journal("I get away from here"), "too many")
+    check(until_(function() return body.x < 50 or P.distance(body, 60, 40) > 9 end, 600), "gets away")
+    check(P.distance(body, crowd[3].x, crowd[3].y) > 9 and n.pace ~= "walk", "and not past them")
+    fire("OnSave")
+    check(disk[1].order.kind == "hold", "running away is not saved")
+    for _, c in ipairs(crowd) do c.hidden = true end
+    check(until_(function() return n.order.kind == "hold" end, 900) and journal("got away") and body.looks and n.pace == "walk", "nobody comes after it")
+    tick(300)
+    check(n.order.kind == "hold" and P.distance(body, 60.5, 40.5) > 5, "waits a while")
+    clear()
+    check(until_(function() return n.order.kind == "go" end, 900) and journal("all quiet"), "then back")
+    check(until_(function() return n.order.kind == "hold" end, 3000) and P.distance(body, 60.5, 40.5) < 2, "to where it was")
+    -- Driven away again and again: that is that
+    home() n.retreat = nil
+    P.go(n, square(80, 40, 0), "walk") tick(3)
+    local runs = 0
+    for _ = 1, H.RETREATS + 2 do
+        if n.order.kind ~= "go" then break end
+        for i = 1, 6 do zombie(5, i - 3) end
+        check(until_(function() return n.order.kind == "flee" end, 100), "away again") runs = runs + 1
+        fire("OnSave") check(disk[1].order.kind == "go" and disk[1].order.x == 80, "what it was told is saved")
+        tick(100) clear()
+        check(until_(function() return n.order.kind == "hold" end, 900), "got away") until_(function() return n.order.kind == "go" end, 1200)
+    end
+    check(runs == H.RETREATS + 1 and n.order.kind == "hold" and journal("I do not go back there"), "gives it up after " .. runs)
+    -- Those that run, and near: it faces them
+    home()
+    for i = 1, 3 do zombie(5, i - 2, 1) end
+    check(until_(function() return n.order.kind == "fight" end, 100) and journal("too fast to run from"), "no use running")
+    check(until_(function() return #zombies == 0 end, 4000) and until_(function() return n.order.kind == "hold" end, 300), "all of them, one after the other")
+    -- Nowhere to go: neither
+    home()
+    fenced = true
+    for i = 1, 6 do zombie(5, i - 3) end
+    check(until_(function() return n.order.kind == "flee" end, 100) and until_(function() return n.order.kind == "fight" end, 1500), "caught")
+    check(journal("no more running"), "says so")
+    fenced = false
+    -- On its way: only what gets in its way, and then on
+    home()
+    P.go(n, square(75, 40, 0), "walk")
+    z = zombie(7, 0)
+    tick(20) check(n.order.kind == "go", "walks on")
+    check(until_(function() return n.order.kind == "fight" end, 600) and n.order.before.kind == "go", "in its way")
+    check(until_(function() return n.order.kind == "go" end, 2000) and n.order.x == 75 and n.pace == "walk", "then on")
+    check(until_(function() return n.order.kind == "hold" end, 2000) and body.x > 74, "and gets there")
+    -- Another one is more urgent, and the stance stays
+    home()
+    z = zombie(4.5, 0) z.stuck, z.health = true, 100000
+    check(until_(function() return n.order.foe == z end, 100), "the first one")
+    local other = zombie(-2, 0) other.health = 100000
+    local since = n.order.since
+    check(until_(function() return n.order.foe == other end, 300) and n.order.since == since and journal("more urgent"), "the nearer one")
+    check(until_(function() return body.foe == other end, 200), "and strikes at it")
+    -- With a human to fight as well
+    home()
+    player.x, player.y, player.health = 65, 40.5, 100000
+    P.fight(n, player, "told to") tick(30)
+    check(n.order.foe == player, "a human first")
+    z = zombie(-2, 0)
+    check(until_(function() return n.order.foe == z end, 200) and n.order.before.foe == player, "the zombie at its back comes first")
+    check(until_(function() return n.order.foe == player end, 2000) and not n.order.wary and journal("back to the player"), "then the human again")
+    -- Struck by a human while it has a zombie to deal with
+    home()
+    z = zombie(3, 0)
+    check(until_(function() return n.order.foe == z end, 100), "a zombie")
+    fire("OnWeaponHitCharacter", player, body, hammer, 1)
+    check(n.order.foe == z, "goes on with it")
+    check(until_(function() return n.order.foe == player end, 2000), "and settles with the human then")
+    -- What it dares
+    home()
+    local whole = H.courage(n)
+    body.health = 30 check(H.courage(n) < whole * 0.5, "less when wounded") body.health = 100
+    body.tired = 3 check(H.courage(n) < whole * 0.6, "less out of breath") body.tired = nil
+    lore.Transmission = 4 check(H.courage(n) > whole, "more when a bite is only a bite") lore.Transmission = 1
+    hammer.box:Remove(hammer) body.hand = nil check(H.courage(n) < whole * 0.5, "less with nothing in its hands")
+    n.nerve = nil
+    check(H.courage(n) > 0 and n.nerve >= 0.8 and n.nerve <= 1.2, "by nature")
+    n.test = true zombie(3, 0) tick(100)
+    check(n.order.kind == "hold", "the self-test decides itself")
+    clear() P.remove(n, "test") P.FAR_TILES, wits = far, true
+    player.x, player.y, player.health = 0.5, 0.5, 100
+    fire("OnSave")
+end
+check(not journal("ERROR in state fighting") and not journal("ERROR in state getting") and not journal("Head.lua"), "no errors in the head")
+
 -- The self-test: all is well, and nothing of it stays or is written
 player.x, player.y = 0.5, 0.5
 local before = J.problems
@@ -630,7 +769,7 @@ fire("OnSave")
 check(#disk == 0, "a test body is not saved")
 check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
-check(T.SelfTest.last:find("17 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
+check(T.SelfTest.last:find("19 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
 -- ... and it finds what is wrong
 local function broken(what)

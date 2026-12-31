@@ -365,7 +365,7 @@ Events.OnTick.Add(function()
     local npc = w.chosen
     if not npc or npc.dead then return end
     highlight(npc.body:getCurrentSquare(), 0.3, 1, 0.3)
-    if npc.order.kind == "go" then
+    if npc.order.kind == "go" or npc.order.kind == "flee" and npc.order.x then
         highlight(getCell():getGridSquare(npc.order.x, npc.order.y, npc.order.z), 0.3, 0.6, 1)
     end
     if npc.entry then highlight(npc.entry.near, 1, 1, 0.3) end

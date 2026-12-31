@@ -1,10 +1,10 @@
--- Those Who Remain. Steps 1 and 2 of the roadmap: the body of a survivor NPC, and how it fights.
+-- Those Who Remain. Steps 1 to 3 of the roadmap: the body of a survivor NPC, how it fights, and its head.
 -- RemainNative is the Java side (java/src/thosewhoremain); nil when ZombieBuddy did not load our jar.
 
 ThoseWhoRemain = ThoseWhoRemain or {}
 local T = ThoseWhoRemain
 
-T.NATIVE_API = 12
+T.NATIVE_API = 13
 
 -- nil when everything needed is there, otherwise a translation key saying what is missing
 function T.problem()
