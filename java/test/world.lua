@@ -131,7 +131,8 @@ function newBody(x, y, z)
     local b = { class = "IsoPlayer", x = x, y = y, z = z, things = things, worn = worn, health = 100,
         getX = function(s) return s.x end, getY = function(s) return s.y end, getZ = function(s) return s.z end,
         isDead = function(s) return s.health <= 0 end, getCurrentSquare = function(s) return not s.gone and square(math.floor(s.x), math.floor(s.y), s.z) or nil end,
-        getCurrentActionContextStateName = function(s) return s.state or "idle" end, setVariable = function() end, getVehicle = function() return nil end,
+        getCurrentActionContextStateName = function(s) return s.state or "idle" end,
+        getCurrentStateName = function(s) return (s.swing or 0) > 0 and "SwipeStatePlayer" or "IdleState" end, setVariable = function() end, getVehicle = function() return nil end,
         getInventory = function() return inventory end, getInventoryWeight = function() return #things end, getClothingItem_Back = function() return nil end,
         getWornItems = function() return { size = function() return #worn end, getItemByIndex = function(_, i) return worn[i + 1] end } end,
         getWornItem = function(s, where) assert(where == "shoes") return not s.barefoot and {} or nil end,
@@ -175,6 +176,7 @@ ISClimbThroughWindow = atWindow("climb", 5, function(a) a.character.x = a.charac
 ISTimedActionQueue = { queues = {}, clear = function(c) current[c] = nil end, add = function(a) current[a.character] = a end,
     hasAction = function(a) return current[a.character] == a end }
 local function act(c, a)
+    if (c.swing or 0) > 0 then current[c] = nil return end      -- as the game does in every frame of a blow: SwipeStatePlayer.execute
     if not a:isValid() then current[c] = nil return end
     if not a.location then
         a.ticks = a.ticks - 1

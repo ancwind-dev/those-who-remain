@@ -298,6 +298,27 @@ local y1, y2 = addZombiesInOutfit(a.body.x + 1.5, a.body.y + 1.5, 0):get(0), add
 check(finished(prey(false), "with others about").weapon > 0, "but not among others")
 y1:removeFromWorld() y2:removeFromWorld()
 a.body.hand, a.body.pushes = whole, nil
+-- The next foe while the last blow is still going on: no walk begins before it is over, and none is counted as failed
+finished(prey(false), "before the next one")
+check(RemainNative.striking(a.body), "still in the blow")
+local far = addZombiesInOutfit(a.body.x + 8, a.body.y, 0):get(0)
+P.fight(a, far, "told to")
+local worst = 0
+check(until_(function() worst = math.max(worst, a.fails) return a.body.foe == far or a.order.gaveUp end, 2000) and a.body.foe == far, "goes for the next one")
+check(worst == 0, "a blow is no failed walk")
+P.hold(a) far:removeFromWorld()
+-- No way to the foe: waits and tries again, fights when it comes by itself, and gives up only in the end
+far = addZombiesInOutfit(a.body.x + 8, a.body.y, 0):get(0)
+far.health = 100000
+fenced = true
+P.fight(a, far, "told to")
+check(until_(function() return a.order.waits == 1 end, 9000) and a.order.kind == "fight" and journal("I wait for it"), "waits for a foe it cannot get at")
+far.x = a.body.x + 1.5
+check(until_(function() return a.body.foe == far end, 20) and a.order.waits == 0, "fights when it comes")
+P.hold(a) P.setPace(a, "walk") far.x = a.body.x + 8
+P.fight(a, far, "told to")
+check(until_(function() return a.order.gaveUp end, 40000) and a.pace == "walk", "gives up in the end")
+fenced = nil far:removeFromWorld()
 F.FOOT, F.FOOT_WORN, a.body.hand.left, a.body.barefoot = 100, 80, nil, true
 check(finished(prey(true), "barefoot").foot == 0, "not with bare feet")
 a.body.ache = 50

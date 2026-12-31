@@ -214,6 +214,7 @@ local STEPS = {
         local text = string.format("%s broke, in hand %s, %d strikes, %d came through", t.broke, hand and hand:getType() or "nothing",
             RemainNative.strikes(body) - t.sofar[1], RemainNative.landed(body) - t.sofar[2])
         if not body:isDead() and body:getBodyDamage():getOverallBodyHealth() < S.WEAK then mend(t.npc) end
+        if t.npc.order.gaveUp then return "fail", "gave up. " .. text end
         if not t.second:isDead() or t.npc.order.kind == "fight" then return nil, text end
         mend(t.npc)
         if hand and hand:isBroken() then return "fail", "holds on to what is broken. " .. text end

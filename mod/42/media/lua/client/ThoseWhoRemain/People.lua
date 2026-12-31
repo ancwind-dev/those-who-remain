@@ -21,6 +21,8 @@ local P = {
     LOOK_TILES = 14,
     CHECK_MS = 3000,        -- after spawning: one line in the journal on whether the body really works
     MAX_FAILS = 2,          -- walks that ended short of the goal before looking for another way
+    WAIT_MS = 4000,         -- no way to a foe: so long until the next try. It may come by itself ...
+    WAITS = 5,              -- ... and so many tries before the fight is given up
     MAX_SLIPS = 6,          -- slipping off tall fences does not count as such a walk, up to so many times
     STUCK_MS = 6000,        -- walking without moving: a problem
     BOGGED_MS = 3000,       -- not getting on for so long: round it. (The game leads a way over a fence that it lets nobody climb)
@@ -276,9 +278,27 @@ local function bogged(npc, now)
     return "round"
 end
 
-local function giveUp(npc, why)
+local function giveUp(npc, now, why)
+    local order = npc.order
+    if order.kind == "fight" then
+        order.waits = order.waits or 0
+        if order.waits < P.WAITS then
+            halt(npc)
+            forget(npc)
+            order.waits, order.waitUntil = order.waits + 1, now + P.WAIT_MS
+            T.note(npc, string.format("%s to %s: I wait for it (%d)", why, order.name, order.waits))
+            return
+        end
+        P.setPace(npc, order.pace)
+    end
     setOrder(npc, { kind = "hold", gaveUp = true })
     T.log("gave up: " .. why, npc)
+end
+
+-- As long as a blow goes on the game empties the queue of actions in every frame (SwipeStatePlayer.execute): a walk
+-- begun meanwhile ends at once, and that says nothing about the way (seen in 0.1.5: "no way there" to a zombie nearby)
+local function inBlow(body)
+    return RemainNative.striking(body) or body:getCurrentStateName() == "SwipeStatePlayer"
 end
 
 -- A shut door next to the body, in words, or "": the likely reason why a walk ends early
@@ -313,6 +333,7 @@ local function obey(npc, now)
         end
         if result == "near" then
             npc.moved = nil
+            order.waits, order.waitUntil = 0, nil
             setState(npc, "fighting", order.name)
             return
         end
@@ -321,12 +342,17 @@ local function obey(npc, now)
             if moved == "elsewhere" then
                 if npc.entry or npc.detour then halt(npc) end
                 forget(npc)
+                order.waitUntil = nil
                 order.from = body:getCurrentSquare() and body:getCurrentSquare():getRoom() or nil
             end
             local square = getCell():getGridSquare(order.x, order.y, order.z)
             if busy(npc) and square then walk(npc, square) end
         end
         if not order.x then return end
+        if now < (order.waitUntil or 0) then
+            setState(npc, "waiting", "no way to " .. order.name)
+            return
+        end
     elseif order.kind ~= "go" then
         setState(npc, "holding", order.gaveUp and "no way there" or nil)
         return
@@ -339,9 +365,13 @@ local function obey(npc, now)
         return
     end
     if npc.detour and npc.detour == npc.action and not busy(npc) then npc.detour, npc.action = nil, nil end
+    if inBlow(body) then
+        if not busy(npc) then npc.action = nil end
+        return
+    end
     local stuck = bogged(npc, now)
     if stuck == "lost" then
-        giveUp(npc, string.format("I do not get on from %.1f,%.1f, whichever way I try", body:getX(), body:getY()))
+        giveUp(npc, now, string.format("I do not get on from %.1f,%.1f, whichever way I try", body:getX(), body:getY()))
         return
     end
     if stuck or npc.detour and npc.detour == npc.action then return end
@@ -366,7 +396,7 @@ local function obey(npc, now)
     end
     if npc.fails >= P.MAX_FAILS or not goal then
         if goal and T.Windows.begin(npc) then return end
-        giveUp(npc, (goal and "no way there" or "the goal is not loaded")
+        giveUp(npc, now, (goal and "no way there" or "the goal is not loaded")
             .. (body:getClimbingFailChanceInt() < 1 and ", and too weak for tall fences" or ""))
         return
     end
