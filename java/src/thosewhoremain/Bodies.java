@@ -339,14 +339,14 @@ public final class Bodies {
         }
     }
 
-    /** Which part of a zombie on the ground the blow meets: FloorHook. */
+    /** Which part of somebody on the ground the blow meets: FloorHook. */
     public static CombatManager.HitData floorHit(IsoLivingCharacter by, HandWeapon weapon, IsoMovingObject target, CombatManager.HitData data) {
         Npc n = npcOf(by);
         if (n == null || data == null || weapon == null || weapon.isRanged() || !by.isAimAtFloor()
-            || !(target instanceof IsoZombie zombie) || !zombie.isProne()) return data;
+            || !(target instanceof IsoGameCharacter foe) || !foe.isProne()) return data;
         Hooks.floor++;
         try {
-            return Down.meets(n, (IsoPlayer) by, weapon, zombie, data);
+            return Down.meets(n, (IsoPlayer) by, weapon, foe, data);
         } catch (Throwable t) {
             Log.error("a blow at the ground", t);
             return data;
@@ -467,6 +467,19 @@ public final class Bodies {
         try {
             body.setPrimaryHandItem(item);
             if (both) body.setSecondaryHandItem(item);
+        } finally {
+            body.playerIndex = index;
+        }
+    }
+
+    /** A weapon that breaks may put its handle into the hand: the same number as in equip. */
+    static void wear(IsoPlayer body, int condition) {
+        InventoryItem item = body.getPrimaryHandItem();
+        if (item == null) return;
+        int index = body.playerIndex;
+        body.playerIndex = INSIDE;
+        try {
+            item.setCondition(condition);
         } finally {
             body.playerIndex = index;
         }

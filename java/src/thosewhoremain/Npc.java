@@ -8,7 +8,6 @@ import java.util.Map;
 import zombie.characters.IsoGameCharacter;
 import zombie.characters.IsoPlayer;
 import zombie.characters.IsoZombie;
-import zombie.core.skinnedmodel.animation.AnimationTrack;
 
 /** What Bodies and Sight remember about one body. What it wants and knows will be the brain's, not here. */
 final class Npc {
@@ -34,19 +33,8 @@ final class Npc {
     boolean shove;
     /** Of one on the ground: its hips, not its head. */
     boolean hips;
-    /** The blow that has begun is meant for a zombie on the ground. */
+    /** The blow that has begun is meant for somebody on the ground. */
     boolean low;
-    /** The blow that has begun is one at a human: the weapon goes up slower. See Raise. */
-    boolean raises;
-    /** Animations that run slower for that, and their own speed. */
-    final Map<AnimationTrack, Float> slowed = new IdentityHashMap<>();
-    /** Where it looked when that blow began: it does not follow a foe who steps aside. */
-    float swingX;
-    float swingY;
-    /** Hit while the weapon went up: this blow does nothing any more. */
-    boolean broken;
-    /** The last blow was broken off: the next one is not, or whoever strikes first and fast enough is never struck. */
-    boolean stubborn;
     /** What the last blow at one on the ground met, "" for one at somebody on their feet. */
     String met = "";
     int strikes;

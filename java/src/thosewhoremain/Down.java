@@ -13,10 +13,10 @@ import zombie.iso.Vector3;
 import zombie.network.fields.hit.AttackVars;
 
 /**
- * A zombie on the ground. A player's blow meets what is in front of the foot or the weapon, the head counts three times;
+ * Somebody on the ground. A player's blow meets what is in front of the foot or the weapon, the head counts three times;
  * for an NPC the game tosses a coin instead, and its stomp does nothing at all: SwipeStatePlayer.enter marks a blow as a
  * stomp for a real player only, and without the mark CombatManager.isIgnoreHitCountDamage takes it for a shove (0.1.1: 58
- * stomps, not a scratch). Both are made good here by the game's own measures. Humans on the ground are left as they are.
+ * stomps, not a scratch). Both are made good here by the game's own measures, for zombies and for humans (these since 0.1.5).
  */
 final class Down {
     static final String STANDS = "stands", FALLS = "falls", LIES = "lies";
@@ -33,10 +33,11 @@ final class Down {
 
     private Down() {}
 
-    /** The game strikes at those on their feet or at those on the ground. One that falls is neither, for 1 to 4.5 s. */
+    /** The game strikes at those on their feet or at those on the ground. A zombie that falls is neither, for 1 to 4.5 s. */
     static String posture(IsoGameCharacter foe) {
+        if (foe == null) return STANDS;
+        if (foe.isProne()) return LIES;
         if (!(foe instanceof IsoZombie zombie)) return STANDS;
-        if (zombie.isProne()) return LIES;
         String state = zombie.getCurrentActionContextStateName();
         return state != null && (state.contains("knockeddown") || state.equals("reanimate")) ? FALLS : STANDS;
     }
@@ -93,11 +94,11 @@ final class Down {
     }
 
     /** The answer a player would get, in place of the coin. */
-    static CombatManager.HitData meets(Npc n, IsoPlayer body, HandWeapon weapon, IsoZombie zombie, CombatManager.HitData coin) {
-        String part = part(body, zombie, reach(weapon, body.isDoShove()));
+    static CombatManager.HitData meets(Npc n, IsoPlayer body, HandWeapon weapon, IsoGameCharacter foe, CombatManager.HitData coin) {
+        String part = part(body, foe, reach(weapon, body.isDoShove()));
         n.met = part.isEmpty() ? "nothing" : "the " + part;
         boolean head = part.equals("head");
-        if (head) CombatManager.getInstance().splash(zombie, weapon, body);     // twice the blood, as for a player
+        if (head) CombatManager.getInstance().splash(foe, weapon, body);     // twice the blood, as for a player
         return new CombatManager.HitData((byte) (head ? Rand.Next(0, 3) + 1 : 0), part.equals("legs"), coin.isIgnoreDamage(),
             coin.isPiercedTargetDamageReduction(), !part.isEmpty(), coin.isMiss());
     }

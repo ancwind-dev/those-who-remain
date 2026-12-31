@@ -18,7 +18,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 9;
+    public static final int API_VERSION = 10;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -114,6 +114,11 @@ public final class RemainNative {
         Bodies.equip(body, item, both);
     }
 
+    /** For tests: so much is left of the weapon in its hand from now on. 0: it breaks, with all the game makes of that. */
+    public static void wear(IsoPlayer body, double condition) {
+        Bodies.wear(body, (int) condition);
+    }
+
     /** Whether others push the body aside, and it them. */
     public static void solid(IsoPlayer body, boolean on) {
         body.setSolid(on);
@@ -141,12 +146,6 @@ public final class RemainNative {
         if (n != null) Fight.wish(n, shove);
     }
 
-    /** It has been hit: call at once. A blow it was about to deal, or was raising the weapon for, comes to nothing. */
-    public static void flinch(IsoPlayer body) {
-        Npc n = Bodies.npc(body);
-        if (n != null) Fight.flinch(n);
-    }
-
     /** How often it has struck so far. */
     public static double strikes(IsoPlayer body) {
         Npc n = Bodies.npc(body);
@@ -164,7 +163,7 @@ public final class RemainNative {
         return Fight.striking(body);
     }
 
-    /** "stands", "falls" (no blow gets at it) or "lies": a zombie. A human always "stands", see Down. */
+    /** "stands", "falls" (no blow gets at it, zombies only) or "lies". */
     public static String posture(IsoGameCharacter foe) {
         return Down.posture(foe);
     }

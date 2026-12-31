@@ -60,6 +60,15 @@ function T.spawnNpc(square)
     return npc
 end
 
+-- The weapon in its hand: nearly done at the first click, broken at the second
+function T.wear(npc)
+    local item = npc.body:getPrimaryHandItem()
+    if not item then return say("NoWeapon") end
+    local left = item:getCondition() > 1 and 1 or 0
+    T.log("the player wears out its weapon: " .. item:getType() .. ", " .. left .. " left", npc)
+    RemainNative.wear(npc.body, left)
+end
+
 local function send(pace)
     return function(w, square) if w.chosen and not w.chosen.dead then P.go(w.chosen, square, pace) end end
 end
@@ -92,6 +101,7 @@ local BUTTONS = {
         if foe then P.fight(w.chosen, foe, "told to") else say("NobodyThere") end
     end },
     { key = "Hold", npc = true, click = function(w) P.hold(w.chosen) end },
+    { key = "Wear", npc = true, click = function(w) T.wear(w.chosen) end },
     { key = "Remove", npc = true, click = function(w) P.remove(w.chosen, "by the player") end },
     { key = "Test", click = function() if T.SelfTest.running then T.SelfTest.stop() else T.SelfTest.start() end end },
     { key = "Bench", click = function() if T.Bench.running then T.Bench.stop() else T.Bench.start() end end },

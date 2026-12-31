@@ -186,19 +186,64 @@ fire("OnWeaponHitCharacter", player, a.body, player.hand, 1) tick(8)
 check(a.order.reel > 0 and (a.body.ahead == -1 or RemainNative.striking(a.body)) and a.order.blows > 0, "gives ground when hit")
 n0 = a.body.strikes
 check(until_(function() return a.body.strikes > n0 end, 400), "and strikes back")
--- Hit while it raises the weapon, or has just made up its mind to: nothing comes of that blow
+-- Hit while it raises the weapon: the blow lands all the same, as a player's does
 harmless = nil
 player.health = 1000
 check(until_(function() return (a.body.swing or 0) > 20 end, 2000), "raises the weapon")
-local whole, came = player.health, a.body.landed
+local came = a.body.landed
 fire("OnWeaponHitCharacter", player, a.body, player.hand, 1)
-check(until_(function() return not RemainNative.striking(a.body) end, 200) and player.health == whole and a.body.landed == came, "a hit breaks off its blow")
-a.body.wish = 20
-fire("OnWeaponHitCharacter", player, a.body, player.hand, 1)
-check(not a.body.wish, "and the one it was about to begin")
-check(until_(function() return (a.body.swing or 0) > 20 end, 2000), "raises it again")
-fire("OnWeaponHitCharacter", player, a.body, player.hand, 1)
-check(until_(function() return player.health < whole end, 200), "but not two blows in a row")
+check(until_(function() return not RemainNative.striking(a.body) end, 200) and a.body.landed == came + 1, "a hit does not break off its blow")
+-- Every weapon has its distance: with a spear not too close, and when somebody presses in, room first
+local held = a.body.hand
+local function spear() local s = instanceItem("Base.Spear") s.near, s.far = 0.98, 1.4 return s end
+a.body.hand = spear()
+player.x, player.y = a.body.x + 3, a.body.y
+for _ = 1, 4 do
+    local n = a.body.strikes
+    check(until_(function() return a.body.strikes > n end, 2000) and a.body.at >= 1.05 and a.body.at <= 1.4 and not a.body.shove, "stabs from where a spear is of use: " .. tostring(a.body.at))
+end
+check(until_(function() return not RemainNative.striking(a.body) and a.order.pause < now end, 2000), "ready again")
+player.x, player.y = a.body.x + 0.7, a.body.y
+a.order.reel, a.order.pause = 0, 0
+n0 = a.body.strikes
+tick(12)
+check(a.body.strikes == n0 and a.body.ahead == -1, "too close for a spear: a step back first")
+check(until_(function() return P.distance(a.body, player.x, player.y) > 1.05 end, 400), "and there is room again")
+walled = true
+player.x, player.y = a.body.x + 0.7, a.body.y
+check(until_(function() return a.body.strikes > n0 and a.body.at < 0.98 end, 600), "no room to be had: strikes, and the game makes a shove of it")
+walled = nil
+-- Waits out of the reach of the longer weapon, be it the other one's
+a.body.hand, player.hand = instanceItem("Base.Knife"), spear()
+a.body.hand.far = 0.8
+harmless = true
+player.x = a.body.x + 0.7
+check(until_(function() return RemainNative.striking(a.body) end, 2000), "a knife is for close by")
+check(a.body.at <= 0.8 and a.body.at >= 0.5, "within the reach of a knife")
+check(until_(function() return not RemainNative.striking(a.body) end, 200), "done")
+a.order.pause = now + 5000
+local widest = 0
+for _ = 1, 150 do tick(1) a.order.pause = now + 5000 widest = math.max(widest, P.distance(a.body, player.x, player.y)) end
+check(widest > 1.5, "waits out of the reach of a spear: " .. widest)
+a.order.pause, player.hand, harmless = 0, nil, nil
+-- The weapon wears out and breaks in the middle of the fight
+a.body.hand = held
+handles = true
+tick(12)
+held:setCondition(3) tick(12)
+check(journal("my weapon wears out: " .. held:getType() .. " 3/10"), "sees it wear out")
+RemainNative.wear(a.body, 0) tick(12)
+check(journal("my " .. held:getType() .. " broke, in hand now: Handle 10/10"), "sees it break and goes on with the handle")
+n0 = a.body.strikes
+check(until_(function() return a.body.strikes > n0 and not a.body.shove and a.body.at <= 1.1 end, 2000), "strikes with it")
+handles = nil
+RemainNative.wear(a.body, 0) tick(12)
+check(journal("my Handle broke, in hand now: nothing"), "nothing is left")
+player.x, player.y = a.body.x + 1, a.body.y
+check(until_(function() return a.body.strikes > n0 + 1 and a.body.shove and a.body.at <= 1 end, 2000), "the bare hands then")
+check(until_(function() return not RemainNative.striking(a.body) end, 200), "done")
+held:setCondition(10)
+a.body.hand = held
 player.health, harmless = 100, true
 player.x, harmless = 75, nil
 -- Out of breath: keeps away, but not for ever; with its back to the wall it strikes
@@ -210,10 +255,12 @@ check(until_(function() return a.body.strikes > n end, 2000), "fights on")
 walled = true
 check(until_(function() return a.order.backAt and a.body.side ~= 0 end, 3000), "steps aside at a wall")
 walled, harmless, a.body.tired = nil, nil, nil
--- A human on the ground is kicked
-player.down = true
-check(until_(function() return a.body.shove end, 2000), "kicks")
-player.down, player.health = nil, 100
+-- A human on the ground: as a zombie there, and it hurts
+player.down, player.health, a.body.how = true, 100, nil
+check(until_(function() return player.health < 70 end, 3000) and journal("finishing it with"), "finishes a human on the ground")
+player.down, player.health = nil, 1000
+check(until_(function() return a.order.low == nil end, 100), "until they are up again")
+player.health = 100
 -- A zombie on the ground: with the foot or the weapon, over its head, and never while it still falls
 local F = T.Fight
 local function prey(down)
@@ -237,13 +284,28 @@ check(how.weapon == 5 and how.foot == 0 and journal("finishing it with the weapo
 F.FOOT, F.FOOT_WORN, a.body.hand.left = 0, 100, 2
 how = finished(prey(true), "sparing a worn weapon")
 check(how.weapon == 0, "a worn weapon is spared")
+-- With a spear from afar, the foot is not for that
+F.FOOT, F.FOOT_WORN = 100, 80
+local whole = a.body.hand
+a.body.hand, whole.left = spear(), nil
+how = finished(prey(true), "with a spear")
+check(how.foot == 0 and journal("I reach it from here"), "a spear is long enough")
+-- Nearly done: a single zombie is pushed over and stomped on, with others close it is no time to spare anything
+a.body.hand.left, a.body.pushes = 1, true
+how = finished(prey(false), "with a weapon that is nearly done")
+check(how.weapon == 0 and how.foot > 1 and journal("my Spear 1/10 is nearly done, I spare it"), "spares what is nearly done")
+local y1, y2 = addZombiesInOutfit(a.body.x + 1.5, a.body.y + 1.5, 0):get(0), addZombiesInOutfit(a.body.x - 1.5, a.body.y + 1.5, 0):get(0)
+check(finished(prey(false), "with others about").weapon > 0, "but not among others")
+y1:removeFromWorld() y2:removeFromWorld()
+a.body.hand, a.body.pushes = whole, nil
 F.FOOT, F.FOOT_WORN, a.body.hand.left, a.body.barefoot = 100, 80, nil, true
 check(finished(prey(true), "barefoot").foot == 0, "not with bare feet")
 a.body.ache = 50
 check(finished(prey(true), "with aching arms").weapon == 0, "aching arms: the foot")
 a.body.ache, a.body.barefoot, a.body.hand.broken = nil, nil, true
 check(finished(prey(true), "with a broken weapon").weapon == 0, "a broken weapon is no use")
-a.body.hand.broken = nil
+check(not a.body.hand, "and the game takes it out of the hand")
+whole.broken, a.body.hand = nil, whole
 local z1, z2 = addZombiesInOutfit(a.body.x + 1.5, a.body.y + 1.5, 0):get(0), addZombiesInOutfit(a.body.x - 1.5, a.body.y + 1.5, 0):get(0)
 check(finished(prey(true), "among others").foot == 0, "with others close: the weapon")
 z1:removeFromWorld() z2:removeFromWorld()
@@ -298,12 +360,12 @@ fire("OnSave")
 check(#disk == 0, "a test body is not saved")
 check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
-check(T.SelfTest.last:find("12 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
+check(T.SelfTest.last:find("13 ok, 0 failed, 0 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
 -- ... and it finds what is wrong
 local function broken(what)
     T.SelfTest.start()
-    check(until_(function() return not T.SelfTest.running end, 9000), "ends: " .. what)
+    check(until_(function() return not T.SelfTest.running end, 16000), "ends: " .. what)
     check(journal(what), "finds: " .. what .. " " .. T.SelfTest.last)
     check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up after: " .. what)
 end
@@ -371,6 +433,8 @@ check(journal("=== MARK 1"), "marked")
 local test = press("Test") now = now + 1000 w:prerender()
 check(T.SelfTest.running and test.title == "IGUI_TWR_TestStop", "the button stops it")
 press("Test") check(not T.SelfTest.running, "stopped")
+local worn = w.chosen.body.hand
+press("Wear") check(worn.left == 1, "its weapon is nearly done") press("Wear") check(worn.broken, "and broken")
 press("Remove") check(#T.people == 0, "removed")
 now = now + 1000 w:prerender() w:render()
 ISContextMenu = { getNew = function() return { addOption = function(_, _, a, f, b) options = (options or 0) + 1 return {} end } end }

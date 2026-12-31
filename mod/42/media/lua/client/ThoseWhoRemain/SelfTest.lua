@@ -196,6 +196,29 @@ local STEPS = {
         mend(t.npc)
         return "ok", string.format("%s, %.0f s", text, seconds)
     end },
+    { name = "its weapon breaks and it fights on", limit = 75, check = function(t, seconds)
+        local body = t.npc.body
+        if not t.second then
+            local item = body:getPrimaryHandItem()
+            if not item then return "skip", "empty hands" end
+            t.second = zombieNear(t, body)
+            if not t.second then return "skip", "no zombie could be made" end
+            t.broke = item:getType()
+            RemainNative.wear(body, 0)
+            if not item:isBroken() then return "fail", t.broke .. " did not break" end
+            t.sofar = { RemainNative.strikes(body), RemainNative.landed(body) }
+            T.People.fight(t.npc, t.second, "told to")
+            return nil
+        end
+        local hand = body:getPrimaryHandItem()
+        local text = string.format("%s broke, in hand %s, %d strikes, %d came through", t.broke, hand and hand:getType() or "nothing",
+            RemainNative.strikes(body) - t.sofar[1], RemainNative.landed(body) - t.sofar[2])
+        if not body:isDead() and body:getBodyDamage():getOverallBodyHealth() < S.WEAK then mend(t.npc) end
+        if not t.second:isDead() or t.npc.order.kind == "fight" then return nil, text end
+        mend(t.npc)
+        if hand and hand:isBroken() then return "fail", "holds on to what is broken. " .. text end
+        return "ok", string.format("%s, %.0f s", text, seconds)
+    end },
     { name = "a zombie notices it", limit = 25, late = "skip", check = function(t)
         local body = t.npc.body
         if RemainNative.look(body, 14) > 0 then return "ok", RemainNative.threats(body, 14) end     -- one from around here will do
@@ -237,7 +260,7 @@ local function clean(t)
     for _, npc in ipairs({ t.npc or t.other, t.other }) do
         if not npc.removed and RemainNative.isBody(npc.body) then T.People.remove(npc, "end of the self-test") end
     end
-    for _, zombie in ipairs({ t.prey or t.zombie, t.zombie }) do
+    for _, zombie in pairs({ first = t.prey, second = t.second, third = t.zombie }) do
         if not zombie:isDead() then
             zombie:removeFromWorld()
             zombie:removeFromSquare()

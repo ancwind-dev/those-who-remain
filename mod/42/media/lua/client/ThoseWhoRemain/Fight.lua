@@ -1,5 +1,7 @@
 -- Fighting hand to hand, the way an experienced player does it: run up, raise the weapon a few steps away, close in, strike,
 -- step back while the arms recover, round the foe a little, in again; out of breath: keep away for a while.
+-- Every weapon has its own distance: too close for it and the game makes a shove of the blow, so it makes room first. And it
+-- wears out: one that is nearly done is spared, and when it breaks the fight goes on with what is left in the hands.
 -- Here it is decided a few times a second what to do. The stance itself, every step and the blow are carried out in Java
 -- (Fight.java) by the game's rules: whom a blow hits, what it does and what it costs is the game's business.
 -- Whether to fight at all is for the head (step 3 of the roadmap): so far by order, or when somebody has struck first.
@@ -11,15 +13,19 @@ local F = {
     NEAR = 3,               -- tiles: from here on in the stance ...
     FAR = 4.2,              -- ... and beyond this running again
     REACH = 0.95,           -- strike from this part of the weapon's reach
-    KICK = 0.55,            -- a human on the ground is kicked from this near
+    TIGHT = 0.12,           -- closer than the weapon's shortest range and this: no room for it (the game measures to the nearest limb)
+    WINDOW = 0.15,          -- but between too close and too far there is always so much, for knives
+    ROOM = 400,             -- ms to step back for that room; the foe comes along: then the shove it is
+    LONG = 0.9,             -- shortest range of a weapon that is best used from afar, on one on the ground too: spears
     STOMP = 0.6,            -- the game stomps on one that lies nearer than this, else it is a shove
-    CLOSER = 1500,          -- ms to get over the head of a zombie on the ground, then its body, then whatever is there ...
+    CLOSER = 1500,          -- ms to get over the head of one on the ground, then its body, then whatever is there ...
     HURRY = 700,            -- ... with others close by
     CROWD = 2,              -- zombies on their feet, so close: the weapon, it is quicker
     CROWD_TILES = 3,
     FOOT = 50,              -- with nobody else close it is the foot in so many cases of a hundred, which spares the weapon ...
     FOOT_WORN = 80,         -- ... in so many when the weapon has less left than ...
     WORN = 0.4,             -- ... this part of what it can take
+    LAST = 0.2,             -- less than this: it is kept for when it is needed. A single zombie is pushed over and stomped on
     CHANGE = 2,             -- after so many blows it is decided anew
     ACHE = 30,              -- so much pain in the arms takes two thirds off a blow with the weapon
     WASTED = 3,             -- blows in a row that took nothing off it: the other way then
@@ -27,7 +33,7 @@ local F = {
     PAUSE = { 150, 700 },   -- ms between the end of one blow and the wish for the next: nobody is a machine
     FLINCH = 200,           -- the foe has come within reach: no longer than this
     REEL = { 250, 600 },    -- ms after a blow has hit it: back, and no blow of its own; then it strikes back
-    BACK = 0.3,             -- while waiting stay so far out of one's own reach ...
+    BACK = 0.3,             -- while waiting stay so far out of one's own reach, and out of a human foe's ...
     LOOSE = 0.8,            -- ... and no further
     BREATHLESS = 3,         -- the game's sign for being out of breath, from this level on ...
     REST = 7000,            -- ... keep away for so long ...
@@ -52,15 +58,50 @@ function F.nameOf(foe)
     return npc and npc.name or foe == getSpecificPlayer(0) and "the player" or instanceof(foe, "IsoZombie") and "a zombie" or "somebody"
 end
 
+-- What it can strike with; a gun is not for that yet
 local function inHand(body)
     local item = body:getPrimaryHandItem()
-    return item and instanceof(item, "HandWeapon") and item or nil
+    return item and instanceof(item, "HandWeapon") and not item:isRanged() and not item:isBroken() and item or nil
 end
 
--- The same reach the game counts with; bare hands and guns: a shove
-local function reachOf(body)
-    local weapon = inHand(body)
-    return (weapon and not weapon:isRanged() and weapon:getMaxRange() or 1) * F.REACH
+-- The nearest and the farthest a blow is of use, as the game counts it; bare hands: a shove
+local function rangeOf(weapon)
+    local far = (weapon and weapon:getMaxRange() or 1) * F.REACH
+    return weapon and math.min(weapon:getMinRange() + F.TIGHT, far - F.WINDOW) or 0, far
+end
+
+local function left(weapon) return weapon:getCondition() / math.max(1, weapon:getConditionMax()) end
+
+local function outline(weapon)
+    return weapon and string.format("%s %d/%d", weapon:getType(), weapon:getCondition(), weapon:getConditionMax()) or "nothing"
+end
+
+-- The game wears the weapon out and takes a broken one out of the hands, often leaving a handle or half of it there. What
+-- there is to it is to notice: the distance to keep, the way to finish somebody, and the journal
+local function watchWeapon(npc, o)
+    local weapon = inHand(npc.body)
+    local worn = weapon and weapon:getCondition()
+    if o.armed == nil then
+        T.note(npc, "I fight with " .. outline(weapon))
+    elseif weapon ~= (o.armed or nil) then
+        -- Only the blow itself changes what is in the hands: the last one has broken, or somebody has taken it
+        T.log((o.armed and "my " .. o.armedType .. (o.armed:isBroken() and " broke" or " is gone") or "my hands were empty") .. ", in hand now: " .. outline(weapon), npc)
+        o.low = nil
+    elseif weapon and worn < o.worn then
+        T.note(npc, "my weapon wears out: " .. outline(weapon))
+    end
+    o.armed, o.armedType, o.worn = weapon or false, weapon and weapon:getType(), worn
+end
+
+-- Nearly done, and only one zombie to deal with: the hands and the foot will do
+local function spares(npc, o, weapon)
+    if not weapon or left(weapon) >= F.LAST or not instanceof(o.foe, "IsoZombie") then return false end
+    if RemainNative.standing(npc.body, F.CROWD_TILES) >= F.CROWD or RemainNative.armPain(npc.body) > F.ACHE then return false end
+    if not o.spares then
+        o.spares = true
+        T.note(npc, "my " .. outline(weapon) .. " is nearly done, I spare it")
+    end
+    return true
 end
 
 function F.order(foe)
@@ -70,7 +111,7 @@ end
 -- How it went, in words
 function F.score(npc, o, now)
     return string.format("%d strikes, %d came through, %d hit, was hit %d times, %.0f s, health %.0f, in hand %s", RemainNative.strikes(npc.body) - (o.first or 0),
-        RemainNative.landed(npc.body) - (o.landed or 0), o.hits, o.blows, (now - (o.since or now)) / 1000, npc.body:getBodyDamage():getOverallBodyHealth(), inHand(npc.body) and inHand(npc.body):getType() or "nothing")
+        RemainNative.landed(npc.body) - (o.landed or 0), o.hits, o.blows, (now - (o.since or now)) / 1000, npc.body:getBodyDamage():getOverallBodyHealth(), outline(inHand(npc.body)))
 end
 
 local function setStance(npc, o, on)
@@ -90,34 +131,39 @@ local function cornered(npc, o, now)
     return now - at.since > F.CORNERED
 end
 
--- The foot for a zombie on the ground, not the weapon? A stomp wears out nothing and does not mind aching arms, but one has
+-- The foot for one on the ground, not the weapon? A stomp wears out nothing and does not mind aching arms, but one has
 -- to stand right over it and it takes more of them. Where neither is clearly better it is now this, now that
 local function withFoot(npc, d, crowd)
     local body = npc.body
     local weapon = inHand(body)
-    if not weapon or weapon:isRanged() or weapon:isBroken() then return true, "nothing in hand for it" end
+    if not weapon then return true, "nothing in hand for it" end
     if d.only ~= nil then return d.only, "the other way does nothing" end
     if RemainNative.armPain(body) > F.ACHE then return true, "my arms ache" end
     if crowd then return false, "others are close" end
     if not body:getWornItem(ItemBodyLocation.SHOES) then return false, "I have no shoes on" end
+    if left(weapon) < F.LAST then return true, "my weapon is nearly done" end
+    if weapon:getMinRange() >= F.LONG and left(weapon) >= F.WORN then return false, "I reach it from here" end
     if d.choice == nil or d.blows - d.chosen >= F.CHANGE then
-        local worn = weapon:getCondition() < F.WORN * weapon:getConditionMax()
-        d.choice, d.chosen = ZombRand(100) < (worn and F.FOOT_WORN or F.FOOT), d.blows
+        d.choice, d.chosen = ZombRand(100) < (left(weapon) < F.WORN and F.FOOT_WORN or F.FOOT), d.blows
     end
     return d.choice, "nobody else is close"
 end
 
--- A zombie on the ground: get over its head, where a blow counts three times, and strike with the foot or the weapon.
+local function healthOf(foe)
+    return instanceof(foe, "IsoZombie") and foe:getHealth() or foe:getBodyDamage():getOverallBodyHealth()
+end
+
+-- One on the ground: get over the head, where a blow counts three times, and strike with the foot or the weapon.
 -- The blow meets what is in front, as a player's does. No way to its head: its body; not that either: whatever is there.
 -- Returns the step ahead
 local function finish(npc, o, now, ready)
     local body, foe = npc.body, o.foe
     local d = o.low
     if not d then
-        d = { stage = 1, at = now, seen = now, blows = 0, wasted = 0, landed = RemainNative.landed(body), health = foe:getHealth() }
+        d = { stage = 1, at = now, seen = now, blows = 0, wasted = 0, landed = RemainNative.landed(body), health = healthOf(foe) }
         o.low = d
     end
-    local landed, health = RemainNative.landed(body), foe:getHealth()
+    local landed, health = RemainNative.landed(body), healthOf(foe)
     if landed > d.landed then
         d.blows = d.blows + landed - d.landed
         d.wasted = health < d.health and 0 or d.wasted + landed - d.landed
@@ -164,7 +210,15 @@ end
 -- In the stance: where to step, and whether to strike
 local function exchange(npc, o, now, gap)
     local body, foe = npc.body, o.foe
-    local reach = reachOf(body)
+    local weapon = inHand(body)
+    local bare = not weapon or spares(npc, o, weapon)
+    local near, reach = rangeOf(not bare and weapon or nil)
+    -- Waiting for the next blow one stays out of the reach of both weapons
+    local guard = reach
+    if not instanceof(foe, "IsoZombie") then
+        local _, his = rangeOf(inHand(foe))
+        guard = math.max(guard, his)
+    end
     local striking = RemainNative.striking(body)
     local ready = not striking and body:getMeleeDelay() <= 0
     local ahead, side = 0, 0
@@ -172,6 +226,7 @@ local function exchange(npc, o, now, gap)
     if posture ~= "falls" then o.fallAt = nil else o.fallAt = o.fallAt or now end
     if posture == "falls" and now - o.fallAt > F.FALL then posture = "stands" end
     if posture == "stands" then o.low = nil end
+    if gap >= near then o.tight = nil end
     if o.struck then o.struck, o.reel, o.hurt = nil, now + ZombRand(F.REEL[1], F.REEL[2]), true end
     if o.hurt and not striking then o.hurt, o.pause = nil, now end
     if striking then
@@ -179,31 +234,31 @@ local function exchange(npc, o, now, gap)
         o.pause = o.hurt and now or now + ZombRand(F.PAUSE[1], F.PAUSE[2])
         o.side = ZombRand(4) - 1
         if o.side > 1 then o.side = 0 end
-        -- A human may step back out of a blow: it is not followed until the weapon has come down
-        if posture == "stands" and gap > reach * 0.8 and instanceof(foe, "IsoZombie") then ahead = 1 end
+        if posture == "stands" then ahead = gap > math.max((near + reach) / 2, reach * 0.8) and 1 or gap < near and -1 or 0 end
     elseif now < o.reel then
         ahead, side = -1, o.side
     elseif posture == "lies" then
         ahead = finish(npc, o, now, ready)
     elseif posture == "falls" then
         ahead = awaitFall(npc, gap, reach)
-    elseif foe:isOnFloor() then
-        if gap > F.KICK then ahead = 1 elseif ready then RemainNative.strike(body, true) end
     elseif now < o.rest then
-        if gap < reach + F.REST_TILES then ahead = -1 end
+        if gap < guard + F.REST_TILES then ahead = -1 end
     elseif now < o.pause or not ready then
-        if gap < reach + F.BACK then ahead = -1 elseif gap > reach + F.LOOSE then ahead = 1 end
+        if gap < guard + F.BACK then ahead = -1 elseif gap > guard + F.LOOSE then ahead = 1 end
         side = o.side
         if gap <= reach then o.pause = math.min(o.pause, now + F.FLINCH) end
+    elseif gap < near and now - (o.tight or now) < F.ROOM then
+        o.tight = o.tight or now
+        ahead = -1
     elseif gap <= reach then
-        RemainNative.strike(body, false)
+        RemainNative.strike(body, bare)
     else
         ahead = 1
     end
     if ahead == -1 then
         if cornered(npc, o, now) then
             ahead, side = 0, o.side ~= 0 and o.side or 1
-            if posture == "stands" and gap <= reach and ready and now >= o.reel then RemainNative.strike(body, false) end
+            if posture == "stands" and gap <= reach and ready and now >= o.reel then RemainNative.strike(body, bare) end
         end
     else
         o.backAt = nil
@@ -224,6 +279,7 @@ function F.step(npc, now, halt)
     local body, o = npc.body, npc.order
     local foe = o.foe
     if not o.since then o.since, o.first, o.landed, o.seen = now, RemainNative.strikes(body), RemainNative.landed(body), now end
+    watchWeapon(npc, o)
     if foe:isDead() then
         T.log("won: " .. o.name .. " is dead. " .. F.score(npc, o, now), npc)
         return "over"
@@ -286,7 +342,6 @@ Events.OnWeaponHitCharacter.Add(function(from, to, weapon, damage)
         T.note(by, "hit " .. F.nameOf(to) .. ": " .. how)
     end
     if hurt then
-        if from ~= to then RemainNative.flinch(to) end
         if hurt.order.kind == "fight" then
             hurt.order.blows = hurt.order.blows + 1
             hurt.order.struck = true

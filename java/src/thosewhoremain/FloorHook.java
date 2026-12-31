@@ -6,7 +6,7 @@ import zombie.characters.IsoLivingCharacter;
 import zombie.inventory.types.HandWeapon;
 import zombie.iso.IsoMovingObject;
 
-/** A blow at a zombie on the ground: for a player the game looks what is in front of the foot or the weapon, for an NPC it tosses a coin. */
+/** A blow at somebody on the ground: for a player the game looks what is in front of the foot or the weapon, for an NPC it tosses a coin. */
 @Patch(className = "zombie.CombatManager", methodName = "calculateHitData")
 public final class FloorHook {
     private FloorHook() {}

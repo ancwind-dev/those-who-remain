@@ -116,8 +116,8 @@ function instanceItem(name)
     if kind == "Nonsense" then return nil end
     local gun, cloth = kind == "Pistol", kind == "Bedroll"
     return { class = cloth and "InventoryItem" or "HandWeapon", kind = kind, getType = function() return kind end, isRanged = function() return gun end,
-        isBroken = function(s) return s.broken == true end, getConditionMax = function() return 10 end, getCondition = function(s) return s.left or 10 end, setCondition = function(s, v) assert(v >= 1 and v <= 10) s.left = v end,
-        getMaxRange = function() return 1.25 end, getScriptItem = function() return { containsWeaponCategory = function(_, c) assert(c) return c == "lb" end } end,
+        isBroken = function(s) return s.broken == true end, getConditionMax = function() return 10 end, getCondition = function(s) return s.left or 10 end, setCondition = function(s, v) assert(v >= 0 and v <= 10) s.left, s.broken = v, v == 0 end,
+        getMaxRange = function(s) return s.far or 1.25 end, getMinRange = function(s) return s.near or 0.61 end, getScriptItem = function() return { containsWeaponCategory = function(_, c) assert(c) return c == "lb" end } end,
         isTwoHandWeapon = function() return kind == "BaseballBat" end }
 end
 AttachedWeaponDefinitions = { attachedWeaponCustomOutfit = { Survivalist02_Late = { weapons = { { weapons = { "Base.Pistol" } }, { weapons = { "Base.Bedroll" } },
@@ -198,7 +198,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 9 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 10 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -213,7 +213,11 @@ RemainNative = {
     count = function() local n = 0 for _ in pairs(live) do n = n + 1 end return n end, sweep = function() return 0 end, reset = function() live = {} end,
     pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
     stance = function(b, foe) assert(not foe or not current[b], "raises the weapon while it walks") b.foe, b.ahead, b.side, b.wish, b.hips = foe, 0, 0, nil, nil end,
-    posture = function(foe) return foe.class ~= "IsoZombie" and "stands" or foe.falls and "falls" or foe.down and "lies" or "stands" end,
+    wear = function(b, left)
+        b.hand:setCondition(left)
+        if left == 0 and handles then b.hand = instanceItem("Base.Handle") b.hand.far = 1.1 end
+    end,
+    posture = function(foe) return foe.falls and "falls" or foe.down and "lies" or "stands" end,
     hips = function(b, on) assert(type(on) == "boolean") b.hips = on end, armPain = function(b) return b.ache or 0 end,
     under = function(b, foot)
         assert(type(foot) == "boolean")
@@ -228,7 +232,6 @@ RemainNative = {
     end,
     step = function(b, ahead, side) assert(ahead and side) b.ahead, b.side = ahead, side end,
     strike = function(b, shove) assert(type(shove) == "boolean") b.wish, b.shove = 20, shove end, strikes = function(b) return b.strikes or 0 end, landed = function(b) return b.landed or 0 end,
-    flinch = function(b) b.wish = nil if (b.swing or 0) > 15 and not b.stubborn then b.broken, b.stubborn = true, true end end,
     striking = function(b) return (b.swing or 0) > 0 end, clearWay = function(b, foe) return (b.x >= 100) == (foe.x >= 100) end,
     equip = function(b, item, both) b.hand = item if both then b.other = item end end,
     outfitForNow = function(o) return o .. "_Late" end, wearOut = function() end,
@@ -270,15 +273,14 @@ local function fight(b)
     b.delay = math.max(0, (b.delay or 0) - 1)
     if (b.swing or 0) > 0 then
         b.swing = b.swing - 1
-        if b.swing == 15 and b.broken then return end
-        if b.swing == 15 then b.stubborn = nil end
         if b.swing == 15 and not harmless then b.landed = (b.landed or 0) + 1 end
         if b.swing == 15 and foe and not foe.god then
             local gap = math.sqrt((foe.x - b.x) ^ 2 + (foe.y - b.y) ^ 2)
             if gap <= 1.25 and not harmless then
                 local prey = foe.class == "IsoZombie"
-                if not b.shove or prey and foe.down and not painless then foe.health = foe.health - 20 end
-                if prey then
+                if not b.shove or foe.down and not painless then foe.health = foe.health - 20 end
+                if b.shove and not foe.down and (b.pushes or prey and b.landed % 3 == 0) then foe.down = true end
+                if prey or foe.down then
                     assert(not foe.falls, "strikes at one that falls")
                     b.how = b.how or { foot = 0, weapon = 0 }
                     local how = b.shove and "foot" or "weapon"
@@ -299,7 +301,8 @@ local function fight(b)
     end
     if b.wish then
         b.wish = b.wish - 1
-        if b.delay == 0 then b.wish, b.swing, b.broken, b.strikes = nil, 30, nil, (b.strikes or 0) + 1 fire("OnWeaponSwing", b, b.hand) elseif b.wish == 0 then b.wish = nil end
+        if b.delay == 0 and b.hand and b.hand.broken then b.hand = nil end      -- as the game does: IsoGameCharacter.CanAttack
+        if b.delay == 0 then b.wish, b.swing, b.strikes, b.at = nil, 30, (b.strikes or 0) + 1, far fire("OnWeaponSwing", b, b.hand) elseif b.wish == 0 then b.wish = nil end
     end
 end
 

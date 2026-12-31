@@ -67,7 +67,6 @@ final class Fight {
         vars.initiateAttack = body.isInitiateAttack();
         vars.aiming = false;
         freeStuck(n, body, vars);
-        Raise.update(n, body);
         if (n.swings && !striking(body)) {
             n.swings = false;
             n.low = false;
@@ -92,10 +91,6 @@ final class Fight {
             dx /= far;
             dy /= far;
         }
-        if (n.swings && n.raises) {
-            dx = n.swingX;
-            dy = n.swingY;
-        }
         vars.aiming = true;
         vars.running = false;
         body.setForwardDirection(dx, dy);
@@ -110,7 +105,7 @@ final class Fight {
         n.moved = steps ? 0.5f : 0;
         if (n.wish != 0) {
             if (System.nanoTime() > n.wish) n.wish = 0;
-            else if (faces && ready(body)) strike(n, body, vars, far, dx, dy);
+            else if (faces && ready(body)) strike(n, body, vars, far);
         }
         return true;
     }
@@ -133,7 +128,7 @@ final class Fight {
         return !body.isAttackStarted() && body.getRecoilDelay() <= 0 && body.getMeleeDelay() <= 0 && body.CanAttack();
     }
 
-    private static void strike(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars, float far, float dx, float dy) {
+    private static void strike(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars, float far) {
         n.wish = 0;
         if (n.shove) body.setDoShove(true);
         n.low = Down.posture(n.foe) == Down.LIES;
@@ -148,10 +143,6 @@ final class Fight {
         }
         n.strikes++;
         n.swings = true;
-        n.broken = false;
-        n.raises = n.foe instanceof IsoPlayer;
-        n.swingX = dx;
-        n.swingY = dy;
         // SwipeStatePlayer.enter plays these for a real player only
         if (body.isDoShove()) body.playSound(body.isAimAtFloor() ? "AttackStomp" : "AttackShove");
         n.struck = System.nanoTime();
@@ -160,21 +151,6 @@ final class Fight {
             body.isDoShove() ? body.isAimAtFloor() ? "a stomp" : "a shove" : held == null ? "bare hands" : held.getType(),
             n.low ? n.hips ? ", at its body" : ", at its head" : "",
             body.isCriticalHit() ? ", a critical one" : ""));
-    }
-
-    /** Somebody has hit it: no blow of its own now, and the one it was raising the weapon for comes to nothing. */
-    static void flinch(Npc n) {
-        n.wish = 0;
-        if (!n.swings) return;
-        if (n.stubborn) {
-            n.note(String.format(Locale.ROOT, "hit, but blow %d goes on: the last one was broken off", n.strikes));
-            return;
-        }
-        n.swings = false;
-        n.low = false;
-        n.broken = true;
-        n.stubborn = true;
-        n.note(String.format(Locale.ROOT, "blow %d is broken off: I was hit first", n.strikes));
     }
 
     /** Hit in the moment of the blow, the swing never comes, and the game would wait for it for ever. */
@@ -194,17 +170,15 @@ final class Fight {
     /** What SwipeStatePlayer does for a real player when the weapon has come to where the blow lands: whom does it meet? */
     static void lands(Npc n, IsoPlayer body, SwipeStatePlayer swing, AttackType type) {
         if (body.get(SwipeStatePlayer.ATTACKED)) return;    // once for each blow
-        if (n.broken) return;
         CombatManager combat = CombatManager.getInstance();
         HandWeapon weapon = combat.getWeapon(body);
         if (weapon == null || weapon.hasTag(ItemTag.FAKE_WEAPON)) return;
         n.swings = false;
-        n.stubborn = false;
         n.met = "";
         IsoZombie prey = n.foe instanceof IsoZombie z ? z : null;
         float health = prey == null ? 0 : prey.getHealth();
         // SwipeStatePlayer.enter asks this of a real player only; a stomp without it does no harm
-        if (body.isDoShove() && body.isAimAtFloor() && body.targetOnGround instanceof IsoZombie) body.setShoveStompAnim(true);
+        if (body.isDoShove() && body.isAimAtFloor() && body.targetOnGround != null) body.setShoveStompAnim(true);
         int index = body.playerIndex;
         body.playerIndex = Bodies.INSIDE;   // a weapon may break in its hands: see Bodies.equip
         try {
@@ -218,6 +192,7 @@ final class Fight {
             if (!n.met.isEmpty()) Down.sound(body, weapon);
             if (prey != null) n.note(String.format(Locale.ROOT, "blow %d%s: its health %.2f -> %.2f%s", n.strikes,
                 n.met.isEmpty() ? "" : " met " + n.met, health, prey.getHealth(), prey.isDead() ? ", dead" : ""));
+            else if (!n.met.isEmpty()) n.note(String.format(Locale.ROOT, "blow %d met %s", n.strikes, n.met));
             return;
         }
         IsoGameCharacter foe = n.foe;

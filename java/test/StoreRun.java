@@ -67,12 +67,6 @@ public final class StoreRun {
         }
     }
 
-    /** Which animations are a blow, and until where the weapon goes up. */
-    private static void raises() {
-        check(Raise.lands("Bob_Attack2H_Heavy01_Hit") == 0.25f && Raise.lands("Bob_AimShove") == 0.15f, "knows where a blow lands");
-        check(Raise.lands("Bob_AttackFloorStamp") == 0 && Raise.lands("Bob_IdleBat") == 0 && Raise.lands(null) == 0, "and what is no blow");
-    }
-
     /** A step in the fighting stance: ahead is ahead, whichever way the body looks. The game's own class for the angle. */
     private static void steps() throws Exception {
         var f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
@@ -132,7 +126,6 @@ public final class StoreRun {
     public static void main(String[] args) throws Exception {
         skeletons();
         steps();
-        raises();
         Path folder = Files.createTempDirectory("twrstore");
         try {
             run(folder);

@@ -18,6 +18,8 @@
     "IGUI_TWR_FightMe": "Attack me",
     "IGUI_TWR_Fight": "Attack that one",
     "IGUI_TWR_NobodyThere": "Nobody is there",
+    "IGUI_TWR_Wear": "Wear out its weapon",
+    "IGUI_TWR_NoWeapon": "It holds nothing",
     "IGUI_TWR_Remove": "Remove",
     "IGUI_TWR_Test": "Self-test",
     "IGUI_TWR_TestStop": "Stop the test",
