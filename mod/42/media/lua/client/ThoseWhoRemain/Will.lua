@@ -4,12 +4,16 @@
 -- wants nothing of anybody, and it does not forget who has struck it. Strong enough, and the moment is good: it attacks. Strong enough, but
 -- not now: it follows, out of their sight, and waits; not for ever. Too strong for it: it hides if they have not seen
 -- it, and gets away if they have. Every decision is written down with its reason, and some are said aloud.
+-- It does not fight to the death either: badly hurt it breaks off and gets away, and bandages itself (Wounds.lua) where nobody
+-- is at it. Whom it has met before it knows again, and what came of it, weeks later too (Memory.lua).
 -- Orders of its own are of the kind "way": mode "follow", "hide" or "leave". Attacking: Fight.lua. Zombies come first: Head.lua.
 -- One that was told something in the debug window does that and decides nothing, until it gets its own will back.
 
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Senses"
 require "ThoseWhoRemain/Guns"
+require "ThoseWhoRemain/Memory"
+require "ThoseWhoRemain/Wounds"
 
 local T = ThoseWhoRemain
 local W = {
@@ -22,6 +26,9 @@ local W = {
     EVEN = 1,               -- ... from here on it stands up to them ...
     SURE = 1.25,            -- ... and from here on it does not wait for a good moment
     GRUDGE = 0.8,           -- who has struck it is attacked from here on
+    FEAR = 0.8,             -- it had to run from them before: it takes itself to be so much weaker
+    AGAIN_HOURS = 0.5,      -- the fight was so long ago: it greets them as somebody it knows
+    STAND_MS = 10000,       -- there was no getting away: it fights for so long before it tries again
     -- What it wants
     PEACEFUL = 0.25,        -- greed is between 0 and 1 by nature; below this it wants nothing of anybody
     WANTS = 0.3,            -- so much is enough
@@ -90,15 +97,20 @@ end
 
 ----- weighing -----
 
-local function looks(t) return W.LOOKS[t.g and t.g.arms] or W.LOOKS.weapon end
+-- Who had a gun once has it still, somewhere
+local function looks(npc, t)
+    local arms, m = t.g and t.g.arms or "weapon", T.Memory.of(npc, t.who)
+    if m and m.gun and arms ~= "gun" then arms = "gun away" end
+    return W.LOOKS[arms] or W.LOOKS.weapon
+end
 
 -- How many times stronger it thinks it is
 function W.odds(npc, t)
-    local theirs = looks(t)
+    local theirs, m = looks(npc, t), T.Memory.of(npc, t.who)
     for _, other in ipairs(npc.traces) do
-        if other ~= t and other.sees and T.People.distance(other.who, t.x, t.y) < W.COMPANY_TILES then theirs = theirs + looks(other) * W.COMPANY end
+        if other ~= t and other.sees and T.People.distance(other.who, t.x, t.y) < W.COMPANY_TILES then theirs = theirs + looks(npc, other) * W.COMPANY end
     end
-    return T.Head.courage(npc) / T.Head.world() / theirs
+    return T.Head.courage(npc) / T.Head.world() / theirs * (m and m.beaten and W.FEAR or 1)
 end
 
 -- How much it wants what they have, and what above all
@@ -139,6 +151,11 @@ local function meets(t, now)
     return t.metAt ~= nil and now - t.metAt < W.MET_FOR
 end
 
+-- Somebody on the ground it finishes, if it has the strength left
+local function finishes(npc, t)
+    return t.g ~= nil and t.g.lies and t.odds >= W.EVEN and not T.Wounds.enough(npc, T.Wounds.FINISH)
+end
+
 -- mode, reason. The reasons are keys: for the journal as they are, for the window and the scene translated
 function W.judge(npc, t, now)
     local g, met = t.g, meets(t, now)
@@ -149,7 +166,9 @@ function W.judge(npc, t, now)
     -- Nobody hides under somebody's eyes, even if it is not sure that they have noticed
     local away = (met or t.meeting > 0 or t.gap < W.WARN) and "leave" or "hide"
     if away == "leave" and t.nowhereAt and now - t.nowhereAt < W.NOWHERE_MS then return "watch", "nowhere" end
-    if t.grudge then
+    local m = T.Memory.of(npc, t.who)
+    if T.Wounds.enough(npc) and (wants >= W.WANTS or m and m.grudge or t.gap < W.WARN * 2) and not finishes(npc, t) then return away, "wounded" end
+    if m and m.grudge then
         if odds >= W.GRUDGE then return "attack", "grudge" end
         return away, "beaten"
     end
@@ -189,7 +208,7 @@ end
 ----- saying and doing -----
 
 -- Above its own head. Only to somebody who has seen it: nobody gives itself away
-local LINES = { attack = { grudge = "Grudge", threat = "Threat", gun = "Gun", bag = "Bag" }, leave = { threat = "Peace", armed = "Peace", beaten = "Peace", stronger = "Peace" } }
+local LINES = { attack = { grudge = "Grudge", threat = "Threat", gun = "Gun", bag = "Bag" }, leave = { threat = "Peace", armed = "Peace", beaten = "Peace", stronger = "Peace", wounded = "Enough" } }
 function W.say(npc, key)
     npc.body:addLineChatElement(getText("IGUI_TWR_Say_" .. key))
     T.note(npc, "says: " .. key)
@@ -205,6 +224,8 @@ local function speaks(npc, t, mode, why)
     end
     if not t.met or t.gap > W.OPENLY * 1.5 or not LINES[mode] then return end
     local line = LINES[mode][why] or mode == "attack" and "Things"
+    local m = T.Memory.of(npc, t.who)
+    if mode == "leave" and (T.Memory.since(m) or 0) > W.AGAIN_HOURS then line = "NotYou" end
     if line then W.say(npc, line) end
 end
 
@@ -232,7 +253,11 @@ end
 local function begin(npc, t, mode, why, now)
     local P, o, w = T.People, npc.order, npc.will
     local name = T.Fight.nameOf(t.who)
-    local said = string.format("%s: %s (%s), %.1f tiles away, in hand: %s; odds %.2f, I want it %.2f%s", mode, name, why, t.gap, t.g.arms, t.odds, t.wants, t.met and ", they have seen me" or "")
+    local m = mode ~= "watch" and T.Memory.note(npc, t.who) or T.Memory.of(npc, t.who)
+    if m and t.g and (t.g.arms == "gun" or t.g.arms == "gun away") then m.gun = true end
+    local known = T.Memory.describe(m)
+    local said = string.format("%s: %s (%s), %.1f tiles away, in hand: %s; odds %.2f, I want it %.2f%s%s", mode, name, why, t.gap, t.g and t.g.arms or "I have not seen", t.odds, t.wants,
+        t.met and ", they have seen me" or "", known ~= "" and "; I remember: " .. known or "")
     if not w or w.mode ~= mode then T.log("I decide to " .. said, npc) else T.note(npc, "still " .. said) end
     speaks(npc, t, mode, why)
     npc.will = { mode = mode, why = why, who = t.who, at = now, followed = w and w.who == t.who and w.followed or mode == "follow" and now or nil }
@@ -246,8 +271,48 @@ local function begin(npc, t, mode, why, now)
             o.mode, o.t, o.since, o.places, o.x, o.there, o.lookAt, o.fails, o.found, o.caughtAt = mode, t, now, nil, nil, nil, nil, 0, 0, nil
         end
     else
-        P.order(npc, { kind = "way", mode = mode, t = t, before = P.interrupted(npc), pace = P.usual(npc), since = now, fails = 0, found = 0 })
+        -- Not back into a fight it has given up
+        local before = P.interrupted(npc)
+        while before and before.kind == "fight" and not instanceof(before.foe, "IsoZombie") do before = before.before end
+        P.order(npc, { kind = "way", mode = mode, t = t, before = before, pace = P.usual(npc), since = now, fails = 0, found = 0 })
     end
+end
+
+local function weigh(npc, t)
+    t.gap = T.People.distance(npc.body, t.x, t.y)
+    t.odds, t.wants = W.odds(npc, t), t.g and W.wants(npc, t, T.People.now()) or 0
+end
+
+-- It has tried to get away, and that does not work
+local function stands(npc, t, now)
+    return now < (npc.standsUntil or 0) or t.nowhereAt and now - t.nowhereAt < W.NOWHERE_MS
+end
+
+-- In a fight with a human: is it enough?
+local function quits(npc, now)
+    local o = npc.order
+    local t = T.Senses.trace(npc, o.foe)
+    if o.wary or not t or not t.at or not T.Wounds.enough(npc) or stands(npc, t, now) or T.People.inBlow(npc.body) or T.Arms.helpless(npc) then return end
+    weigh(npc, t)
+    if t.sees and finishes(npc, t) then return end
+    T.log(string.format("I have had enough: health %.0f, %d wounds bleeding. %s", npc.body:getBodyDamage():getOverallBodyHealth(), T.Wounds.bleeding(npc), T.Fight.score(npc, o, now)), npc)
+    T.Memory.fought(npc, o.foe, "beaten")
+    t.met, t.metAt = true, now
+    begin(npc, t, "leave", "wounded", now)
+end
+
+-- Struck, and not in a fight: true when it gets away, or goes on doing so, instead of striking back. One that is hurt badly, or
+-- shot at by somebody it is no match for
+function W.evades(npc, who, now)
+    local o, t = npc.order, T.Senses.trace(npc, who)
+    if off(npc) or not t or not t.at or o.kind == "flee" or stands(npc, t, now) then return false end
+    weigh(npc, t)
+    local hurt = T.Wounds.enough(npc)
+    if not hurt and (t.odds >= W.WEAK or t.gap < W.HERE) then return false end
+    T.Memory.fought(npc, who, "beaten")
+    t.met, t.metAt = true, now
+    if o.kind ~= "way" or o.mode ~= "leave" or o.t ~= t then begin(npc, t, "leave", hurt and "wounded" or "beaten", now) end
+    return true
 end
 
 -- A few times a second: may give a new order
@@ -255,7 +320,8 @@ function W.step(npc, now)
     if off(npc) or now < (npc.willAt or 0) then return end
     npc.willAt = now + W.THINK_MS / (T.People.hurry or 1)
     local o = npc.order
-    if o.kind == "fight" or o.kind == "flee" or npc.struckBy or npc.threat and #npc.threat.list > 0 or T.People.inBlow(npc.body) then return end
+    if o.kind == "fight" then return quits(npc, now) end
+    if o.kind == "flee" or npc.struckBy or npc.threat and #npc.threat.list > 0 or T.People.inBlow(npc.body) then return end
     -- The fight is over, or something has come in between
     if npc.will and npc.will.mode ~= "watch" and o.kind ~= "way" then npc.will = nil end
     local t = T.Senses.watched(npc, now)
@@ -385,7 +451,7 @@ function WAYS.hide(npc, o, t, now)
         return
     end
     pace(npc, (o.there or not t.met and t.gap < W.SNEAK) and "sneak" or t.met and "run" or "walk")
-    if walks(npc, o, now) == "there" then T.Senses.attend(npc, now, t) end
+    if walks(npc, o, now) == "there" and not T.Wounds.step(npc, now) then T.Senses.attend(npc, now, t) end
 end
 
 function WAYS.leave(npc, o, t, now)
@@ -395,6 +461,7 @@ function WAYS.leave(npc, o, t, now)
         o.caughtAt = o.caughtAt or now
         if now - o.caughtAt > W.CAUGHT_MS then
             npc.will = { mode = "attack", why = "cornered", who = t.who, at = now }
+            npc.standsUntil = now + W.STAND_MS
             W.say(npc, "Cornered")
             T.log("they are upon me, I do not get away: I fight", npc)
             return P.fight(npc, t.who, "cornered")
@@ -405,7 +472,7 @@ function WAYS.leave(npc, o, t, now)
     if gap > W.AWAY and not (t.sees and t.met) and (not t.sees or o.there) or not t.sees and o.there and now - t.at > W.GONE_MS then
         return done(npc, string.format("I am away from them, %.0f tiles", gap))
     end
-    if o.there and not t.sees then return T.Senses.attend(npc, now, t) end
+    if o.there and not t.sees then return T.Wounds.step(npc, now) == nil and T.Senses.attend(npc, now, t) end
     if o.fails < W.FAILS and (not o.x or o.there) then
         o.x = nil
         choose(npc, o, "leave")
@@ -424,6 +491,7 @@ function W.run(npc, now)
     local t = o.t
     if T.People.inBlow(npc.body) then return end
     if T.Senses.trace(npc, t.who) ~= t or not t.at then return done(npc, "they are gone") end
+    if npc.action and npc.action.binds and T.Wounds.step(npc, now) then return "bandaging" end
     WAYS[o.mode](npc, o, t, now)
     return STATES[o.mode]
 end

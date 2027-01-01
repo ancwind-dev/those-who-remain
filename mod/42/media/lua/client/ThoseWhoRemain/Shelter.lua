@@ -6,6 +6,7 @@
 
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Arms"
+require "ThoseWhoRemain/Wounds"
 require "TimedActions/ISTimedActionQueue"
 require "TimedActions/ISOpenCloseDoor"
 
@@ -185,6 +186,7 @@ function STEPS.deep(npc, s, now)
 end
 
 function STEPS.hide(npc, s, now)
+    if T.Wounds.step(npc, now) then return end
     T.Arms.rest(npc, now)
     if now - s.quietAt > S.QUIET_MS then
         T.log("nothing to be heard of them any more", npc)

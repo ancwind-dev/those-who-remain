@@ -430,7 +430,7 @@ local function obey(npc, now)
     local body, order = npc.body, npc.order
     -- On the run it takes no notice; in its hiding place it does
     if npc.struckBy and (order.kind ~= "flee" or order.shelter and order.shelter.stage == "hide") then
-        if not P.fight(npc, npc.struckBy, "struck first") then npc.struckBy = nil end
+        if T.Will.evades(npc, npc.struckBy, now) or not P.fight(npc, npc.struckBy, "struck first") then npc.struckBy = nil end
         order = npc.order
     end
     if order.kind == "fight" then
@@ -501,7 +501,7 @@ local function obey(npc, now)
                 return
             end
         end
-        setState(npc, T.Arms.rest(npc, now) or order.backAt and "waiting for things to calm down" or "holding", order.gaveUp and "no way there" or nil)
+        setState(npc, T.Wounds.step(npc, now) or T.Arms.rest(npc, now) or order.backAt and "waiting for things to calm down" or "holding", order.gaveUp and "no way there" or nil)
         return
     end
     local here, goal = body:getCurrentSquare(), getCell():getGridSquare(order.x, order.y, order.z)
@@ -515,6 +515,10 @@ local function obey(npc, now)
     if inBlow(body) then
         if not busy(npc) then npc.action = nil end
         return
+    end
+    if order.kind == "go" and not npc.entry and not npc.detour then
+        local doing = T.Wounds.step(npc, now)
+        if doing then return setState(npc, doing, "before I go on") end
     end
     local stuck = bogged(npc, now)
     if stuck == "lost" then

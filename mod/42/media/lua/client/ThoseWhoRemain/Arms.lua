@@ -209,7 +209,7 @@ function Draw:new(body, item)
 end
 
 -- Hit, falling, on the ground
-local function helpless(npc)
+function A.helpless(npc)
     local s = npc.bodyState or ""
     return s:find("^hitreaction") or s:find("^fall") or s:find("^climb") or s == "knockeddown" or s == "onground" or s == "getup"
 end
@@ -237,7 +237,7 @@ function A.draw(npc, now, gap, stands)
         return nil
     end
     npc.drawSince = npc.drawSince or now
-    if P.inBlow(body) or helpless(npc) then return "soon" end
+    if P.inBlow(body) or A.helpless(npc) then return "soon" end
     if npc.order.stance and stands and gap < A.CLEAR and now - npc.drawSince < A.HASTE_MS then return "soon" end
     local hand, action = body:getPrimaryHandItem(), Draw:new(body, item)
     T.note(npc, string.format("drawing %s from %s, instead of %s", item:getType(), action.slot and action.slot.type or action.maxTime == A.BAG and "the bag" or "my things",
@@ -375,7 +375,7 @@ function A.fetch(npc, now)
     end
     if not still(f) then return leave(npc, "it is gone") end
     if now - f.at > A.FETCH_MS then return leave(npc, "it takes too long") end
-    if P.inBlow(npc.body) or helpless(npc) then return end
+    if P.inBlow(npc.body) or A.helpless(npc) then return end
     local here = npc.body:getCurrentSquare()
     if P.distance(npc.body, f.square:getX() + 0.5, f.square:getY() + 0.5) <= A.ARM and here and not here:isBlockedTo(f.square) then
         P.start(npc, Take:new(npc.body, f))

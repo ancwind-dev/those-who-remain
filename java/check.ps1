@@ -63,7 +63,7 @@ if ($failed) { throw "$failed run(s) failed, logs in $out" }
 if ($LASTEXITCODE) { throw 'javac failed' }
 $media = Join-Path $root '..\mod\42\media\lua'
 $lua = Join-Path $media 'client\ThoseWhoRemain'
-$files = @((Join-Path $root 'test\world.lua')) + @('Core', 'Journal', 'Windows', 'Arms', 'Guns', 'Look', 'Save', 'Senses', 'Fight', 'Shelter', 'Head', 'Will', 'People', 'Quiet', 'SelfTest', 'Scene', 'Eyes', 'Zombies', 'Bench', 'DebugWindow', 'DebugMenu' | ForEach-Object { Join-Path $lua "$_.lua" }) + @((Join-Path $root 'test\body.lua'))
+$files = @((Join-Path $root 'test\world.lua')) + @('Core', 'Journal', 'Windows', 'Arms', 'Guns', 'Look', 'Save', 'Senses', 'Memory', 'Wounds', 'Fight', 'Shelter', 'Head', 'Will', 'People', 'Quiet', 'SelfTest', 'Scene', 'Eyes', 'Zombies', 'Bench', 'DebugWindow', 'DebugMenu' | ForEach-Object { Join-Path $lua "$_.lua" }) + @((Join-Path $root 'test\body.lua'))
 $parts = [ordered]@{
     'store'   = @('--enable-native-access=ALL-UNNAMED', '-cp', "$jar;$TwrPzJar;$out", 'thosewhoremain.StoreRun')
     'compile' = @('-cp', $TwrPzJar, (Join-Path $root '..\tools\LuaCheck.java'), $media, (Join-Path $root '..\tools\lua-globals.txt'))

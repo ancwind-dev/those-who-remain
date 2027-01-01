@@ -2,7 +2,8 @@
 -- hides behind a house, and their character says what the NPC has noticed; a mark on the ground shows where it takes the
 -- player to be: red while it sees them, yellow when it only remembers. It attacks when told to, or struck. Ends by the button.
 -- "Meeting" is the same with a will of its own (Will.lua): what it decides about the player, and why, is said as well. Each
--- time it is somebody of another nature.
+-- time it is somebody of another nature. "Wounded" begins in the middle of it: cut and bleeding it goes for the player at once. It
+-- should soon have enough, get away, bandage itself, and know the player again when they come back.
 
 require "ThoseWhoRemain/People"
 require "ThoseWhoRemain/Quiet"
@@ -14,6 +15,8 @@ local E = {
     FROM = { 12, 17 },      -- tiles between them
     LONGEST = 300,          -- s
     FAR = { 18, 26 },       -- at a meeting
+    NEAR = { 7, 12 },       -- when it attacks at once
+    HURT = 30,              -- so much health it has lost by then
     SAY = 1,                -- s between two things said; what is over by then is not said
 }
 T.Eyes = E
@@ -40,6 +43,8 @@ function E.decision(npc)
     return mode and getText("IGUI_TWR_Will_" .. mode), mode and getText("IGUI_TWR_Why_" .. why), mode
 end
 
+local WOUNDED = { name = "wounded", nerve = 1, greed = 1, patience = 60000 }
+
 local function finish(c, why)
     E.running = nil
     T.Scene.clear(c.npc)
@@ -50,6 +55,7 @@ local function finish(c, why)
     if c.meeting then
         local all = {}
         for _, mode in ipairs({ "watch", "follow", "hide", "leave", "attack" }) do table.insert(all, mode .. " " .. (c.modes[mode] or 0)) end
+        if c.npc.bound then table.insert(all, "bandaged " .. c.npc.bound) end
         E.last = c.nature .. ": " .. table.concat(all, ", ") .. "; " .. E.last
     end
     say("End")
@@ -57,14 +63,16 @@ local function finish(c, why)
     T.Journal.flush()
 end
 
+-- meeting: nil, true or "wounded"
 function E.start(meeting)
+    local wounded = meeting == "wounded"
     if E.running or T.Scene.running or T.SelfTest.running or T.Bench.running then return false end
     local player = getSpecificPlayer(0)
     local here = player:getCurrentSquare()
     if not here then return false end
-    T.log(meeting and "=== EYES begins, a meeting: what an NPC makes of the player ===" or "=== EYES begins: what an NPC sees and hears of the player ===")
+    T.log(wounded and "=== EYES begins, a wounded one attacks the player ===" or meeting and "=== EYES begins, a meeting: what an NPC makes of the player ===" or "=== EYES begins: what an NPC sees and hears of the player ===")
     local x, y = player:getX(), player:getY()
-    local place = T.SelfTest.squareAround(x, y, here:getZ(), meeting and E.FAR or E.FROM, here:getRoom(), function(_, _, square)
+    local place = T.SelfTest.squareAround(x, y, here:getZ(), wounded and E.NEAR or meeting and E.FAR or E.FROM, here:getRoom(), function(_, _, square)
         return RemainNative.overlooks(player, square) and ZombRand(1000) or nil
     end)
     local npc = place and T.People.spawn(place)
@@ -78,13 +86,19 @@ function E.start(meeting)
     if player:isInvisible() then T.log("WARN eyes: the player is invisible, a cheat of the debug mode is on: nobody will see them") end
     local nature
     if meeting then
-        met = met % #NATURES + 1
-        nature = NATURES[met]
+        if not wounded then met = met % #NATURES + 1 end
+        nature = wounded and WOUNDED or NATURES[met]
         npc.free, npc.nerve, npc.nature = true, nature.nerve, nature
         T.log("eyes: this one is " .. nature.name, npc)
     end
     E.running = { npc = npc, meeting = meeting, nature = nature and nature.name, modes = {}, times = {}, seconds = 0, saidAt = 0, at = getTimestampMs() }
-    say(meeting and "Meeting" or "Ready")
+    if wounded then
+        T.Wounds.cut(npc, E.HURT)
+        T.Senses.told(npc, player)
+        npc.will = { mode = "attack", why = "things", who = player, at = T.People.now() }
+        T.People.fight(npc, player, "my own will")
+    end
+    say(wounded and "Wounded" or meeting and "Meeting" or "Ready")
     return true
 end
 
@@ -114,6 +128,16 @@ function E.tick()
         if stage == "sees" then c.first = c.first or c.seconds end
     end
     c.stage = stage
+    local bound = npc.bound or 0
+    if c.meeting and npc.state == "bandaging" and not c.binding then
+        c.binding = true
+        say("Binds")
+    elseif c.meeting and bound > (c.bound or 0) and T.Wounds.bleeding(npc) == 0 then
+        say("Bound")
+        c.bound, c.saidAt = bound, c.seconds
+    elseif c.binding and npc.state ~= "bandaging" then
+        c.binding = nil
+    end
     if c.meeting then
         local what, why, mode = E.decision(npc)
         local key = mode and mode .. why

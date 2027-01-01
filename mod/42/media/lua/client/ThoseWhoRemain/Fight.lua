@@ -11,6 +11,7 @@ require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Arms"
 require "ThoseWhoRemain/Guns"
 require "ThoseWhoRemain/Senses"
+require "ThoseWhoRemain/Memory"
 
 local T = ThoseWhoRemain
 local F = {
@@ -374,6 +375,7 @@ function F.step(npc, now, halt)
     watchWeapon(npc, o)
     if foe:isDead() then
         T.log("won: " .. o.name .. " is dead. " .. F.score(npc, o, now), npc)
+        T.Memory.forget(npc, foe)
         return "over"
     end
     local there = foe:getCurrentSquare()
@@ -481,8 +483,7 @@ Events.OnWeaponHitCharacter.Add(function(from, to, weapon, damage)
     if hurt then
         if from and from ~= to and not to:isDead() then
             T.Senses.told(hurt, from)
-            local trace = T.Senses.trace(hurt, from)
-            if trace then trace.grudge = true end
+            T.Memory.fought(hurt, from, "grudge")
         end
         if hurt.order.kind == "fight" then
             hurt.order.blows = hurt.order.blows + 1

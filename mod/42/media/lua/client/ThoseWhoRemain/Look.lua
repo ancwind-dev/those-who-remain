@@ -148,7 +148,8 @@ local function pack(body)
     local inside = bag and bag:getInventory() or body:getInventory()
     for _ = 1, 1 + ZombRand(3) do inside:AddItem(one(L.FOOD)) end
     inside:AddItem("Base.WaterBottle")
-    for _ = 1, 1 + ZombRand(3) do body:getInventory():AddItem("Base.RippedSheets") end
+    for _ = 1, 3 + ZombRand(4) do body:getInventory():AddItem("Base.RippedSheets") end
+    if ZombRand(3) == 0 then inside:AddItem("Base.Bandage") end
     return bag and bag:getType() or "no bag"
 end
 

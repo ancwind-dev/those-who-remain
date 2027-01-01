@@ -122,7 +122,7 @@ function ISButton:new(x, y, w, h, title, target, f)
 end
 
 ----- things -----
-Perks = { Fitness = "Fitness", Strength = "Strength", Nimble = "Nimble", Axe = "Axe", Blunt = "Blunt", SmallBlunt = "SmallBlunt", LongBlade = "LongBlade",
+Perks = { Doctor = "Doctor", Fitness = "Fitness", Strength = "Strength", Nimble = "Nimble", Axe = "Axe", Blunt = "Blunt", SmallBlunt = "SmallBlunt", LongBlade = "LongBlade",
     SmallBlade = "SmallBlade", Spear = "Spear", Aiming = "Aiming", Reloading = "Reloading" }
 loot = 1.2
 function getSandboxOptions() return { getOptionByName = function(_, name) return { getValue = function() if name == "RangedWeaponLootNew" then return loot end return lore[name:match("^ZombieLore%.(%a+)$")] end } end } end
@@ -134,14 +134,25 @@ ISHotbarAttachDefinition = { { type = "SmallBeltLeft", animset = "belt left", at
     { type = "HolsterRight", animset = "holster right", attachments = { Holster = "Holster Right" } },
     { type = "Back", animset = "back", attachments = { BigWeapon = "Big Weapon On Back" } }, replacements = {} }
 ISInventoryPage = {}
+CharacterActionAnims = { Bandage = "bandage" }
+ISHealthPanel = { getBandageType = function(part) return assert(part.kind) end }
+function ZombRandFloat(a, b) return (a + b) / 2 end
+-- A part of the body, and what can be wrong with it
+function newPart(kind, i)
+    return { kind = kind, getType = function() return kind end, getIndex = function() return i end, bleeding = function(s) return s.blood == true end, bandaged = function(s) return s.bound ~= nil end,
+        getBleedingTime = function(s) return s.blood and 5 or 0 end, getDeepWoundTime = function() return 0 end, getBiteTime = function() return 0 end, getScratchTime = function() return 0 end,
+        getCutTime = function(s) return s.open and 10 or 0 end, setCut = function(s, on) s.open, s.blood, s.bound = on, on or nil, nil end }
+end
 damages = { BaseballBat = 1, Crowbar = 0.9, HandAxe = 1.1, HuntingKnife = 0.9, Knife = 0.9, Machete = 1.3, Hammer = 0.75, Spear = 1.2, Handle = 0.4, KitchenKnife = 0.5,
     Nightstick = 0.85, MeatCleaver = 0.6, Screwdriver = 0.5, Pistol = 0.8, Shotgun = 1.9, Fork = 0.1 }
 function instanceItem(name)
     local kind = name:gsub("^Base%.", "")
     if kind == "Nonsense" then return nil end
+    local rag = kind:find("^RippedSheets") or kind == "Bandage"
     local gun, cloth = kind == "Pistol" or kind == "Shotgun", damages[kind] == nil
     local clip = kind == "Pistol"
-    return { isAimedFirearm = function() return gun end, getAmmoType = function() return { getItemKey = function() return clip and "Base.Bullets9mm" or "Base.Shells" end } end,
+    return { isCanBandage = function() return rag ~= nil and rag ~= false end, getBandagePower = function() return kind == "Bandage" and 4 or 2 end, isAlcoholic = function() return false end, isInfected = function() return false end,
+        getFullType = function() return name end, isAimedFirearm = function() return gun end, getAmmoType = function() return { getItemKey = function() return clip and "Base.Bullets9mm" or "Base.Shells" end } end,
         getMagazineType = function() return clip and "Base.9mmClip" or nil end, getMaxAmmo = function() return clip and 15 or 5 end, getAmmoPerShoot = function() return 1 end,
         getCurrentAmmoCount = function(s) return s.rounds or 0 end, setCurrentAmmoCount = function(s, n) assert(n == math.floor(n) and n >= 0 and n <= 15) s.rounds = n end,
         haveChamber = function() return true end, isRoundChambered = function(s) return s.chamber == true end, setRoundChambered = function(s, on) s.chamber = on end,
@@ -179,7 +190,8 @@ end
 function newBody(x, y, z)
     local things, worn, skills = {}, {}, {}
     local inventory = box(things)
-    local b = { class = "IsoPlayer", x = x, y = y, z = z, things = things, worn = worn, health = 100,
+    local parts, data = { newPart("Hand_L", 0), newPart("ForeArm_L", 1), newPart("UpperArm_R", 2) }, {}
+    local b = { class = "IsoPlayer", parts = parts, getModData = function() return data end, x = x, y = y, z = z, things = things, worn = worn, health = 100,
         getX = function(s) return s.x end, getY = function(s) return s.y end, getZ = function(s) return s.z end,
         isDead = function(s) return s.health <= 0 end, getCurrentSquare = function(s) return not s.gone and square(math.floor(s.x), math.floor(s.y), s.z) or nil end,
         getCurrentActionContextStateName = function(s) return s.state or "idle" end,
@@ -201,8 +213,9 @@ function newBody(x, y, z)
         teleportTo = function(s, x, y) s.x, s.y = x + 0.5, y + 0.5 end, getClimbingFailChanceInt = function() return 5 end,
         getDescriptor = function() return { getForename = function() return "Ann" end, getSurname = function() return "Lee" end,
             getVoicePrefix = function() return "VoiceFemale" end, getVoiceType = function() return 1 end } end,
-        getBodyDamage = function(s) return { RestoreToFullHealth = function() s.health = 100 end, getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
-            getNumPartsScratched = function() return 0 end, getNumPartsBleeding = function() return 0 end, IsInfected = function() return false end } end,
+        getBodyDamage = function(s) return { RestoreToFullHealth = function() s.health = 100 for _, p in ipairs(parts) do p:setCut(nil) end end, getBodyParts = function() return list(parts) end,
+            ReduceGeneralHealth = function(_, n) s.health = s.health - n end, SetBandaged = function(_, i, on, life, _, what) assert(on and life > 0 and what) parts[i + 1].bound, parts[i + 1].blood = what, nil end, getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
+            getNumPartsScratched = function() return 0 end, getNumPartsBleeding = function() local n = 0 for _, p in ipairs(parts) do if p.blood then n = n + 1 end end return n end, IsInfected = function() return false end } end,
         getWeaponLevel = function(_, weapon) assert(weapon) return 0 end, addLineChatElement = function(s, t) assert(t) spoken = t end, faceLocationF = function(s, x, y) assert(x and y) s.looks, s.fx, s.fy = true, x, y end,
         isInvisible = function() return false end, isSneaking = function(s) return s.sneaks == true end, isRunning = function() return false end, isSprinting = function() return false end,
         isPlayerMoving = function(s) return s.moves == true end,

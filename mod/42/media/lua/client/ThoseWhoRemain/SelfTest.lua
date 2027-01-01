@@ -413,6 +413,26 @@ local STEPS = {
         if far < S.AWAY then return nil, text end
         return done("ok", string.format("%s, %.1f s", text, seconds))
     end },
+    { name = "it bandages a wound that bleeds", limit = 25, check = function(t, seconds)
+        local npc = t.npc
+        local function done(result, why)
+            npc.wits, npc.nerve, npc.bound = nil, nil, nil
+            mend(npc)
+            return result, why
+        end
+        if not t.cut then
+            T.People.hold(npc)
+            npc.wits, npc.nerve, npc.bound = true, 1, nil
+            t.cut = T.Wounds.cut(npc, 0)
+            npc.body:getInventory():AddItem("Base.RippedSheets")
+            npc.body:getInventory():AddItem("Base.RippedSheets")
+            if T.Wounds.bleeding(npc) < t.cut or t.cut == 0 then return done("fail", "no wound that bleeds") end
+            return nil
+        end
+        if npc.order.kind == "flee" or npc.order.kind == "fight" then return done("skip", "a zombie has come in between") end
+        if T.Wounds.bleeding(npc) > 0 or (npc.bound or 0) < t.cut then return nil, T.Wounds.bleeding(npc) .. " still bleeding, " .. tostring(npc.state) end
+        return done("ok", string.format("%d of %d, %.0f s", npc.bound, t.cut, seconds))
+    end },
     -- With a body of its own, before a house nearby whose door is not locked; the others wait
     { name = "it hides in a house and shuts the door", limit = 60, check = function(t, seconds)
         mend(t.npc)

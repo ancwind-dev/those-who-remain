@@ -135,6 +135,7 @@ local BUTTONS = {
     { key = "Scene", click = function() if T.Scene.running then T.Scene.stop() elseif not T.Scene.start() then say("SceneNot") end end },
     { key = "Eyes", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start() then say("SceneNot") end end },
     { key = "Meeting", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start(true) then say("SceneNot") end end },
+    { key = "Hurt", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start("wounded") then say("SceneNot") end end },
     { key = "Bench", click = function() if T.Bench.running then T.Bench.stop() else T.Bench.start() end end },
     { key = "Details", click = function(w) w.showDetails = not w.showDetails; w.shownSerial = -1 end },
     { key = "Report", click = function() T.report(); say("Reported") end },
@@ -278,6 +279,12 @@ local function describe(npc)
         table.insert(out, place and text("LineKnows", text("Knows_" .. stage), place, ago) or text("LineKnowsNot", stage or "0 %"))
         local what, why = T.Eyes.decision(npc)
         table.insert(out, what and text("LineWill", what, why) or text(npc.told and "LineTold" or "LineNoWill"))
+        local known = T.Memory.of(npc, getSpecificPlayer(0))
+        local all = {}
+        for _, key in ipairs({ "grudge", "beaten", "gun" }) do
+            if known and known[key] then table.insert(all, text("Memory_" .. key)) end
+        end
+        table.insert(out, text("LineMemory", #all > 0 and table.concat(all, ", ") or known and text("Memory_met") or text("Memory_none")))
         table.insert(out, text("LineZombies", string.format("%d", npc.chasers)))
         local near = RemainNative.threats(b, P.LOOK_TILES)
         for part in near:gmatch("[^;]+") do table.insert(out, "  " .. part:gsub("^%s+", "")) end

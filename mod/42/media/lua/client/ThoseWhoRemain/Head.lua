@@ -120,7 +120,7 @@ end
 ----- how bad it is -----
 
 -- Its nature, the same after a load: out of its number
-local function nerve(npc)
+function H.nerve(npc)
     if not npc.nerve then
         local sum = 0
         for i = 1, #npc.id do sum = sum + npc.id:byte(i) * i end
@@ -154,7 +154,7 @@ function H.courage(npc, fast)
     if gun then shots = H.ROUND * math.min(H.ROUNDS, T.Guns.rounds(gun)) * (fast and H.HASTE or 1) end
     local health = math.max(H.LEAST, math.min(1, body:getBodyDamage():getOverallBodyHealth() * 1.25 / 100))
     local breath = H.BREATH[body:getMoodles():getMoodleLevel(MoodleType.ENDURANCE)] or 1
-    local state = health * breath * nerve(npc) * world()
+    local state = health * breath * H.nerve(npc) * world()
     return (dares + shots) * state, dares * state
 end
 

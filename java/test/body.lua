@@ -955,11 +955,11 @@ check(#disk == 0, "a test body is not saved")
 check(not player.ghost, "and no ghost mode either")
 check(until_(function() return not T.SelfTest.running end, 9000), "ends")
 J.flush()
-check(T.SelfTest.last:find("19 ok, 0 failed, 1 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
+check(T.SelfTest.last:find("20 ok, 0 failed, 1 skipped") and J.problems == before, "self-test: " .. T.SelfTest.last)
 -- Once more in front of a house, with a head that sees zombies
 doors, wits, player.x, player.y, P.FAR_TILES = true, true, 60.5, 20.5, 68
 check(T.SelfTest.start() and until_(function() return not T.SelfTest.running end, 12000), "ends too")
-check(T.SelfTest.last:find("20 ok, 0 failed, 0 skipped", 1, true) and journal("test ok: it hides in a house"), "the self-test at a house: " .. T.SelfTest.last)
+check(T.SelfTest.last:find("21 ok, 0 failed, 0 skipped", 1, true) and journal("test ok: it hides in a house"), "the self-test at a house: " .. T.SelfTest.last)
 doors, wits, door.open, player.x, player.y, P.FAR_TILES = nil, nil, nil, 0.5, 0.5, 45
 check(RemainNative.count() == 0 and #T.people == 0 and #zombies == 0 and #T.Save.stored == 0, "cleans up")
 check(not player.ghost and not T.Quiet.on, "the player is prey again")
@@ -1133,6 +1133,50 @@ meet(15, 0, 1) P.go(npc, square(30, 30, 0), "walk") decides("watch", "peaceful")
 check(until_(function() return npc.order.kind == "hold" end, 2000) and not npc.order.gaveUp and mind.x > 29, "goes on with what it was doing")
 -- It does not forget who has struck it
 fire("OnWeaponHitCharacter", player, mind, nil, 1) tick(30) check(npc.order.kind == "fight", "strikes back") P.hold(npc) stare = 0.5 decides("attack", "grudge")
+-- Hurt badly in a fight: enough, away, and a bandage once nobody is there
+local function bloods() return npc.body:getBodyDamage():getNumPartsBleeding() end
+meet(2, 1, 1) player.hand = instanceItem("Base.Hammer") player.health = 1000 mind.health = 100
+P.fight(npc, player, "my own will") tick(60) check(npc.order.kind == "fight", "fights while it is well")
+T.Wounds.cut(npc, 0) mind.health = 51 check(bloods() == 2 and T.Wounds.enough(npc) == true, "two wounds count")
+decides("leave", "wounded") check(npc.order.kind == "way" and npc.order.before.kind ~= "fight" and journal("I have had enough") and spoken == "IGUI_TWR_Say_Enough", "has had enough, and says so")
+fire("OnWeaponHitCharacter", player, mind, nil, 1) tick(30) check(npc.order.kind == "way" and not npc.struckBy, "struck on the run it runs on")
+check(until_(function() return bloods() == 0 end, 6000), "bandages itself: " .. bloods() .. " " .. tostring(npc.state)) tick(10) check(npc.bound == 2 and journal("bandaged, with") and P.distance(mind, player.x, player.y) > 15, "far from them")
+check(mind.parts[2].bound and mind.parts[3].bound, "both of them")
+-- It knows them again, after a load as well, and somebody who had a gun has one still
+local m = T.Memory.of(npc, player)
+check(m.grudge and m.beaten and not m.gun, "remembers that") m.gun, m.foughtAt = true, m.foughtAt - 5
+npc.test = nil fire("OnSave") local id = npc.id
+local greed, calm = npc.nature, W.odds(npc, { who = player, g = { arms = "nothing" } })
+m.gun, m.beaten = nil, nil check(W.odds(npc, { who = player, g = { arms = "nothing" } }) > calm * 3, "takes them for stronger") m.gun, m.beaten = true, true
+player.hand = nil restart() npc = T.people[1] mind = npc.body W.off = true
+check(npc.id == id and npc.knows[1].grudge and npc.knows[1].beaten and npc.knows[1].gun and T.Memory.of(npc, player) ~= nil, "remembers it after a load")
+npc.nature, npc.nerve, spoken, mind.health = greed, 1, nil, 100 player.x, player.y = mind.x + 10, mind.y mind.fx, mind.fy, stare = player.x, player.y, 1
+check(until_(function() local t = T.Senses.trace(npc, player) return t and t.sees end, 600), "sees them") T.Senses.trace(npc, player).metAt = P.now() W.off = nil
+decides("leave", "beaten", 900) check(spoken == "IGUI_TWR_Say_NotYou", "greets them: " .. tostring(spoken))
+T.Memory.forget(npc, player) check(#npc.knows == 0 and T.Memory.of(npc, player) == nil, "forgets")
+-- A new character is a stranger
+T.Memory.fought(npc, player, "grudge") player:getModData().thoseWhoRemain = nil check(T.Memory.of(npc, player) == nil, "a new character is nobody it knows")
+for i = 1, 20 do player:getModData().thoseWhoRemain = "p" .. i T.Memory.note(npc, player) end check(#npc.knows == T.Memory.MOST and T.Memory.of(npc, player), "no more than so many")
+player:getModData().thoseWhoRemain = nil
+-- Caught on the run: it fights for a while before it tries again
+meet(2, 1, 1) player.hand = instanceItem("Base.Hammer") P.fight(npc, player, "my own will") mind.health = 30 fenced = true
+check(until_(function() player.x = mind.x + 1 return npc.standsUntil ~= nil end, 1500) and npc.order.kind == "fight", "cornered, hurt as it is")
+fenced = false tick(200) check(npc.order.kind == "fight", "stands") check(until_(function() player.x = mind.x + 1 return npc.order.kind == "way" end, 1500), "tries again")
+-- Shot at from afar by somebody it is no match for: away, not at them
+meet(8, 1, 0.9) player.hand = instanceItem("Base.Shotgun") W.off = true tick(200) W.off = nil
+fire("OnWeaponHitCharacter", player, mind, nil, 1) tick(10) check(npc.order.kind == "way" and npc.order.mode == "leave" and npc.will.why == "beaten", "does not run at a gun")
+-- The winner sees to its wounds too, on its way back. With the last rag only to what bleeds; without any it says so
+meet(20, 1, 1) player.x = 300 for i = #mind.things, 1, -1 do if mind.things[i]:isCanBandage() then table.remove(mind.things, i) end end
+mind:getInventory():AddItem("Base.RippedSheets") mind:getInventory():AddItem("Base.RippedSheets") mind.parts[1].open = true
+P.go(npc, square(60, 30, 0), "walk") T.Wounds.cut(npc, 0) tick(30) check(npc.state == "bandaging" and mind.x < 24, "stops for it")
+check(until_(function() return npc.order.kind == "hold" end, 4000) and mind.x > 59 and bloods() == 0 and npc.bound >= 2, "and goes on") tick(1500) check(not mind.parts[1].bound, "no rag left for a scratch")
+mind.parts[2]:setCut(true) check(until_(function() return journal("nothing to bandage myself with") end, 3000), "says that it has nothing")
+mind:getInventory():AddItem("Base.RippedSheets") tick(3000) check(bloods() == 0, "and looks again") mind:getInventory():AddItem("Base.RippedSheets") tick(3000) check(not mind.parts[1].bound, "the last one is kept")
+mind:getInventory():AddItem("Base.RippedSheets") tick(3000) check(mind.parts[1].bound ~= nil, "one to spare")
+-- Disturbed: no bandages with somebody at it
+mind.parts[2]:setCut(true) mind:getInventory():AddItem("Base.RippedSheets") check(until_(function() return npc.state == "bandaging" end, 3000), "at it again")
+player.x, player.y = mind.x + 7, mind.y mind.fx, mind.fy = player.x, player.y player.hand = instanceItem("Base.Shotgun")
+check(until_(function() return npc.order.kind == "way" end, 600), "leaves it, and goes") player.x = 300 player.hand = nil
 -- Losing them on the way
 meet(18, 1, 1.15) player.hand = instanceItem("Base.Hammer") decides("follow") player.x, player.y = 100.5, 30.5
 check(until_(function() return npc.order.kind == "hold" end, 6000) and journal("I follow no longer"), "follows no longer") check(npc.will == nil, "and wants nothing more")
@@ -1152,6 +1196,10 @@ npc = T.Eyes.running.npc mind = npc.body mind.fx, mind.fy = player.x, player.y
 check(until_(function() return T.Eyes.running.mode == "attack" end, 3000), "goes for somebody with empty hands")
 T.Eyes.stop() check(journal("greedy and bold: watch 0") and #T.people == 0 and not T.Quiet.on, "its line in the journal")
 T.Eyes.start(true) check(T.Eyes.running.nature == "greedy and careful", "another one") T.Eyes.stop()
+player.hand = instanceItem("Base.Hammer") check(T.Eyes.start("wounded"), "the wounded one") npc = T.Eyes.running.npc mind = npc.body
+check(npc.order.kind == "fight" and mind.health == 70, "attacks") tick(100) mind.health = 45
+check(until_(function() return npc.bound == 2 end, 9000), "bandages itself in the scene: " .. tostring(npc.state)) tick(20)
+T.Eyes.stop() check(journal("wounded: watch") and journal("bandaged 2"), "says so in its line") player.hand = nil
 W.off, eyes, npc, nook, trapped, player.bag, player.x, player.y, player.health, P.FAR_TILES = true, nil, nil, nil, nil, nil, 0.5, 0.5, 100, 45
 -- ... and the self-test finds what is wrong
 local function broken(what)
