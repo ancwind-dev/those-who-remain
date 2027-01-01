@@ -20,7 +20,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 20;
+    public static final int API_VERSION = 21;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -312,9 +312,28 @@ public final class RemainNative {
         }
     }
 
-    public static void wearOut(IsoPlayer body, double dirt, double blood) {
+    /** These items instead of what it wore; returns the names of those the game does not have, "" when all is well. */
+    public static String dressIn(IsoPlayer body, KahluaTable names) {
         try {
-            Look.wearOut(body, (int) dirt, (int) blood);
+            return Look.dressIn(body, names);
+        } catch (Throwable t) {
+            Log.error("could not dress", t);
+            return "all of them, see the java log";
+        }
+    }
+
+    /** Hair, beard and skin after so long: stage 1 to 4. */
+    public static void groom(IsoPlayer body, double stage, boolean wild) {
+        try {
+            Look.groom(body, (int) stage, wild);
+        } catch (Throwable t) {
+            Log.error("could not do the hair", t);
+        }
+    }
+
+    public static void wearOut(IsoPlayer body, double dirt, double blood, double holes) {
+        try {
+            Look.wearOut(body, (int) dirt, (int) blood, (int) holes);
         } catch (Throwable t) {
             Log.error("could not make the clothes dirty", t);
         }

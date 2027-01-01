@@ -45,41 +45,32 @@ $jobs = foreach ($name in $runs.Keys) {
     $null = $p.Handle   # keeps ExitCode readable
     [pscustomobject]@{ Name = $name; Process = $p; Log = $log }
 }
-$failed = 0
-foreach ($j in $jobs) {
-    $j.Process.WaitForExit()
-    Write-Host "== $($j.Name)"
-    Get-Content -LiteralPath $j.Log | Where-Object { $_ -match '^  ' } | Write-Host
-    if ($j.Process.ExitCode) {
-        $failed++
-        Get-Content -LiteralPath "$($j.Log).err" | Select-Object -First 30 | Write-Host
-    }
-}
-if ($failed) { throw "$failed run(s) failed, logs in $out" }
 
-# The rest does not depend on one another and runs at the same time: the file with the NPCs, the Lua compiled by the
+# The rest does not depend on these, nor on one another, and runs at the same time: the file with the NPCs, the Lua compiled by the
 # game's own compiler, and the Lua run in the game's own engine against a fake world (java\test\world.lua, body.lua)
 & "$TwrJdk\bin\javac.exe" --release 25 -encoding UTF-8 -proc:none -cp "$jar;$TwrPzJar" -d $out (Join-Path $root 'test\StoreRun.java')
 if ($LASTEXITCODE) { throw 'javac failed' }
 $media = Join-Path $root '..\mod\42\media\lua'
 $lua = Join-Path $media 'client\ThoseWhoRemain'
-$files = @((Join-Path $root 'test\world.lua')) + @('Core', 'Journal', 'Windows', 'Arms', 'Guns', 'Look', 'Save', 'Senses', 'Memory', 'Wounds', 'Fight', 'Shelter', 'Head', 'Will', 'People', 'Quiet', 'SelfTest', 'Scene', 'Eyes', 'Zombies', 'Bench', 'DebugWindow', 'DebugMenu' | ForEach-Object { Join-Path $lua "$_.lua" }) + @((Join-Path $root 'test\body.lua'))
+$files = @((Join-Path $root 'test\world.lua')) + @('Core', 'Journal', 'Windows', 'Arms', 'Guns', 'Stage', 'Wardrobe', 'Look', 'Save', 'Senses', 'Memory', 'Wounds', 'Fight', 'Shelter', 'Head', 'Will', 'People', 'Quiet', 'SelfTest', 'Scene', 'Eyes', 'Zombies', 'Bench', 'Lineup', 'DebugWindow', 'DebugMenu' | ForEach-Object { Join-Path $lua "$_.lua" }) + @((Join-Path $root 'test\body.lua'))
 $parts = [ordered]@{
     'store'   = @('--enable-native-access=ALL-UNNAMED', '-cp', "$jar;$TwrPzJar;$out", 'thosewhoremain.StoreRun')
     'compile' = @('-cp', $TwrPzJar, (Join-Path $root '..\tools\LuaCheck.java'), $media, (Join-Path $root '..\tools\lua-globals.txt'))
+    'names'   = @('-cp', $TwrPzJar, (Join-Path $root 'test\NamesRun.java'), $TwrPzDir, (Join-Path $lua 'Wardrobe.lua'), (Join-Path $root '..\mod\42\media\sandbox-options.txt'))
     'lua'     = @('-cp', $TwrPzJar, (Join-Path $root 'test\LuaRun.java')) + $files
 }
-$jobs = foreach ($name in $parts.Keys) {
+$jobs = @($jobs) + @(foreach ($name in $parts.Keys) {
     $log = Join-Path $out "$name.log"
     $argLine = ($parts[$name] | ForEach-Object { '"' + $_ + '"' }) -join ' '
     $p = Start-Process "$TwrJdk\bin\java.exe" -ArgumentList $argLine -WorkingDirectory $TwrPzDir -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     $null = $p.Handle
     [pscustomobject]@{ Name = $name; Process = $p; Log = $log }
-}
+})
+$failed = 0
 foreach ($j in $jobs) {
     $j.Process.WaitForExit()
     Write-Host "== $($j.Name)"
-    Get-Content -LiteralPath $j.Log | Write-Host
+    Get-Content -LiteralPath $j.Log | Where-Object { $parts.Contains($j.Name) -or $_ -match '^  ' } | Write-Host
     if ($j.Process.ExitCode) {
         $failed++
         Get-Content -LiteralPath "$($j.Log).err" | Select-Object -First 30 | Write-Host

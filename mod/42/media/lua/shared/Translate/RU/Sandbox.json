@@ -1,0 +1,15 @@
+{
+    "Sandbox_ThoseWhoRemain": "Those Who Remain",
+    "Sandbox_ThoseWhoRemain_Stage": "Этап мира для выживших",
+    "Sandbox_ThoseWhoRemain_Stage_tooltip": "Что выжившие носят, чем вооружены и что умеют.\\nПо дням: зависит от возраста мира, вместе с месяцами до начала игры.\\nДействует только на тех, кто появится после изменения.",
+    "Sandbox_ThoseWhoRemain_Stage_option1": "По прошедшим дням",
+    "Sandbox_ThoseWhoRemain_Stage_option2": "До 30 дней",
+    "Sandbox_ThoseWhoRemain_Stage_option3": "От 30 до 90 дней",
+    "Sandbox_ThoseWhoRemain_Stage_option4": "После 90 дней",
+    "Sandbox_ThoseWhoRemain_Stage_option5": "Больше года",
+    "Sandbox_ThoseWhoRemain_Skill": "Мастерство выживших",
+    "Sandbox_ThoseWhoRemain_Skill_tooltip": "По этапу мира: чем дольше всё длится, тем больше они умеют.",
+    "Sandbox_ThoseWhoRemain_Skill_option1": "Слабее",
+    "Sandbox_ThoseWhoRemain_Skill_option2": "По этапу мира",
+    "Sandbox_ThoseWhoRemain_Skill_option3": "Сильнее"
+}

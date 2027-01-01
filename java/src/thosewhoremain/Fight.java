@@ -184,7 +184,7 @@ final class Fight {
         vars.justMoved = steps;
         n.moved = steps ? 0.5f : 0;
         if (n.wish != 0) {
-            if (Clock.nanos() > n.wish) n.wish = 0;
+            if (Clock.nanos() > n.wish || !(foe instanceof IsoZombie) && Down.posture(foe) != Down.STANDS) n.wish = 0;
             else if (faces && comes(n, body, far) && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
         }
         return true;

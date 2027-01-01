@@ -1,0 +1,21 @@
+VERSION = 1,
+
+option ThoseWhoRemain.Stage
+{
+	type = enum,
+	numValues = 5,
+	default = 1,
+	page = ThoseWhoRemain,
+	translation = ThoseWhoRemain_Stage,
+	valueTranslation = ThoseWhoRemain_Stage,
+}
+
+option ThoseWhoRemain.Skill
+{
+	type = enum,
+	numValues = 3,
+	default = 2,
+	page = ThoseWhoRemain,
+	translation = ThoseWhoRemain_Skill,
+	valueTranslation = ThoseWhoRemain_Skill,
+}

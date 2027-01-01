@@ -16,6 +16,7 @@ local function restart()
 end
 
 T.Will.off = true                      -- until it is about that
+T.Wardrobe.only = "wanderer"          -- until it is about the others
 T.Look.SIDEARM, T.Look.GUN = 0, 0      -- one weapon each, until it is about the second
 fire("OnGameStart")
 check(T.running and J.file == "journal_1.txt", "starts")
@@ -24,7 +25,7 @@ check(journal("no NPCs in this save"), "an empty save")
 -- Appears, dressed and armed with something that is no gun
 local npc = P.spawn(square(3, 3, 0))
 check(npc and npc.body.hand and npc.body.hand.class == "HandWeapon" and not npc.body.hand:isRanged(), "armed")
-check(npc.body:getWornItems():size() == 1, "dressed")
+check(npc.body:getWornItems():size() >= 1, "dressed")
 for _ = 1, 30 do check(T.Look.pickWeapon("Survivalist02_Late"):getType() ~= "Pistol", "no gun, no bedroll") end
 
 -- Walks, and runs faster
@@ -166,7 +167,7 @@ local function pair(gap)
     return one, two
 end
 local a, b = pair(12)
-check(a.body.skills.Strength == 5 and a.body.skills.LongBlade == nil == (a.body.hand:getType() == "Nonsense") and a.body.skills.Nimble >= 1, "has the skills of a survivor")
+check(a.body.skills.Strength >= 4 and a.body.skills.LongBlade == nil == (a.body.hand:getType() == "Nonsense") and a.body.skills.Nimble, "has the skills of a survivor")
 check(P.fight(a, b.body, "told to") and a.order.kind == "fight", "takes the order")
 check(not P.fight(a, a.body, "told to"), "not against itself")
 tick(30)
@@ -283,11 +284,24 @@ check(until_(function() return a.body.strikes > n end, 2000), "fights on")
 walled = "behind"      -- it does not get back, but sees as before
 check(until_(function() return a.order.backAt and a.body.side ~= 0 end, 3000), "steps aside at a wall")
 walled, harmless, a.body.tired = nil, nil, nil
--- A human on the ground: as a zombie there, and it hurts
-player.down, player.health, a.body.how = true, 100, nil
-check(until_(function() return player.health < 70 end, 3000) and journal("finishing it with"), "finishes a human on the ground")
-player.down, player.health = nil, 1000
-check(until_(function() return a.order.low == nil end, 100), "until they are up again")
+-- A human on the ground is let up: not a blow, out of their reach, and on when they are on their feet
+player.god = nil player.x, player.y = a.body.x + 1, a.body.y
+until_(function() return not RemainNative.striking(a.body) end, 200)
+player.down, player.health, a.body.wish, spoken = true, 1000, nil, nil
+local struck = a.body.strikes
+tick(600)
+check(player.health == 1000 and a.body.strikes == struck and a.order.stance, "does not touch a human on the ground")
+check(P.distance(a.body, player.x, player.y) > 1.9 and spoken == "IGUI_TWR_Say_Up" and journal("is on the ground: I let them get up"), "makes room for them: " .. P.distance(a.body, player.x, player.y))
+player.down = nil tick(30)
+check(a.body.strikes == struck, "and a moment to get up")
+check(until_(function() return player.health < 1000 end, 2000), "then it goes on")
+local held2 = T.Look.giveGun(a, "Base.Pistol")
+player.health = 100000 check(until_(function() return (a.body.shots or 0) > 0 end, 3000), "with a gun")
+until_(function() return not RemainNative.striking(a.body) end, 200)
+player.down, player.health = true, 1000 tick(5) struck = a.body.shots tick(600)
+check(player.health == 1000 and a.body.shots == struck and a.order.stance and P.distance(a.body, player.x, player.y) > 3, "nor does it shoot at them: " .. P.distance(a.body, player.x, player.y))
+player.down, a.body.shots = nil, nil
+a.body:getInventory():Remove(held2) RemainNative.equip(a.body, held, held:isTwoHandWeapon()) a.arms, a.guns = nil, nil
 player.health = 100
 -- A zombie on the ground: with the foot or the weapon, over its head, and never while it still falls
 local F = T.Fight
@@ -594,12 +608,12 @@ do
     tick(300)
     -- From the start
     away(gun) empty()
-    T.Look.GUN, T.Look.GUN_MOST, T.Look.LONG_GUN = 100, 100, 0
-    local outfits = T.Look.OUTFITS
-    T.Look.OUTFITS = { "Survivalist02" }      -- the one with a pistol and its holster
+    T.Look.GUN, T.Look.GUN_MOST, T.Look.LONG_GUN = 1000, 100, 0
+    local outfits = T.Wardrobe.PASTS.wanderer.outfits
+    T.Wardrobe.PASTS.wanderer.outfits = { "Survivalist02" }      -- the one with a pistol and its holster
     local two = P.spawn(square(60, 5, 0))
     local has = G.carried(two.body)[1]
-    check(has and has ~= two.body.hand and G.rounds(has) > 7 and two.body.skills.Aiming >= 1 and journal("has a gun: Pistol"), "has one from the start")
+    check(has and has ~= two.body.hand and G.rounds(has) > 7 and two.body.skills.Aiming and journal("has a gun: Pistol"), "has one from the start")
     check(two.body:isAttachedItem(has) and journal("(HolsterRight)"), "in a holster")
     two.body.attached = {} A.hangAgain(two)
     check(two.body:isAttachedItem(has), "and there again after a load")
@@ -608,7 +622,7 @@ do
     two = P.spawn(square(60, 5, 0))
     check(#G.carried(two.body) == 0, "no guns in a world without")
     P.remove(two, "test")
-    loot, T.Look.GUN, T.Look.OUTFITS = 1.2, 0, outfits
+    loot, T.Look.GUN, T.Wardrobe.PASTS.wanderer.outfits = 1.2, 0, outfits
     inventory:AddItem(held) RemainNative.equip(body, held, held:isTwoHandWeapon())
     a.arms, a.guns, player.health = nil, nil, 1000
 end
@@ -1098,11 +1112,9 @@ decides("leave", "dropped", 6000) check(journal("it is not worth waiting any lon
 check(until_(function() return npc.order.kind == "hold" end, 4000) and P.distance(mind, player.x, player.y) > W.AWAY - 2, "and goes away")
 mind.fx, mind.fy = player.x, player.y tick(300) check(npc.will == nil or npc.will.mode == "watch", "and lets them be")
 -- The good moments
-for what, key in pairs({ busy = "busy", down = "down" }) do
-    meet(7, 1, 1) player.hand = instanceItem("Base.Hammer") player[what] = what == "busy" and 2 or true stare = 0.5
-    decides("attack", key)
-end
-player.down = nil
+meet(7, 1, 1) player.hand = instanceItem("Base.Hammer") player.busy = 2 stare = 0.5 decides("attack", "busy")
+meet(7, 1, 1) player.hand, player.down = instanceItem("Base.Hammer"), true stare = 0.5 tick(200)
+check(npc.order.kind ~= "fight", "somebody on the ground is not the moment") player.down = nil
 meet(7, 1, 1) player.hand = instanceItem("Base.Hammer") stare = -1 decides("attack", "back")
 meet(14, 1, 1) player.hand = instanceItem("Base.Hammer") decides("follow") player.x = mind.x + 3 stare = 0.5 decides("attack", "here")
 -- Seen, and not sure of itself: out of their sight. Then on
@@ -1315,5 +1327,78 @@ fire("OnFillWorldObjectContextMenu", 0, { addOption = function() return {} end, 
 check(options == 3, "the menu")
 fire("OnKeyPressed", 37)
 check(not w:getIsVisible(), "the window closes")
+
+-- How long it has been going on: by the days, or as the sandbox says
+local S, D = T.Stage, T.Wardrobe
+for days, stage in pairs({ [0] = 1, [29] = 1, [30] = 2, [89] = 2, [90] = 3, [364] = 3, [365] = 4, [2000] = 4 }) do
+    age = days
+    local now_, byDays = S.now()
+    check(now_ == stage and byDays, "day " .. days .. " is stage " .. tostring(now_))
+end
+for option = 2, 5 do
+    stageOption = option
+    local now_, byDays = S.now()
+    check(now_ == option - 1 and not byDays, "the sandbox says stage " .. option - 1)
+end
+stageOption, age = 1, 20
+for option, level in pairs({ 1, 3, 5 }) do skillOption = option check(S.level({ 3, 3 }) == level and S.fitness({ 5, 5 }) == 3 + option, "weaker and stronger") end
+skillOption = 2
+-- Nobody looks like the one before, and the longer it lasts, the more is home-made and the fewer have a gun
+D.only = nil
+local made, armoured, times, kinds = {}, {}, {}, {}
+for stage = 1, 4 do
+    local seen, things, same, lastPasts = {}, {}, 0, {}
+    made[stage], armoured[stage], times[stage], kinds[stage] = 0, 0, 0, 0
+    for i = 1, 300 do
+        local plan = D.choose(stage, 15)
+        local all = plan.past .. " " .. tostring(plan.outfit) .. " " .. table.concat(plan.clothes, " ")
+        if seen[all] then same = same + 1 end
+        seen[all] = true
+        check(not lastPasts[plan.past] and (stage > 2 or plan.past ~= "trapper" and plan.past ~= "scavenger"), "nobody of the kind was here lately")
+        lastPasts[plan.past] = i
+        for past, at in pairs(lastPasts) do if i - at >= D.LATELY_PASTS - 1 then lastPasts[past] = nil end end
+        for _, name in ipairs(plan.clothes) do things[name] = true end
+        if plan.made then made[stage] = made[stage] + 1 end
+        if plan.armour then armoured[stage] = armoured[stage] + 1 end
+        times[stage] = times[stage] + plan.times
+        check(#plan.hand > 0 and #plan.belt > 0 and #plan.guns > 0 and #plan.food > 0 and #plan.rags > 0 and #plan.holsters > 0 and plan.mark, "has all it needs")
+    end
+    for _ in pairs(things) do kinds[stage] = kinds[stage] + 1 end
+    check(same <= 3 and kinds[stage] > 200, "no two alike: " .. same .. " of 300 twice, " .. kinds[stage] .. " different pieces")
+    check(stage == 1 or made[stage] > made[stage - 1] and armoured[stage] > armoured[stage - 1] and times[stage] < times[stage - 1], "stage " .. stage .. " differs")
+end
+-- Everybody can be made, and is who they were after a load
+local troubles = J.problems
+for _, past in ipairs(D.ORDER) do
+    D.only = past
+    for stage = 1, 4 do
+        stageOption = stage + 1
+        local one = P.spawn(square(3, 3, 0))
+        check(one.past == past and one.outfit and one.body.hand and one.body:getWornItems():size() > 0, "a " .. past)
+        P.remove(one, "test")
+    end
+end
+check(J.problems == troubles and not journal("ERROR could not equip"), "without trouble")
+stageOption, D.only = 1, "fisherman"
+P.spawn(square(3, 3, 0)) restart()
+check(#T.people == 1 and T.people[1].past == "fisherman", "a fisherman after a load too")
+P.remove(T.people[1], "test") D.only = nil
+-- The row to look at
+player.x, player.y = 30.5, 30.5
+check(T.Lineup.click() and not T.Scene.start() and not T.Eyes.start() and not T.SelfTest.start() and not T.Bench.start() and T.Quiet.on, "a row")
+for stage = 1, 4 do
+    check(until_(function() return #T.people == T.Lineup.MANY end, 300) and journal("lineup: stage " .. stage), "stage " .. stage .. " in a row")
+    local at, near = {}, 0
+    for _, one in ipairs(T.people) do
+        local key = math.floor(one.body.x) .. "," .. math.floor(one.body.y)
+        check(not at[key] and one.test and one.past, "side by side") at[key] = true
+        near = math.max(near, P.distance(one.body, player.x, player.y))
+    end
+    check(near < 8 and spoken:find("^IGUI_TWR_Past_") and not T.Stage.force, "close by, and say who they were")
+    T.Lineup.click()
+end
+check(not T.Lineup.running and #T.people == 0 and not T.Quiet.on and journal("LINEUP done, all stages shown"), "and all are gone")
+fire("OnSave") check(#disk == 0, "none is saved")
+player.x, player.y = 0.5, 0.5
 
 done = tests .. " checks of the hands, the save, the self-test, the measurement and the window"

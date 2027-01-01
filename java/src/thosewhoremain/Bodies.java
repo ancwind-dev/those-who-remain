@@ -336,6 +336,8 @@ public final class Bodies {
         IsoPlayer a = CombatManager.getPVPPlayerFromObject(from), b = CombatManager.getPVPPlayerFromObject(to);
         if (a == null || b == null || a instanceof IsoAnimal || b instanceof IsoAnimal || !isBody(a) && !isBody(b)) return false;
         Hooks.pvp++;
+        // Ours let a human get up again (Fight.lua): a blow that was on its way when they fell does nothing either
+        if (isBody(a) && Down.posture(b) != Down.STANDS) return false;
         return !b.isGodMod();
     }
 

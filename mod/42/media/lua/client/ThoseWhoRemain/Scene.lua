@@ -43,7 +43,7 @@ local function finish(c, why)
 end
 
 function C.start()
-    if C.running or T.Eyes.running or T.SelfTest.running or T.Bench.running then return false end
+    if C.running or T.Lineup.running or T.Eyes.running or T.SelfTest.running or T.Bench.running then return false end
     local player = getSpecificPlayer(0)
     if not player:getCurrentSquare() then return false end
     T.log("=== SCENE begins: a house and " .. C.RUNNERS .. " that run ===")

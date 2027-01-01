@@ -5,6 +5,7 @@ require "ISUI/ISButton"
 require "ISUI/ISScrollingListBox"
 require "ThoseWhoRemain/People"
 require "ThoseWhoRemain/Bench"
+require "ThoseWhoRemain/Lineup"
 
 local T = ThoseWhoRemain
 local P, J = T.People, T.Journal
@@ -49,7 +50,7 @@ function T.mark()
 end
 
 function T.spawnZombie(square, sprinter)
-    if T.SelfTest.running or T.Scene.running or T.Eyes.running then return say("Busy") end
+    if T.SelfTest.running or T.Scene.running or T.Eyes.running or T.Lineup.running then return say("Busy") end
     local made = addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
     if sprinter and made and made:size() > 0 then made:get(0):doSprinter() end
     T.note(nil, (sprinter and "a sprinter" or "a zombie") .. " was put at " .. square:getX() .. "," .. square:getY())
@@ -136,6 +137,7 @@ local BUTTONS = {
     { key = "Eyes", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start() then say("SceneNot") end end },
     { key = "Meeting", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start(true) then say("SceneNot") end end },
     { key = "Hurt", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start("wounded") then say("SceneNot") end end },
+    { key = "Lineup", click = function() if not T.Lineup.click() then say("Busy") end end },
     { key = "Bench", click = function() if T.Bench.running then T.Bench.stop() else T.Bench.start() end end },
     { key = "Details", click = function(w) w.showDetails = not w.showDetails; w.shownSerial = -1 end },
     { key = "Report", click = function() T.report(); say("Reported") end },
@@ -221,6 +223,7 @@ function Window:refresh()
         button:setEnable(not button.def.npc or self.chosen ~= nil)
         local key = button.def.key
         local other = key == "Test" and T.SelfTest.running and "TestStop" or key == "Scene" and T.Scene.running and "SceneStop" or (key == "Eyes" or key == "Meeting") and T.Eyes.running and "SceneStop" or key == "Bench" and T.Bench.running and "BenchStop"
+            or key == "Lineup" and T.Lineup.running and (T.Lineup.running.stage < T.Lineup.STAGES and "LineupNext" or "LineupStop")
             or key == "Details" and not self.showDetails and "DetailsOff" or key
         if other ~= button.shown then
             button.shown = other

@@ -3,6 +3,7 @@
 -- Against somebody who reaches further it does not wait outside but goes in close. With a gun in the hand: Guns.lua.
 -- Every weapon has its own distance: too close for it and the game makes a shove of the blow, so it makes room first. And it
 -- wears out: one that is nearly done is spared, and when it breaks the fight goes on with what is left in the hands.
+-- A zombie on the ground is finished. A human is not: it steps back, waits until they are on their feet again, and then goes on.
 -- Here it is decided a few times a second what to do. The stance itself, every step and the blow are carried out in Java
 -- (Fight.java) by the game's rules: whom a blow hits, what it does and what it costs is the game's business.
 -- Whether to fight at all is for the head (Head.lua): by order, when somebody has struck first, or when zombies come for it.
@@ -59,6 +60,8 @@ local F = {
     FIGHT_ON = 12000,       -- ... and then fight for so long, however bad it is
     CORNERED = 500,         -- going back and getting nowhere for so long
     ELSEWHERE = 6,          -- tiles the foe must move for closed doors and windows to be tried again
+    LETS = 800,             -- ms a human has after getting up before it strikes again ...
+    LETS_ROOM = 0.9,        -- ... and so much further than both can reach it stays away until then
     CHASE_MS = 300,         -- the way to a running foe is looked for this often, at most
     LOST_MS = 3000,
 }
@@ -139,6 +142,7 @@ function F.turn(npc, foe, new)
     o.foe, o.name = foe, F.nameOf(foe)
     o.low, o.tight, o.fallAt, o.backAt, o.sightAt, o.trigger, o.waitAt = nil, nil, nil, nil, nil, nil, nil
     o.x, o.tried, o.nextLook, o.waitUntil = nil, nil, nil, nil
+    o.let, o.letsUntil = nil, nil
     o.gapWas, o.comesAt, o.walked = nil, nil, nil
     if o.stance then RemainNative.stance(npc.body, foe) end
 end
@@ -185,21 +189,17 @@ local function withFoot(npc, d, crowd)
     return d.choice, "nobody else is close"
 end
 
-local function healthOf(foe)
-    return instanceof(foe, "IsoZombie") and foe:getHealth() or foe:getBodyDamage():getOverallBodyHealth()
-end
-
--- One on the ground: get over the head, where a blow counts three times, and strike with the foot or the weapon.
+-- A zombie on the ground: get over the head, where a blow counts three times, and strike with the foot or the weapon.
 -- The blow meets what is in front, as a player's does. No way to its head: its body; not that either: whatever is there.
 -- Returns the step ahead
 local function finish(npc, o, now, ready, walks)
     local body, foe = npc.body, o.foe
     local d = o.low
     if not d then
-        d = { stage = 1, at = now, seen = now, blows = 0, wasted = 0, landed = RemainNative.landed(body), health = healthOf(foe) }
+        d = { stage = 1, at = now, seen = now, blows = 0, wasted = 0, landed = RemainNative.landed(body), health = foe:getHealth() }
         o.low = d
     end
-    local landed, health = RemainNative.landed(body), healthOf(foe)
+    local landed, health = RemainNative.landed(body), foe:getHealth()
     if landed > d.landed then
         d.blows = d.blows + landed - d.landed
         d.wasted = health < d.health and 0 or d.wasted + landed - d.landed
@@ -273,6 +273,32 @@ local function comes(o, now, gap, stands)
     if o.gapWas and o.gapWas - gap > F.COMES then o.comesAt = now end
     o.gapWas = gap
     return o.comesAt ~= nil and now - o.comesAt < (o.stance and F.COMES_STILL or F.COMES_MS)
+end
+
+-- A human on the ground, or only just up again: they are let up
+local function lets(npc, o, now, gap)
+    if instanceof(o.foe, "IsoZombie") then return false end
+    if RemainNative.posture(o.foe) ~= "stands" then
+        o.letsUntil = now + F.LETS
+        if not o.let and gap <= F.FAR * 2 then
+            o.let = true
+            T.log(o.name .. " is on the ground: I let them get up", npc)
+            T.Will.say(npc, "Up")
+        end
+    end
+    return now < (o.letsUntil or 0)
+end
+
+-- Meanwhile: out of reach, the weapon ready, nothing else
+local function makeRoom(npc, o, now)
+    local body = npc.body
+    local _, mine = rangeOf(inHand(body))
+    local _, his = rangeOf(inHand(o.foe))
+    local room = math.max(mine, his, T.Guns.inHand(body) and T.Guns.KEEP or 0) + F.LETS_ROOM
+    o.struck, o.hurt, o.low, o.tight, o.trigger, o.reel = nil, nil, nil, nil, nil, 0
+    local ahead, side = T.People.distance(body, o.foe:getX(), o.foe:getY()) < room and -1 or 0, 0
+    if ahead == 0 then o.backAt = nil elseif cornered(npc, o, now) then ahead, side = 0, o.side ~= 0 and o.side or 1 end
+    RemainNative.step(body, ahead, side)
 end
 
 -- In the stance: where to step, and whether to strike. room: it wants to draw another weapon, so the foe is to be got off
@@ -404,6 +430,7 @@ function F.step(npc, now, halt)
     local gap, stands = T.People.distance(body, foe:getX(), foe:getY()), RemainNative.posture(foe) == "stands"
     local arms = T.Arms.draw(npc, now, gap, stands)
     local gun = T.Guns.inHand(body)
+    local let = lets(npc, o, now, gap)
     if arms == "drawing" then
         -- Backwards, if anything, and the eyes on the foe
         if o.stance then RemainNative.step(body, stands and gap < F.NEAR and -1 or 0, 0) end
@@ -412,6 +439,15 @@ function F.step(npc, now, halt)
     if not arms and T.Arms.fetches(npc, now, gap, stands) then
         setStance(npc, o, false)
         return "fetch"
+    end
+    if let and RemainNative.clearWay(body, foe) and (o.stance or gap <= F.NEAR) then
+        if not o.stance then
+            halt(npc)
+            npc.entry, npc.detour, npc.fails = nil, nil, 0
+            setStance(npc, o, true)
+        end
+        makeRoom(npc, o, now)
+        return "near"
     end
     if not arms and stands and gun and T.Guns.good(npc, gun, now) then
         if T.Guns.step(npc, o, gun, now, gap, setStance, halt, cornered) then return "near" end

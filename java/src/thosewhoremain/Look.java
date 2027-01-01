@@ -3,21 +3,28 @@ package thosewhoremain;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import se.krka.kahlua.vm.KahluaTable;
 import zombie.characters.IsoPlayer;
 import zombie.characters.SurvivorDesc;
 import zombie.characters.WornItems.WornItems;
 import zombie.characters.ZombiesStageDefinitions;
+import zombie.characterTextures.BloodBodyPartType;
+import zombie.core.skinnedmodel.population.BeardStyle;
+import zombie.core.skinnedmodel.population.BeardStyles;
+import zombie.core.skinnedmodel.population.HairStyle;
+import zombie.core.skinnedmodel.population.HairStyles;
 import zombie.core.skinnedmodel.population.OutfitManager;
 import zombie.core.skinnedmodel.population.VoiceStyle;
 import zombie.core.skinnedmodel.population.VoiceStyles;
+import zombie.core.skinnedmodel.visual.HumanVisual;
 import zombie.core.skinnedmodel.visual.ItemVisuals;
 import zombie.inventory.InventoryItem;
+import zombie.inventory.InventoryItemFactory;
 import zombie.inventory.types.Clothing;
 
 /**
- * How a survivor looks and sounds. The clothes are the game's own outfits for survivors, in the version the game has for
- * the age of this world: neat in the first weeks, patched together and armoured a year later. So the look follows the
- * sandbox, and mods that change these outfits change our people too.
+ * How a survivor looks and sounds. What to put on is chosen in Wardrobe.lua, piece by piece; some wear the game's own outfits
+ * for survivors, in the version the game has for the age of this world, so that mods that change these change our people too.
  */
 final class Look {
     private Look() {}
@@ -62,6 +69,59 @@ final class Look {
         return true;
     }
 
+    /** Instead of what was worn: these, one after the other. What has no room beside a later one is gone. Returns the names of what could not be put on. */
+    static String dressIn(IsoPlayer body, KahluaTable names) {
+        WornItems worn = body.getWornItems();
+        List<InventoryItem> before = new ArrayList<>();
+        for (int i = 0; i < worn.size(); i++) before.add(worn.getItemByIndex(i));
+        worn.clear();
+        for (InventoryItem item : before) body.getInventory().Remove(item);
+        List<InventoryItem> put = new ArrayList<>();
+        StringBuilder missing = new StringBuilder();
+        for (int i = 1; i <= names.len(); i++) {
+            String name = String.valueOf(names.rawget((double) i));
+            InventoryItem item = InventoryItemFactory.CreateItem(name);
+            if (item == null || item.getBodyLocation() == null && item.canBeEquipped() == null) {
+                missing.append(missing.isEmpty() ? "" : " ").append(name);
+                continue;
+            }
+            putOn(body, item);
+            put.add(item);
+        }
+        for (InventoryItem item : put) if (!worn.contains(item)) body.getInventory().Remove(item);
+        body.onWornItemsChanged();
+        return missing.toString();
+    }
+
+    private static final int[] SHAVES = {55, 30, 15, 10}, CROPS = {70, 50, 35, 30};
+    private static final float[] GRIME = {0.1f, 0.3f, 0.5f, 0.7f};
+
+    /** Hair and beard as they are after so long (stage 1 to 4) without a barber, and skin that has not seen much water. wild: spikes and the like. */
+    static void groom(IsoPlayer body, int stage, boolean wild) {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        HumanVisual visual = body.getHumanVisual();
+        int at = Math.max(0, Math.min(3, stage - 1));
+        if (HairStyles.instance != null) {
+            List<String> fitting = new ArrayList<>();
+            boolean crops = random.nextInt(100) < CROPS[at];
+            for (HairStyle style : body.isFemale() ? HairStyles.instance.getAllFemaleStyles() : HairStyles.instance.getAllMaleStyles()) {
+                if (style.getName().isEmpty() || style.isNoChoose()) continue;
+                boolean odd = style.getName().contains("Mohawk") || style.getName().contains("Spike");
+                if (odd == wild && (wild || crops || style.getLevel() >= 2)) fitting.add(style.getName());
+            }
+            if (!fitting.isEmpty()) visual.setHairModel(fitting.get(random.nextInt(fitting.size())));
+        }
+        if (!body.isFemale() && BeardStyles.instance != null) {
+            List<String> fitting = new ArrayList<>();
+            for (BeardStyle style : BeardStyles.instance.getAllStyles()) {
+                if (!style.getName().isEmpty() && style.getLevel() <= at + 1 && style.getLevel() >= at) fitting.add(style.getName());
+            }
+            visual.setBeardModel(fitting.isEmpty() || random.nextInt(100) < SHAVES[at] ? "" : fitting.get(random.nextInt(fitting.size())));
+        }
+        for (int i = 0; i < BloodBodyPartType.MAX.index(); i++) visual.setDirt(BloodBodyPartType.FromIndex(i), random.nextFloat() * GRIME[at]);
+        body.resetModelNextFrame();
+    }
+
     /** One more piece, put on as ISWearClothing does; the number as in Bodies.equip: the player's quick slots are not ours. */
     static void putOn(IsoPlayer body, InventoryItem item) {
         if (item.getContainer() != body.getInventory()) body.getInventory().AddItem(item);
@@ -74,8 +134,8 @@ final class Look {
         }
     }
 
-    /** Nobody has clean clothes any more: so many spots of dirt and blood on each piece, at most. */
-    static void wearOut(IsoPlayer body, int dirt, int blood) {
+    /** Nobody has clean clothes any more: so many spots of dirt and blood on each piece, at most, and a hole in so many of a hundred. */
+    static void wearOut(IsoPlayer body, int dirt, int blood, int holes) {
         ThreadLocalRandom random = ThreadLocalRandom.current();
         WornItems worn = body.getWornItems();
         for (int i = 0; i < worn.size(); i++) {
@@ -83,6 +143,7 @@ final class Look {
             if (!(worn.getItemByIndex(i) instanceof Clothing c) || c.getCoveredParts().isEmpty()) continue;
             for (int n = random.nextInt(dirt + 1); n > 0; n--) c.addRandomDirt();
             for (int n = random.nextInt(blood + 1); n > 0; n--) c.addRandomBlood();
+            if (random.nextInt(100) < holes) c.addRandomHole();
         }
         body.resetModelNextFrame();
     }

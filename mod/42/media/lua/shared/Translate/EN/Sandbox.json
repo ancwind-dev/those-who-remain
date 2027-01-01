@@ -1,0 +1,15 @@
+{
+    "Sandbox_ThoseWhoRemain": "Those Who Remain",
+    "Sandbox_ThoseWhoRemain_Stage": "Stage of the world for survivors",
+    "Sandbox_ThoseWhoRemain_Stage_tooltip": "What survivors wear, carry and can do.\\nBy the days: follows the age of this world, the months before the start included.\\nOnly for survivors who appear from now on.",
+    "Sandbox_ThoseWhoRemain_Stage_option1": "By the days that have passed",
+    "Sandbox_ThoseWhoRemain_Stage_option2": "Up to 30 days",
+    "Sandbox_ThoseWhoRemain_Stage_option3": "30 to 90 days",
+    "Sandbox_ThoseWhoRemain_Stage_option4": "After 90 days",
+    "Sandbox_ThoseWhoRemain_Stage_option5": "More than a year",
+    "Sandbox_ThoseWhoRemain_Skill": "Skill of survivors",
+    "Sandbox_ThoseWhoRemain_Skill_tooltip": "By the stage: the longer it lasts, the more they have learned.",
+    "Sandbox_ThoseWhoRemain_Skill_option1": "Weaker",
+    "Sandbox_ThoseWhoRemain_Skill_option2": "By the stage of the world",
+    "Sandbox_ThoseWhoRemain_Skill_option3": "Stronger"
+}

@@ -70,7 +70,9 @@ function getModStorage()
         reader = function(_, name) return files[name] and { readLine = function() return files[name] end, close = function() end } end }
 end
 hours = 12
-function getGameTime() return { getWorldAgeHours = function() return hours end, getDay = function() return 8 end, getMonth = function() return 6 end,
+age, degrees = 20, 20
+function getClimateManager() return { getTemperature = function() return degrees end } end
+function getGameTime() return { getWorldAgeDaysSinceBegin = function() return age end, getWorldAgeHours = function() return hours end, getDay = function() return 8 end, getMonth = function() return 6 end,
     getYear = function() return 1994 end, getHour = function() return 12 end, getMinutes = function() return 5 end, getTrueMultiplier = function() return gameSpeed end } end
 listed = true
 ActiveMods = { getById = function() return { isModActive = function() return listed end, copyFrom = function() listed = true end } end }
@@ -125,7 +127,10 @@ end
 Perks = { Doctor = "Doctor", Fitness = "Fitness", Strength = "Strength", Nimble = "Nimble", Axe = "Axe", Blunt = "Blunt", SmallBlunt = "SmallBlunt", LongBlade = "LongBlade",
     SmallBlade = "SmallBlade", Spear = "Spear", Aiming = "Aiming", Reloading = "Reloading" }
 loot = 1.2
-function getSandboxOptions() return { getOptionByName = function(_, name) return { getValue = function() if name == "RangedWeaponLootNew" then return loot end return lore[name:match("^ZombieLore%.(%a+)$")] end } end } end
+stageOption, skillOption = 1, 2
+function getSandboxOptions() return { getOptionByName = function(_, name) return { getValue = function()
+    if name == "ThoseWhoRemain.Stage" then return stageOption end if name == "ThoseWhoRemain.Skill" then return skillOption end
+    if name == "RangedWeaponLootNew" then return loot end return lore[name:match("^ZombieLore%.(%a+)$")] end } end } end
 lore = { Strength = 2, Toughness = 4, Transmission = 1 }
 WeaponCategory = { AXE = "a", BLUNT = "b", SMALL_BLUNT = "sb", LONG_BLADE = "lb", SMALL_BLADE = "s", SPEAR = "sp" }
 MoodleType = { ENDURANCE = "breath" }
@@ -331,7 +336,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 20 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 21 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -442,7 +447,8 @@ RemainNative = {
         if b.other and (both or b.other == b.hand or b.other == item) then b.other = nil end
         b.hand = item if both then b.other = item end
     end,
-    outfitForNow = function(o) return o .. "_Late" end, wearOut = function() end,
+    outfitForNow = function(o) return o .. "_Late" end, wearOut = function(_, dirt, blood, holes) assert(dirt and blood and holes) end, groom = function(_, stage, wild) assert(stage >= 1 and stage <= 4 and type(wild) == "boolean") end,
+    dressIn = function(b, names) for _, name in ipairs(names) do local item = instanceItem(name) table.insert(b.worn, item) b:getInventory():AddItem(item) end return "" end,
     dress = function(b) table.insert(b.worn, instanceItem("Base.Jacket")) b:getInventory():AddItem(b.worn[1]) return true end,
     look = function(b) local n = 0 for _, z in ipairs(zombies) do if z.target == b then n = n + 1 end end return n end, threats = function() return "" end,
     pack = function(b) assert(b.health > 0, "packs a dead one") return { bytes = b } end, packedBytes = function() return 2048 end,

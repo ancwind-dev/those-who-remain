@@ -137,7 +137,7 @@ end
 -- Is this the moment? In a word, or nil
 local function moment(t)
     local g = t.g
-    if g.lies then return "down" end
+    if g.lies then return nil end       -- it waits until they are up: Fight.lua
     if g.busy > 0 then return "busy" end
     if t.gap <= W.HERE then return "here" end
     if g.faces < W.BACK and t.gap <= W.BACK_TILES then return "back" end
@@ -155,11 +155,6 @@ local function meets(t, now)
         t.meeting = 0
     end
     return t.metAt ~= nil and now - t.metAt < W.MET_FOR
-end
-
--- Somebody on the ground it finishes, if it has the strength left
-local function finishes(npc, t)
-    return t.g ~= nil and t.g.lies and t.odds >= W.EVEN and not T.Wounds.enough(npc, T.Wounds.FINISH)
 end
 
 -- So far away that they are no danger yet. In 0.7.1 it dropped five bandages because of somebody crouching 25 tiles away
@@ -182,7 +177,7 @@ function W.judge(npc, t, now)
     local away = (met or t.meeting > 0 or t.gap < W.WARN) and "leave" or "hide"
     if away == "leave" and t.nowhereAt and now - t.nowhereAt < W.NOWHERE_MS then return "watch", "nowhere" end
     local m = T.Memory.of(npc, t.who)
-    if T.Wounds.enough(npc) and (wants >= W.WANTS or m and m.grudge or t.gap < W.WARN * 2) and not finishes(npc, t) then
+    if T.Wounds.enough(npc) and (wants >= W.WANTS or m and m.grudge or t.gap < W.WARN * 2) then
         -- Hidden it can see to its wounds as well, but those that bleed do not wait for that
         return shuns(t, away, "wounded", now, T.Wounds.bleeding(npc) > 0)
     end
@@ -191,8 +186,8 @@ function W.judge(npc, t, now)
         return shuns(t, away, "beaten", now)
     end
     if odds < W.WEAK then
-        -- Somebody who is down or has zombies at them is not that strong
-        if wants >= W.WANTS and (g.lies or g.busy > 0) and odds >= W.WEAK / 2 and t.gap <= W.BACK_TILES then return "attack", moment(t) end
+        -- Somebody who has zombies at them is not that strong
+        if wants >= W.WANTS and g.busy > 0 and not g.lies and odds >= W.WEAK / 2 and t.gap <= W.BACK_TILES then return "attack", moment(t) end
         return shuns(t, away, (g.arms == "gun" or g.arms == "gun away") and "armed" or "stronger", now)
     end
     if g.aims and g.faces > W.MEETS and t.gap < W.OPENLY then
@@ -312,7 +307,6 @@ local function quits(npc, now)
     local t = T.Senses.trace(npc, o.foe)
     if o.wary or not t or not t.at or not T.Wounds.enough(npc) or stands(npc, t, now) or T.People.inBlow(npc.body) or T.Arms.helpless(npc) then return end
     weigh(npc, t)
-    if t.sees and finishes(npc, t) then return end
     T.log(string.format("I have had enough: health %.0f, %d wounds bleeding. %s", npc.body:getBodyDamage():getOverallBodyHealth(), T.Wounds.bleeding(npc), T.Fight.score(npc, o, now)), npc)
     T.Memory.fought(npc, o.foe, "beaten")
     t.met, t.metAt = true, now
