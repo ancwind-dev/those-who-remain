@@ -119,6 +119,7 @@
     "IGUI_TWR_Say_Cornered": "Leave me alone!",
     "IGUI_TWR_Hurt": "Scene: wounded",
     "IGUI_TWR_EyesWounded": "He is hurt and coming for me. Let us see when he has enough",
+    "IGUI_TWR_EyesStays": "The scene is over, he stays here and remembers me",
     "IGUI_TWR_EyesBinds": "Bandaging himself",
     "IGUI_TWR_EyesBound": "Has stopped the bleeding",
     "IGUI_TWR_Why_wounded": "he is hurt",

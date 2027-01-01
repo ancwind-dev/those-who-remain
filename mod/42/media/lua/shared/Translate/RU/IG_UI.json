@@ -119,6 +119,7 @@
     "IGUI_TWR_Say_Cornered": "Отстань от меня!",
     "IGUI_TWR_Hurt": "Сцена: раненый",
     "IGUI_TWR_EyesWounded": "Он ранен и бежит на меня. Посмотрим, когда ему хватит",
+    "IGUI_TWR_EyesStays": "Сцена окончена, он остаётся здесь и помнит меня",
     "IGUI_TWR_EyesBinds": "Перевязывается",
     "IGUI_TWR_EyesBound": "Остановил себе кровь",
     "IGUI_TWR_Why_wounded": "он ранен",

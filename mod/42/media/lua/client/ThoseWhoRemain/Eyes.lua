@@ -47,7 +47,12 @@ local WOUNDED = { name = "wounded", nerve = 1, greed = 1, patience = 60000 }
 
 local function finish(c, why)
     E.running = nil
-    T.Scene.clear(c.npc)
+    -- The wounded one stays, as anybody else would: what it remembers is to be seen later, after a load too
+    if c.stays then
+        if T.Scene.here(c.npc) and not c.npc.body:isDead() then T.log("stays in the world after the scene", c.npc) end
+    else
+        T.Scene.clear(c.npc)
+    end
     T.Quiet.stop()
     local n = c.times
     E.last = string.format("saw the player %d times, first after %s, lost them %d times, heard them %d times, noticed something %d times",
@@ -58,7 +63,7 @@ local function finish(c, why)
         if c.npc.bound then table.insert(all, "bandaged " .. c.npc.bound) end
         E.last = c.nature .. ": " .. table.concat(all, ", ") .. "; " .. E.last
     end
-    say("End")
+    say(c.stays and T.Scene.here(c.npc) and not c.npc.body:isDead() and "Stays" or "End")
     T.log("=== EYES done, " .. why .. ": " .. E.last .. " ===")
     T.Journal.flush()
 end
@@ -93,6 +98,7 @@ function E.start(meeting)
     end
     E.running = { npc = npc, meeting = meeting, nature = nature and nature.name, modes = {}, times = {}, seconds = 0, saidAt = 0, at = getTimestampMs() }
     if wounded then
+        E.running.stays, npc.test = true, nil
         T.Wounds.cut(npc, E.HURT)
         T.Senses.told(npc, player)
         npc.will = { mode = "attack", why = "things", who = player, at = T.People.now() }

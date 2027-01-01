@@ -250,6 +250,7 @@ ISClimbThroughWindow = atWindow("climb", 5, function(a) a.character.x = a.charac
 ISBaseTimedAction = Action:derive("ISBaseTimedAction")
 function ISBaseTimedAction:new(c) local o = Action.new(self, c) o.maxTime = -1 return o end
 function ISBaseTimedAction:adjustMaxTime(t) return t end
+function ISBaseTimedAction:getJobDelta() return 1 - self.left / self.maxTime end
 for _, name in ipairs({ "setActionAnim", "setAnimVariable", "setOverrideHandModels", "overrideWeaponType", "restoreWeaponType", "start", "stop", "animEvent" }) do
     ISBaseTimedAction[name] = function() end
 end
@@ -300,7 +301,7 @@ local function act(c, a)
     if not a:isValid() then cut(c) return end
     if a.maxTime then
         assert(a.maxTime > 1)
-        if not a.begun then a.begun, a.left = true, a.maxTime a:start() end
+        if not a.begun then a.begun, a.left, a.action = true, a.maxTime, {} a:start() end
         a.left = a.left - 0.8
         if a.left <= 0 then a:animEvent("detachConnect") a:perform() end
         return

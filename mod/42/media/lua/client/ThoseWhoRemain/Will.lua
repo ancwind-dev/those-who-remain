@@ -62,6 +62,7 @@ local W = {
     AWAY = 24,              -- tiles
     SPRINT = 6,
     GONE_MS = 5000,
+    COMING = 12,            -- tiles: it hears them so near to where it has run: on, before they are here
     CAUGHT = 1.8,           -- tiles ...
     CAUGHT_MS = 1500,       -- ... for so long: running does not help
     NOWHERE_MS = 10000,     -- there was no way out: it does not try again so soon
@@ -311,7 +312,9 @@ function W.evades(npc, who, now)
     if not hurt and (t.odds >= W.WEAK or t.gap < W.HERE) then return false end
     T.Memory.fought(npc, who, "beaten")
     t.met, t.metAt = true, now
-    if o.kind ~= "way" or o.mode ~= "leave" or o.t ~= t then begin(npc, t, "leave", hurt and "wounded" or "beaten", now) end
+    if o.kind == "way" and o.mode == "leave" and o.t == t then
+        if o.there then o.x = nil end       -- found: on
+    else begin(npc, t, "leave", hurt and "wounded" or "beaten", now) end
     return true
 end
 
@@ -368,6 +371,12 @@ local function walks(npc, o, now)
             o.there = now
         end
         return "there"
+    end
+    -- A blow or a fall ends the walk, and says nothing about the way
+    if T.Arms.helpless(npc) then
+        npc.moved = nil
+        if npc.action and not P.busy(npc) then npc.action = nil end
+        return "way"
     end
     local busy = P.busy(npc)
     if npc.action and not busy or busy and npc.moved and now - npc.moved.at > W.STUCK_MS then
@@ -472,7 +481,13 @@ function WAYS.leave(npc, o, t, now)
     if gap > W.AWAY and not (t.sees and t.met) and (not t.sees or o.there) or not t.sees and o.there and now - t.at > W.GONE_MS then
         return done(npc, string.format("I am away from them, %.0f tiles", gap))
     end
-    if o.there and not t.sees then return T.Wounds.step(npc, now) == nil and T.Senses.attend(npc, now, t) end
+    if o.there and not t.sees then
+        if T.Wounds.step(npc, now) then return end
+        if t.at <= o.there or gap > W.COMING then return T.Senses.attend(npc, now, t) end
+        -- In 0.7.0 it stood there and listened to them coming, for 16 seconds
+        T.note(npc, string.format("they are coming, %.1f tiles away: on", gap))
+        o.x = nil
+    end
     if o.fails < W.FAILS and (not o.x or o.there) then
         o.x = nil
         choose(npc, o, "leave")

@@ -15,7 +15,9 @@ local N = {
     FINISH = 0.6,           -- with the foe on the ground it goes on down to this part of it
     SAFE = 15,              -- tiles: it takes the time for it with nobody in sight this near ...
     SAFE_CALM = 6,          -- ... or this near, for one it wants nothing of ...
-    GONE_MS = 2500,         -- ... and nobody it has seen or heard there a moment ago
+    GONE_MS = 2500,         -- ... and nobody it has seen or heard a moment ago so near that they would be here before it is done:
+    THEIRS = 4.5,           -- tiles a second, running ...
+    MARGIN = 0.5,           -- ... and so many seconds to get up and away
     TIME = 120,             -- the game's time for a bandage ...
     SKILL = 4,              -- ... for each level in first aid so much less ...
     BAG = 30,               -- ... and to get it out of the bag
@@ -117,12 +119,22 @@ function Bind:new(body, item, part)
     return o
 end
 
--- Nobody is at it
+-- Seconds it still takes
+local function left(action)
+    return (1 - (action.action and action:getJobDelta() or 0)) * action.maxTime / 48
+end
+
+-- Nobody is at it, and nobody will be before it is done. In 0.7.0 steps ten tiles away made it drop a bandage half a second
+-- before the end
 local function safe(npc, now)
+    local binding = npc.action and npc.action.binds and npc.action
+    local reach = ((binding and left(binding) or N.TIME / 48) + N.MARGIN) * N.THEIRS
     if npc.threat and #npc.threat.list > 0 then return false end
     for _, t in ipairs(npc.traces or {}) do
         local calm = npc.will and npc.will.who == t.who and npc.will.mode == "watch" and npc.will.why ~= "nowhere"
-        if t.at and t.how ~= "glimpse" and (t.sees or now - t.at < N.GONE_MS) and T.People.distance(npc.body, t.x, t.y) < (calm and N.SAFE_CALM or N.SAFE) then return false end
+        local armed = t.sees and t.g and (t.g.arms == "gun" or t.g.arms == "gun away")
+        local near = calm and N.SAFE_CALM or t.sees and (armed or not binding) and math.max(reach, N.SAFE) or reach
+        if t.at and t.how ~= "glimpse" and (t.sees or now - t.at < N.GONE_MS) and T.People.distance(npc.body, t.x, t.y) < near then return false end
     end
     return true
 end

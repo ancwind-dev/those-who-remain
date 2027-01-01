@@ -1142,6 +1142,20 @@ decides("leave", "wounded") check(npc.order.kind == "way" and npc.order.before.k
 fire("OnWeaponHitCharacter", player, mind, nil, 1) tick(30) check(npc.order.kind == "way" and not npc.struckBy, "struck on the run it runs on")
 check(until_(function() return bloods() == 0 end, 6000), "bandages itself: " .. bloods() .. " " .. tostring(npc.state)) tick(10) check(npc.bound == 2 and journal("bandaged, with") and P.distance(mind, player.x, player.y) > 15, "far from them")
 check(mind.parts[2].bound and mind.parts[3].bound, "both of them")
+-- They come after it, heard but not seen: a bandage that is nearly on is finished, and then it goes on instead of waiting for them
+P.remove(npc, "test") meet(2, 1, 1) player.hand = instanceItem("Base.Hammer") player.health = 1000
+P.fight(npc, player, "my own will") tick(60) T.Wounds.cut(npc, 0) mind.health = 51 decides("leave", "wounded")
+player.x, player.y = 300, 30.5 check(until_(function() return npc.state == "bandaging" and npc.action.binds and npc.action.left and npc.action.left < 20 end, 3000), "at it")
+local wasX, wasY = mind.x, mind.y
+local function step(gap) local t = T.Senses.trace(npc, player) t.sees, t.level, t.at, t.how, t.x, t.y, t.z, t.toX, t.toY = nil, 0.5, P.now(), "heard", wasX + gap, wasY, 0, nil, nil end
+step(10) tick(30) check(npc.bound == 1, "finishes it: " .. tostring(npc.bound) .. " " .. tostring(npc.state)) step(9) tick(40)
+check(journal("they are coming") and npc.order.mode == "leave" and P.distance(mind, wasX, wasY) > 1, "goes on before they are there")
+check(until_(function() return bloods() == 0 end, 6000), "and sees to the other wound there") tick(10)
+-- Knocked down on the run: that is not the way's fault
+meet(2, 1, 1) player.hand = instanceItem("Base.Hammer") P.fight(npc, player, "my own will") tick(60) T.Wounds.cut(npc, 0) mind.health = 51 decides("leave", "wounded") tick(10)
+local fell = npc.order.fails mind.state = "knockeddown" ISTimedActionQueue.clear(mind) tick(60) mind.state = nil tick(30)
+check(npc.order.kind == "way" and npc.order.fails == fell and P.busy(npc), "up again, and on the same way") fire("OnWeaponHitCharacter", player, mind, nil, 1)
+player.x = 300 check(until_(function() return bloods() == 0 end, 6000), "bandaged after all") tick(10) player.x = 40.5
 -- It knows them again, after a load as well, and somebody who had a gun has one still
 local m = T.Memory.of(npc, player)
 check(m.grudge and m.beaten and not m.gun, "remembers that") m.gun, m.foughtAt = true, m.foughtAt - 5
@@ -1200,6 +1214,7 @@ player.hand = instanceItem("Base.Hammer") check(T.Eyes.start("wounded"), "the wo
 check(npc.order.kind == "fight" and mind.health == 70, "attacks") tick(100) mind.health = 45
 check(until_(function() return npc.bound == 2 end, 9000), "bandages itself in the scene: " .. tostring(npc.state)) tick(20)
 T.Eyes.stop() check(journal("wounded: watch") and journal("bandaged 2"), "says so in its line") player.hand = nil
+check(#T.people == 1 and not npc.test, "stays in the world") fire("OnSave") check(#disk == 1 and disk[1].nature.name == "wounded", "and in the save") P.remove(npc, "test")
 W.off, eyes, npc, nook, trapped, player.bag, player.x, player.y, player.health, P.FAR_TILES = true, nil, nil, nil, nil, nil, 0.5, 0.5, 100, 45
 -- ... and the self-test finds what is wrong
 local function broken(what)
