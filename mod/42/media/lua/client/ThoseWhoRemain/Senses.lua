@@ -33,6 +33,7 @@ local S = {
     THERE = 1.6,            -- tiles: here it was
     SEARCH_MS = 12000,      -- it looks around for so long ...
     GLANCE_MS = 1300,       -- ... in one direction after the other
+    SAME = { 2, 0.35 },     -- on its way to a noise: another one so near that place, or within this part of the way, changes nothing
     STALE_MS = 90000,       -- without anything new for so long it does not even go there
 }
 T.Senses = S
@@ -106,13 +107,15 @@ local function look(npc, who, now)
         if t.level <= 0 then t.suspects, t.began = nil, nil end
         return
     end
-    local alert = npc.order.foe == who or t.at and now - t.at < S.ALERT_MS
+    -- A glimpse makes it look closer, it does not yet know that there is anybody
+    local alert = npc.order.foe == who or t.at and t.how ~= "glimpse" and now - t.at < S.ALERT_MS
     t.began = t.began or now
     t.level = t.level + g.rate * passed * (alert and S.ALERT or 1)
     if t.level >= 1 then
         t.level, t.sees, t.heldAt, t.since, t.suspects = 1, true, now, now, nil
         mark(t, now, "seen", x, y, z)
         T.log(string.format("I see %s, %.1f tiles away, %s, light %.2f, after %.1f s", nameOf(who), g.gap, manner(who, g), g.light, (now - t.began) / 1000), npc)
+        t.began = nil
     elseif t.level >= S.SUSPECT and not t.suspects then
         t.suspects = true
         mark(t, now, "glimpse", x, y, z)
@@ -214,6 +217,14 @@ function S.knows(npc, foe)
     if off(npc) or not human(foe) then return true end
     local t = S.trace(npc, foe)
     return t ~= nil and t.sees == true, t and t.at and t or nil
+end
+
+-- It is on its way to where it heard them, and hears them again: no new way for every step (seen in 0.5.0: over a fence and
+-- back, three times)
+function S.same(npc, o, t)
+    if t.how ~= "heard" or not o.x or o.z ~= t.z or not o.goalAt or not T.People.busy(npc) then return false end
+    local dx, dy = o.x + 0.5 - t.x, o.y + 0.5 - t.y
+    return math.sqrt(dx * dx + dy * dy) < math.max(S.SAME[1], S.SAME[2] * T.People.distance(npc.body, t.x, t.y))
 end
 
 -- A fight with somebody it does not see: to the last place, and there it looks around. "far": on the way; "near": busy

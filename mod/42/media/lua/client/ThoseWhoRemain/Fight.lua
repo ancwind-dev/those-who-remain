@@ -444,6 +444,10 @@ function F.follow(npc, now)
     local o = npc.order
     if now < (o.nextLook or 0) then return nil end
     local sees, trace = T.Senses.knows(npc, o.foe)
+    if not sees and trace and T.Senses.same(npc, o, trace) then
+        o.goalAt = trace.at
+        return nil
+    end
     local there
     if sees then there = o.foe:getCurrentSquare() elseif trace then there = getCell():getGridSquare(math.floor(trace.x), math.floor(trace.y), trace.z) end
     if not there then return nil end

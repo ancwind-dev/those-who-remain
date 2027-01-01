@@ -981,6 +981,7 @@ check(not trace(), "has no eyes in its back")
 mind.fx = 0 dark = true from = now
 check(until_(function() return stage() == "sees" end, 3000) and journal("something moves there") and journal("I see the player, 10.0 tiles away"), "sees one before it")
 local slow = now - from
+check(slow > 3000 and not trace().began, "a glimpse alone does not make it certain: " .. slow)
 S.forget(player) dark, mind.fx, from = nil, 0, now
 check(until_(function() return stage() == "sees" end, 3000) and (now - from) * 3 < slow, "sooner by day: " .. (now - from) .. " and " .. slow)
 player.x = 73.5 tick(60) check(mind.fx == 73.5 and trace().x == 73.5, "keeps an eye on them")
@@ -1011,6 +1012,15 @@ player.x, player.y, player.god, player.moves = mind.x + 4, mind.y, true, nil
 P.fight(npc, player, "told to") check(until_(function() return npc.order.stance end, 900), "at them")
 player.x, player.y = 100.5, 5
 check(until_(function() return npc.state == "looking around" end, 900) and mind.x < 100 and not npc.order.stance, "does not follow them through the wall")
+-- Steps, one after the other, a little apart: no new way for each of them
+fire("OnWorldSound", 90, 9, 0, 14, 14, player) tick(20)
+check(npc.order.kind == "fight" and npc.state ~= "looking around" and current[mind], "off to the steps")
+local gx, gy, goal = npc.order.x, npc.order.y, current[mind].location
+trace().x, trace().y, trace().at = trace().x + 1, trace().y + 1, P.now() tick(30)
+check(npc.order.x == gx and npc.order.y == gy and current[mind].location == goal, "on the same way")
+trace().x, trace().y, trace().at = 70.5, 5.5, P.now() tick(30)
+check(npc.order.x == 70 and current[mind].location:getX() == 70, "somewhere else: another way")
+P.fight(npc, player, "told to")
 player.x, player.y = mind.x + 3, mind.y mind.fx, mind.fy = player.x, player.y
 check(until_(function() return npc.order.stance end, 900) and npc.order.kind == "fight", "and on when it finds them") P.hold(npc)
 player.ghost = true S.forget(player) tick(200) check(not trace(), "a ghost is not seen") player.ghost, player.god = nil, nil

@@ -23,8 +23,8 @@ final class Senses {
     /** Within this cosine it looks straight at it; beyond, up to the edge of what it sees, only this part. */
     private static final double STRAIGHT = 0.8, EDGE = 0.4;
     private static final double STILL = 0.5, RUNS = 1.5, SPRINTS = 2;
-    /** Crouching makes one this much harder to notice, before the skill. */
-    private static final double CROUCHES = 0.5;
+    /** Crouching makes one this much harder to notice, before the skill, and from no further than this part of the way. */
+    private static final double CROUCHES = 0.35, CROUCHES_FAR = 0.6;
     /** Low things to crouch behind: this part of it remains to be seen. */
     private static final double COVERED = 0.2;
     /** In full darkness this part remains of how far, and of how fast. */
@@ -58,7 +58,7 @@ final class Senses {
         boolean covered = crouches && gap > TOUCH_TILES && (behindSomething(here, there) || carBetween(cell, body, who));
         boolean lit = who.getTorchStrength() > 0 || car != null && car.getHeadlightsOn();
         double light = light(who, there, lit);
-        double far = most * (DARK_FAR + (1 - DARK_FAR) * light);
+        double far = most * (DARK_FAR + (1 - DARK_FAR) * light) * (crouches ? CROUCHES_FAR : 1);
         double rate = 0;
         double dot = gap < 0.01 ? 1 : (dx * body.getForwardDirectionX() + dy * body.getForwardDirectionY()) / gap;
         if (gap < TOUCH_TILES) rate = crouches && dot < n.cone ? 0.5 : RATE;
