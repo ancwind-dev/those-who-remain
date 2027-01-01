@@ -1,4 +1,4 @@
--- The hands and feet of our people: a body gets an order ("hold", "go", "fight": Fight.lua, "flee": Head.lua, or "way": Will.lua) and carries it out with the game's own actions:
+-- The hands and feet of our people: a body gets an order ("hold", "go", "fight": Fight.lua, "clear": Clear.lua, "flee": Head.lua, or "way": Will.lua) and carries it out with the game's own actions:
 -- it walks or runs, opens doors, gets in through windows and over fences, finds a way round what holds it up.
 -- What to do about zombies is for the head (Head.lua): it may put an order of its own in between, and what was interrupted is
 -- kept in it ("before", or "after" while it waits for things to calm down). It strikes back when somebody hits it with a
@@ -14,6 +14,7 @@ require "ThoseWhoRemain/Save"
 require "ThoseWhoRemain/Fight"
 require "ThoseWhoRemain/Senses"
 require "ThoseWhoRemain/Shelter"
+require "ThoseWhoRemain/Clear"
 require "ThoseWhoRemain/Head"
 require "ThoseWhoRemain/Will"
 require "TimedActions/ISTimedActionQueue"
@@ -211,6 +212,7 @@ local function forget(npc)
     npc.detour, npc.bog, npc.moved = nil, nil, nil
     npc.entry, npc.triedWindows, npc.windowsTried, npc.deadEnds, npc.gotInto = nil, nil, nil, nil, nil
 end
+P.forget = forget
 
 local function setOrder(npc, order)
     halt(npc)
@@ -266,7 +268,7 @@ end
 local function interrupted(npc)
     local o = npc.order
     if o.after then return o.after end
-    if o.kind == "go" then return o end
+    if o.kind == "go" or o.kind == "clear" then return o end
     if o.kind == "flee" or o.kind == "way" or o.wary then return o.before end
     if o.kind == "fight" and not o.foe:isDead() then return { kind = "fight", foe = o.foe, before = o.before } end
     return o.before or { kind = "hold", x = math.floor(npc.body:getX()), y = math.floor(npc.body:getY()), z = math.floor(npc.body:getZ()) }
@@ -282,7 +284,7 @@ P.usual = usual
 function P.fight(npc, foe, why, before)
     if foe == npc.body or foe:isDead() then return false end
     local o = npc.order
-    if why == "struck first" then before = o.kind == "go" and o or (o.kind == "flee" or o.kind == "way") and o.before or o.after
+    if why == "struck first" then before = (o.kind == "go" or o.kind == "clear") and o or (o.kind == "flee" or o.kind == "way") and o.before or o.after
     elseif why == "my own will" or why == "cornered" then before = interrupted(npc)
     elseif why == "self-defence" then
         before = interrupted(npc)
@@ -339,6 +341,7 @@ function P.resume(npc, before)
         end
         before = before.before
     end
+    if before and before.kind == "clear" then return T.Clear.resume(npc, before) end
     local square = before and getCell():getGridSquare(before.x, before.y, before.z)
     if not square or before.kind == "hold" and distance(npc.body, before.x + 0.5, before.y + 0.5) < P.POST_TILES or not P.go(npc, square) then P.hold(npc) end
     npc.retreat = retreat
@@ -384,6 +387,7 @@ end
 
 local function giveUp(npc, now, why)
     local order = npc.order
+    if order.kind == "clear" then return T.Clear.blocked(npc, why) end
     if order.kind == "fight" then
         order.waits = order.waits or 0
         if order.waits < P.WAITS then
@@ -487,6 +491,13 @@ local function obey(npc, now)
         local state = T.Will.run(npc, now)
         if npc.order == order and state then setState(npc, state) end
         return
+    elseif order.kind == "clear" then
+        local result = T.Clear.step(npc, now)
+        if not result or npc.order ~= order then return end
+        if result ~= "far" then
+            npc.moved = nil
+            return setState(npc, result)
+        end
     elseif order.kind ~= "go" then
         if order.lingers and now >= (order.hearAt or 0) then
             order.hearAt = now + T.Shelter.HEAR_MS
@@ -539,14 +550,14 @@ local function obey(npc, now)
         if npc.slipped and npc.slips < P.MAX_SLIPS then
             npc.slips = npc.slips + 1
             T.note(npc, string.format("slipped off the fence, once more (%d)", npc.slips))
-        elseif order.kind == "go" or distance(body, order.x + 0.5, order.y + 0.5) > 1.5 then
+        elseif order.kind ~= "fight" or distance(body, order.x + 0.5, order.y + 0.5) > 1.5 then
             npc.fails = npc.fails + 1
             T.note(npc, string.format("the walk ended %.1f tiles short of the goal (%d)%s", distance(body, order.x + 0.5, order.y + 0.5), npc.fails, shutDoor(body)))
         end
         npc.slipped = nil
     end
     if npc.fails >= P.MAX_FAILS or not goal then
-        if goal and T.Windows.begin(npc) then return end
+        if goal and (order.kind ~= "clear" or order.stage == "approach") and T.Windows.begin(npc) then return end
         giveUp(npc, now, (goal and "no way there" or "the goal is not loaded")
             .. (body:getClimbingFailChanceInt() < 1 and ", and too weak for tall fences" or ""))
         return
@@ -603,6 +614,7 @@ function P.snapshot(npc)
     return string.format("at %.1f,%.1f,%d; %s, order %s%s, %s; body %s; health %.0f; action %s; fails %d; %s; zombies: %s",
         b:getX(), b:getY(), math.floor(b:getZ()), tostring(npc.state), o.kind,
         o.kind == "go" and string.format(" %d,%d,%d", o.x, o.y, o.z)
+            or o.kind == "clear" and " " .. T.Clear.describe(o)
             or o.kind == "fight" and string.format(" %s, %.1f tiles away", o.name, distance(b, o.foe:getX(), o.foe:getY())) or "", npc.pace,
         tostring(b:getCurrentActionContextStateName()), b:getBodyDamage():getOverallBodyHealth(),
         npc.action and tostring(npc.action.Type) or "none", npc.fails, T.Head.describe(npc), near == "" and "none" or near)

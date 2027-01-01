@@ -48,13 +48,14 @@ $jobs = foreach ($name in $runs.Keys) {
 
 # The rest does not depend on these, nor on one another, and runs at the same time: the file with the NPCs, the Lua compiled by the
 # game's own compiler, and the Lua run in the game's own engine against a fake world (java\test\world.lua, body.lua)
-& "$TwrJdk\bin\javac.exe" --release 25 -encoding UTF-8 -proc:none -cp "$jar;$TwrPzJar" -d $out (Join-Path $root 'test\StoreRun.java')
+& "$TwrJdk\bin\javac.exe" --release 25 -encoding UTF-8 -proc:none -cp "$jar;$TwrPzJar" -d $out (Join-Path $root 'test\StoreRun.java') (Join-Path $root 'test\SurveyRun.java')
 if ($LASTEXITCODE) { throw 'javac failed' }
 $media = Join-Path $root '..\mod\42\media\lua'
 $lua = Join-Path $media 'client\ThoseWhoRemain'
-$files = @((Join-Path $root 'test\world.lua')) + @('Core', 'Journal', 'Windows', 'Arms', 'Guns', 'Stage', 'Wardrobe', 'Look', 'Save', 'Senses', 'Memory', 'Wounds', 'Fight', 'Shelter', 'Head', 'Will', 'People', 'Quiet', 'SelfTest', 'Scene', 'Eyes', 'Zombies', 'Bench', 'Lineup', 'DebugWindow', 'DebugMenu' | ForEach-Object { Join-Path $lua "$_.lua" }) + @((Join-Path $root 'test\body.lua'))
+$files = @((Join-Path $root 'test\world.lua')) + @('Core', 'Journal', 'Windows', 'Arms', 'Guns', 'Stage', 'Wardrobe', 'Look', 'Save', 'Senses', 'Memory', 'Wounds', 'Fight', 'Shelter', 'Clear', 'Head', 'Will', 'People', 'Quiet', 'SelfTest', 'Scene', 'Eyes', 'Sweep', 'Zombies', 'Bench', 'Lineup', 'DebugWindow', 'DebugMenu' | ForEach-Object { Join-Path $lua "$_.lua" }) + @((Join-Path $root 'test\body.lua'))
 $parts = [ordered]@{
     'store'   = @('--enable-native-access=ALL-UNNAMED', '-cp', "$jar;$TwrPzJar;$out", 'thosewhoremain.StoreRun')
+    'survey'  = @('-cp', "$jar;$TwrPzJar;$out", 'thosewhoremain.SurveyRun')
     'compile' = @('-cp', $TwrPzJar, (Join-Path $root '..\tools\LuaCheck.java'), $media, (Join-Path $root '..\tools\lua-globals.txt'))
     'names'   = @('-cp', $TwrPzJar, (Join-Path $root 'test\NamesRun.java'), $TwrPzDir, (Join-Path $lua 'Wardrobe.lua'), (Join-Path $root '..\mod\42\media\sandbox-options.txt'))
     'lua'     = @('-cp', $TwrPzJar, (Join-Path $root 'test\LuaRun.java')) + $files

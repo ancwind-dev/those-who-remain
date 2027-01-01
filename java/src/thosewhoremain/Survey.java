@@ -1,0 +1,340 @@
+package thosewhoremain;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import se.krka.kahlua.vm.KahluaTable;
+import zombie.Lua.LuaManager;
+import zombie.characters.IsoPlayer;
+import zombie.core.random.Rand;
+import zombie.core.textures.ColorInfo;
+import zombie.iso.IsoCell;
+import zombie.iso.IsoGridSquare;
+import zombie.iso.IsoObject;
+import zombie.iso.IsoWorld;
+import zombie.iso.SpriteDetails.IsoObjectType;
+import zombie.iso.areas.IsoBuilding;
+import zombie.iso.areas.IsoRoom;
+import zombie.iso.objects.IsoDoor;
+import zombie.iso.objects.IsoThumpable;
+import zombie.iso.weather.ClimateManager;
+
+/**
+ * Which squares of a house one body has looked at, and where to go next: for Clear.lua. A square is seen when it lies before
+ * its eyes, nothing is in between and there is light enough: in the dark that is a few steps. That a house has more rooms
+ * than it sees it knows as anybody does who stands before one; what is in them it does not.
+ */
+final class Survey implements Search.Grid {
+    private static final int MOST_ROOMS = 40, MOST_SQUARES = 1500;
+    /** Around the house: to a shed or another wing it goes through the garden. */
+    private static final int AROUND = 4;
+    private static final double OUTSIDE = 3;
+    private static final double DARK_TILES = 2.5, LIGHT_TILES = 12, FELT_TILES = 1.5;
+    /** Half of the day's light comes in by the windows: as little as that is enough to see by. */
+    private static final double INDOORS = 0.5, ENOUGH = 0.6;
+    /** One place it does not get to stands for those next to it. */
+    private static final double SKIP_TILES = 3;
+    private static final byte UNSEEN = 1, SEEN = 2, SKIPPED = 3;
+
+    private static final class Room {
+        String name;
+        int left, all, skipped;
+        boolean told;
+    }
+
+    final IsoBuilding building;
+    private final List<Room> rooms = new ArrayList<>();
+    private Search search;
+    private byte[] state;
+    private Room[] roomOf;
+    private int goal = -1;
+    /** Doors that stayed shut. */
+    private final Set<IsoObject> shut = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    private Survey(IsoBuilding building) {
+        this.building = building;
+    }
+
+    /** { rooms, squares, big: too much for one, near: the nearest square of it on this floor }. Goes on with the one it has of this house already, unless again. */
+    static KahluaTable begin(Npc n, IsoPlayer body, IsoBuilding building, boolean again) {
+        KahluaTable one = LuaManager.platform.newTable();
+        List<IsoGridSquare> squares = new ArrayList<>();
+        int rooms = 0;
+        for (IsoRoom room : building.rooms) {
+            if (room.getRoomDef() != null && room.getRoomDef().isEmptyOutside()) continue;
+            int before = squares.size();
+            for (IsoGridSquare s : room.squares) if (s != null && s.isFree(false)) squares.add(s);
+            if (squares.size() > before) rooms++;
+        }
+        boolean big = rooms > MOST_ROOMS || squares.size() > MOST_SQUARES;
+        one.rawset("rooms", (double) rooms);
+        one.rawset("squares", (double) squares.size());
+        one.rawset("big", big);
+        IsoGridSquare near = null;
+        for (IsoGridSquare s : squares) if (s.getZ() == (int) Math.floor(body.getZ()) && (near == null || gap(s, body) < gap(near, body))) near = s;
+        if (near != null) one.rawset("near", near);
+        if (big || rooms == 0) return one;
+        if (again || n.survey == null || n.survey.building != building) {
+            n.survey = new Survey(building);
+            n.survey.fill(squares);
+        }
+        return one;
+    }
+
+    private static double gap(IsoGridSquare s, IsoPlayer body) {
+        return Math.hypot(s.getX() + 0.5 - body.getX(), s.getY() + 0.5 - body.getY());
+    }
+
+    private void fill(List<IsoGridSquare> squares) {
+        int[] low = { Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE }, high = { Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE };
+        for (IsoGridSquare s : squares) {
+            int[] at = { s.getX(), s.getY(), s.getZ() };
+            for (int i = 0; i < 3; i++) {
+                low[i] = Math.min(low[i], at[i]);
+                high[i] = Math.max(high[i], at[i]);
+            }
+        }
+        search = new Search(this, low[0] - AROUND, low[1] - AROUND, low[2],
+            high[0] - low[0] + 1 + 2 * AROUND, high[1] - low[1] + 1 + 2 * AROUND, high[2] - low[2] + 1);
+        state = new byte[search.size()];
+        roomOf = new Room[search.size()];
+        IdentityHashMap<IsoRoom, Room> known = new IdentityHashMap<>();
+        for (IsoGridSquare s : squares) {
+            int at = search.at(s.getX(), s.getY(), s.getZ());
+            if (state[at] != 0) continue;
+            Room room = known.computeIfAbsent(s.getRoom(), r -> {
+                Room made = new Room();
+                made.name = r == null || r.getName() == null ? "room" : r.getName();
+                rooms.add(made);
+                return made;
+            });
+            state[at] = UNSEEN;
+            roomOf[at] = room;
+            room.left++;
+            room.all++;
+        }
+    }
+
+    // ----- the house, for Search -----
+
+    private static IsoGridSquare get(int x, int y, int z) {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        return cell == null ? null : cell.getGridSquare(x, y, z);
+    }
+
+    @Override
+    public boolean stands(int x, int y, int z) {
+        IsoGridSquare s = get(x, y, z);
+        return s != null && s.isFree(false);
+    }
+
+    @Override
+    public int way(int x, int y, int z, int tx, int ty) {
+        IsoGridSquare a = get(x, y, z), b = get(tx, ty, z);
+        if (a == null || b == null || a.isWallTo(b) || a.isWindowTo(b) || a.getWindowTo(b) != null || a.isHoppableTo(b)) return Search.WALL;
+        if (!a.isDoorBlockedTo(b)) return a.isBlockedTo(b) ? Search.WALL : Search.FREE;
+        IsoObject door = a.getDoorTo(b);
+        return door == null || shut.contains(door) || !opens(door) ? Search.WALL : Search.DOOR;
+    }
+
+    private static boolean opens(IsoObject door) {
+        if (door instanceof IsoDoor d) return !d.isBarricaded() && !d.isObstructed() && !d.isDestroyed();
+        return door instanceof IsoThumpable t && !t.isBarricaded() && !t.isDestroyed();
+    }
+
+    private static final IsoObjectType[] STAIRS = { IsoObjectType.stairsBN, IsoObjectType.stairsMN, IsoObjectType.stairsTN,
+        IsoObjectType.stairsBW, IsoObjectType.stairsMW, IsoObjectType.stairsTW };
+
+    @Override
+    public int stairs(int x, int y, int z) {
+        IsoGridSquare s = get(x, y, z);
+        if (s == null || !s.HasStairs()) return 0;
+        for (int i = 0; i < 6; i++) if (s.has(STAIRS[i])) return (i < 3 ? Search.NORTH : Search.WEST) + i % 3 + 1;
+        return 0;
+    }
+
+    @Override
+    public boolean wanted(int x, int y, int z) {
+        return state[search.at(x, y, z)] == UNSEEN;
+    }
+
+    @Override
+    public double cost(int x, int y, int z) {
+        return state[search.at(x, y, z)] == 0 ? OUTSIDE : 1;
+    }
+
+    // ----- looking -----
+
+    /** How far it makes out what is on this square. */
+    private static double reach(IsoGridSquare s, double day) {
+        ColorInfo info = s.getLightInfo(0);
+        double light = Math.max(day * INDOORS, info == null ? 0 : Math.max(info.r, Math.max(info.g, info.b)));
+        return DARK_TILES + (LIGHT_TILES - DARK_TILES) * Math.min(1, light / ENOUGH);
+    }
+
+    /**
+     * What it sees now is seen. { left: squares, rooms: not yet done, place: a number for the room it is in, goal: still to be seen, done: the
+     * names of those finished just now or "", turn = { x, y }: a corner of this room in clear sight, but not before its eyes }.
+     */
+    KahluaTable look(Npc n, IsoPlayer body) {
+        IsoCell cell = IsoWorld.instance.currentCell;
+        IsoGridSquare here = body.getCurrentSquare();
+        if (cell == null || here == null) return null;
+        double day = ClimateManager.getInstance() == null ? 0 : ClimateManager.getInstance().getDayLightStrength();
+        double fx = body.getForwardDirectionX(), fy = body.getForwardDirectionY(), bestTurn = -2;
+        int inside = search.at(here.getX(), here.getY(), here.getZ());
+        Room mine = inside < 0 ? null : roomOf[inside];
+        IsoGridSquare turn = null;
+        int r = (int) LIGHT_TILES;
+        for (int x = here.getX() - r; x <= here.getX() + r; x++) {
+            for (int y = here.getY() - r; y <= here.getY() + r; y++) {
+                int at = search.at(x, y, here.getZ());
+                if (at < 0 || state[at] != UNSEEN && state[at] != SKIPPED) continue;
+                double dx = x + 0.5 - body.getX(), dy = y + 0.5 - body.getY(), gap = Math.hypot(dx, dy);
+                IsoGridSquare s = cell.getGridSquare(x, y, here.getZ());
+                if (s == null || gap > LIGHT_TILES || gap > FELT_TILES && gap > reach(s, day)) continue;
+                double ahead = gap < 0.01 ? 1 : (dx * fx + dy * fy) / gap;
+                boolean before = gap <= FELT_TILES || ahead >= n.cone;
+                if (!before && (state[at] != UNSEEN || roomOf[at] != mine || ahead <= bestTurn) || s != here && !Sight.sees(cell, body, s)) continue;
+                if (before) {
+                    seen(at);
+                } else {
+                    turn = s;
+                    bestTurn = ahead;
+                }
+            }
+        }
+        StringBuilder done = new StringBuilder();
+        int left = 0, open = 0;
+        for (Room room : rooms) {
+            left += room.left;
+            if (room.left > 0) open++;
+            else if (!room.told) {
+                room.told = true;
+                if (room.skipped == 0) done.append(done.isEmpty() ? "" : ", ").append(room.name);
+            }
+        }
+        KahluaTable one = LuaManager.platform.newTable();
+        one.rawset("left", (double) left);
+        one.rawset("rooms", (double) open);
+        one.rawset("place", (double) rooms.indexOf(mine));
+        one.rawset("goal", goal >= 0 && state[goal] == UNSEEN);
+        one.rawset("done", done.toString());
+        if (turn != null) {
+            KahluaTable to = LuaManager.platform.newTable();
+            to.rawset("x", turn.getX() + 0.5);
+            to.rawset("y", turn.getY() + 0.5);
+            one.rawset("turn", to);
+        }
+        return one;
+    }
+
+    private void seen(int at) {
+        Room room = roomOf[at];
+        if (state[at] == UNSEEN) room.left--; else room.skipped--;
+        state[at] = SEEN;
+    }
+
+    /** { x, y, z, room, cost, and when a shut door is on the way: door, near, far: squares }; nil: nothing more it gets to. */
+    KahluaTable next(IsoPlayer body) {
+        IsoGridSquare here = body.getCurrentSquare();
+        goal = -1;
+        Search.Found f = here == null ? null : search.nearest(here.getX(), here.getY(), here.getZ());
+        if (f == null) return null;
+        goal = search.at(f.goal()[0], f.goal()[1], f.goal()[2]);
+        KahluaTable one = LuaManager.platform.newTable();
+        one.rawset("x", (double) f.goal()[0]);
+        one.rawset("y", (double) f.goal()[1]);
+        one.rawset("z", (double) f.goal()[2]);
+        one.rawset("room", roomOf[goal].name);
+        one.rawset("cost", f.cost());
+        if (f.near() != null) {
+            IsoGridSquare near = get(f.near()[0], f.near()[1], f.near()[2]), far = get(f.far()[0], f.far()[1], f.far()[2]);
+            one.rawset("door", near.getDoorTo(far));
+            one.rawset("near", near);
+            one.rawset("far", far);
+        }
+        return one;
+    }
+
+    /** It does not open. */
+    void shut(IsoObject door) {
+        shut.add(door);
+    }
+
+    /** It does not get to where it was going. */
+    void skip() {
+        if (goal < 0) return;
+        int[] g = search.square(goal);
+        for (int at = 0; at < state.length; at++) {
+            if (state[at] != UNSEEN || roomOf[at] != roomOf[goal]) continue;
+            int[] s = search.square(at);
+            if (Math.hypot(s[0] - g[0], s[1] - g[1]) > SKIP_TILES) continue;
+            state[at] = SKIPPED;
+            roomOf[at].left--;
+            roomOf[at].skipped++;
+        }
+        goal = -1;
+    }
+
+    /** { rooms, seen: how many of them all of it, missed: the names of the others or "" }. */
+    KahluaTable result() {
+        StringBuilder missed = new StringBuilder();
+        int done = 0;
+        for (Room room : rooms) {
+            if (room.left + room.skipped == 0) done++;
+            else missed.append(missed.isEmpty() ? "" : ", ").append(room.name).append(' ').append(room.left + room.skipped).append('/').append(room.all);
+        }
+        KahluaTable one = LuaManager.platform.newTable();
+        one.rawset("rooms", (double) rooms.size());
+        one.rawset("seen", (double) done);
+        one.rawset("missed", missed.toString());
+        return one;
+    }
+
+    // ----- the ways in -----
+
+    /** Front doors of a house on the floor the body is on, seen or not: it walks round it until it has found one. { door, inside, outside, open, gap } */
+    static KahluaTable entrances(IsoPlayer body, IsoBuilding building) {
+        KahluaTable list = LuaManager.platform.newTable();
+        int count = 0, z = (int) Math.floor(body.getZ());
+        for (IsoRoom room : building.rooms) {
+            for (IsoGridSquare a : room.squares) {
+                if (a == null || a.getZ() != z || !a.isFree(false) || !Houses.indoors(a)) continue;
+                for (int i = 0; i < 4; i++) {
+                    IsoGridSquare b = get(a.getX() + (i == 0 ? 1 : i == 1 ? -1 : 0), a.getY() + (i == 2 ? 1 : i == 3 ? -1 : 0), z);
+                    if (b == null || !b.isFree(false) || Houses.indoors(b) || !(a.getDoorTo(b) instanceof IsoDoor door) || !Houses.usable(door)) continue;
+                    KahluaTable one = LuaManager.platform.newTable();
+                    one.rawset("door", door);
+                    one.rawset("inside", a);
+                    one.rawset("outside", b);
+                    one.rawset("open", door.IsOpen());
+                    one.rawset("gap", gap(b, body));
+                    list.rawset((double) ++count, one);
+                }
+            }
+        }
+        return list;
+    }
+
+    static KahluaTable places(IsoBuilding building, IsoGridSquare from, double apart, int many) {
+        KahluaTable list = LuaManager.platform.newTable();
+        List<IsoRoom> rooms = new ArrayList<>(building.rooms);
+        int count = 0;
+        for (int round = 0; round < 3; round++) {
+            for (int i = rooms.size() - 1; i > 0; i--) Collections.swap(rooms, i, Rand.Next(i + 1));
+            for (IsoRoom room : rooms) {
+                List<IsoGridSquare> free = new ArrayList<>();
+                for (IsoGridSquare s : room.squares) {
+                    if (s != null && s.isFree(true) && !s.HasStairs() && Houses.indoors(s)
+                        && (s.getZ() != from.getZ() || Math.hypot(s.getX() - from.getX(), s.getY() - from.getY()) >= apart)) free.add(s);
+                }
+                if (count >= many || free.isEmpty()) continue;
+                list.rawset((double) ++count, free.get(Rand.Next(free.size())));
+            }
+        }
+        return list;
+    }
+}

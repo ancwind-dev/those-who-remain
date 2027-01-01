@@ -65,7 +65,7 @@ local function stage(b, now)
 end
 
 function B.start()
-    if B.running or T.Lineup.running or T.SelfTest.running or T.Scene.running or T.Eyes.running then return false end
+    if B.running or T.Lineup.running or T.Sweep.running or T.SelfTest.running or T.Scene.running or T.Eyes.running then return false end
     local player = getSpecificPlayer(0)
     local here = player:getCurrentSquare()
     if not here then return false end

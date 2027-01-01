@@ -246,7 +246,7 @@ local function atWindow(kind, ticks, does)
     a.new = function(self, c, w) local o = Action.new(self, c) o.window, o.ticks, o.does = w, ticks, does return o end
     return a
 end
-ISOpenCloseDoor = atWindow("door", 1, function(a) if not wedged then a.window.open = not a.window.open end end)
+ISOpenCloseDoor = atWindow("door", 1, function(a) if not wedged and not a.window.stuck then a.window.open = not a.window.open end end)
 ISOpenCloseWindow = atWindow("open", 5, function(a) if not jammed then a.window.open = true else a.character.state, a.character.holds = "openwindow", 100 end end)
 ISSmashWindow = atWindow("smash", 5, function(a) a.window.smashed = true end)
 ISRemoveBrokenGlass = atWindow("clear", 5, function(a) a.window.isGlassRemoved = function() return true end end)
@@ -336,7 +336,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 21 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 22 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -380,8 +380,58 @@ RemainNative = {
     end,
     fronts = function(b, radius)
         if not doors or door.locked or beaten then return {} end
-        return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), gap = 10, start = square(92, 20, 0) } }
+        return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), gap = 10, rooms = 4, start = square(92, 20, 0) } }
     end,
+    -- Going through a house: its rooms are spots to get to, "rooms" in the test: { name, x, y, door, near, corner }
+    entrances = function(b, house)
+        assert(house == "house")
+        if not doors then return {} end
+        return { { door = door, inside = square(100, 20, 0), outside = square(99, 20, 0), open = door.open == true, gap = math.sqrt((99.5 - b.x) ^ 2 + (20.5 - b.y) ^ 2) } }
+    end,
+    surveyBegin = function(b, house, again)
+        assert(live[b] and house == "house" and again == true)
+        if huge then return { rooms = 90, squares = 5000, big = true } end
+        for _, r in ipairs(rooms) do r.seen, r.skipped, r.looked, r.told = nil, nil, nil, nil end
+        b.survey = { shut = {} }
+        return { rooms = #rooms, squares = #rooms * 9, big = false, near = square(100, 12, 0) }
+    end,
+    surveyLook = function(b)
+        if not b.survey then return nil end
+        local left, done, turn, place = 0, {}, nil, -1
+        for i, r in ipairs(rooms) do
+            if (r.x + 0.5 - b.x) ^ 2 + (r.y + 0.5 - b.y) ^ 2 < 1.5 then
+                place = i
+                if r.corner and not r.looked then
+                    if b.fx == r.corner and not current[b] then r.looked = true else turn = { x = r.corner, y = b.y } end
+                end
+                r.seen = r.looked or not r.corner
+            end
+            if r.seen and not r.told then r.told = true table.insert(done, r.name) end
+            if not r.seen and not r.skipped then left = left + 1 end
+        end
+        local goal = b.survey.goal
+        return { left = left, rooms = left, place = place, goal = goal ~= nil and not goal.seen and not goal.skipped, done = table.concat(done, ", "), turn = turn }
+    end,
+    surveyNext = function(b)
+        b.survey.goal = nil
+        for _, r in ipairs(rooms) do
+            if not r.seen and not r.skipped and not (r.door and b.survey.shut[r.door]) and not (b.x < 98 or b.x < 100 and not door.open) then
+                b.survey.goal = r
+                local shut = r.door and not r.door.open
+                return { x = r.x, y = r.y, z = 0, room = r.name, cost = 5, door = shut and r.door or nil, near = shut and square(r.near, r.y, 0) or nil, far = shut and square(r.near + 1, r.y, 0) or nil }
+            end
+        end
+        return nil
+    end,
+    surveyShut = function(b, d) assert(d) b.survey.shut[d] = true end, surveySkip = function(b) b.survey.goal.skipped = true end,
+    surveyEnd = function(b)
+        if not b.survey then return nil end
+        local n, missed = 0, {}
+        for _, r in ipairs(rooms) do if r.seen then n = n + 1 else table.insert(missed, r.name) end end
+        b.survey = nil
+        return { rooms = #rooms, seen = n, missed = table.concat(missed, ", ") }
+    end,
+    roomPlaces = function(house, from, apart, many) assert(house == "house" and from and apart) local found = {} for i = 1, many do found[i] = square(104 + 3 * i, 30, 0) end return found end,
     sic = function(z, b) assert(live[b]) if not blind and not asleep then z.target = b end end,
     overlooks = function(b, s) assert(s) return not walled end,
     -- Which way it looks counts only while the eyes are being tested

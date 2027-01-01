@@ -1,0 +1,364 @@
+-- Going through a house, room by room, alone. It goes to a front door, listens, goes in and looks at every corner before it
+-- goes on: what is near comes first, so that nothing unchecked is left behind. In each room it turns to what it has not seen
+-- yet; before a shut door it stops and listens, opens it and looks in from the threshold. In the dark it sees a few steps
+-- far and has to walk into every corner. Which squares it has seen and where to go next: RemainNative.survey... (Survey.java).
+-- What is a wall to it: a door that does not open. Zombies are for the head (Head.lua): it fights them or gets away, by the way it
+-- came in when that is free, and goes on afterwards. It gives the house up when it is hurt, when it was driven out twice, or when
+-- it hears more behind the door than it dares to take on.
+-- The order is "clear": building; stage: approach or rooms; gate: the door it stands before; x, y, z: where it walks now;
+-- exit: where it stood last outside.
+
+require "ThoseWhoRemain/Journal"
+require "ThoseWhoRemain/Arms"
+require "ThoseWhoRemain/Wounds"
+require "ThoseWhoRemain/Windows"
+require "TimedActions/ISOpenCloseDoor"
+
+local T = ThoseWhoRemain
+local C = {
+    LOOK_MS = 200,
+    TURN_MS = 3000,         -- in one room it looks round no longer than this without going on
+    FRONT_MS = 2000,        -- so long it listens at the front door ...
+    INNER_MS = 900,         -- ... and at one inside
+    PEEK_MS = 1200,         -- and looks in when it is open. (The game lets nobody through properly before: timeSinceCloseDoor)
+    OPEN_MS = 600,
+    OPENS = 2,              -- tries to open one
+    HEAR_MS = 500,
+    HEAR_TILES = 12,
+    AWAIT = 6,              -- tiles: steps in the house this near: it lets them come ...
+    AWAIT_MS = 4000,        -- ... for so long ...
+    AWAIT_AGAIN_MS = 10000, -- ... and then goes on for so long at least
+    SNEAK_MS = 15000,       -- so long after it has heard something it treads softly
+    BREATH_MS = 20000,      -- to get its breath back before a door
+    NEAR = 12,              -- tiles before the house it slows down to a walk
+    MOST_BLOCKED = 8,       -- places it does not get to
+    MOST_OUT = 3,           -- times back into the house from outside
+}
+T.Clear = C
+
+local function building(body)
+    local square = body:getCurrentSquare()
+    return square and square:getBuilding() or nil
+end
+
+local function gapTo(body, square) return T.People.distance(body, square:getX() + 0.5, square:getY() + 0.5) end
+
+local function where(square) return string.format("%d,%d", square:getX(), square:getY()) end
+
+local function at(body, square) return body:getCurrentSquare() == square and gapTo(body, square) < 0.9 end
+
+-- Where to walk now
+local function aim(npc, o, square)
+    if o.x == square:getX() and o.y == square:getY() and o.z == square:getZ() then return end
+    o.x, o.y, o.z = square:getX(), square:getY(), square:getZ()
+    T.People.forget(npc)
+    local here = npc.body:getCurrentSquare()
+    o.from = here and here:getRoom() or nil
+    if npc.action and npc.action.location and T.People.busy(npc) then T.People.walk(npc, square) end
+end
+
+----- beginning and end -----
+
+-- True, or false and why not: "nohouse", "big"
+function C.begin(npc, square, why, before)
+    local P, house = T.People, square:getBuilding()
+    local s = house and RemainNative.surveyBegin(npc.body, house, true)
+    if not s or s.rooms == 0 or s.big then
+        T.log(s and s.big and string.format("order refused: %d rooms are too many for one", s.rooms) or "order refused: there is no house", npc)
+        return false, s and s.big and "big" or "nohouse"
+    end
+    npc.retreat, npc.lastHouse = nil, nil
+    P.order(npc, { kind = "clear", building = house, rooms = s.rooms, stage = "approach", tried = {}, since = P.now(), pace = npc.pace, blocked = 0, out = 0, before = before, near = s.near })
+    T.log(string.format("I go through the house at %s, %s: %d rooms", where(square), why, s.rooms), npc)
+    return true
+end
+
+-- After something else
+function C.resume(npc, o)
+    o.gate, o.x, o.turnAt, o.awaitAt, o.room, o.nextLook = nil, nil, nil, nil, nil, 0
+    o.stage = building(npc.body) == o.building and "rooms" or "approach"
+    T.People.order(npc, o)
+    T.log("back to the house: " .. (o.stage == "rooms" and "on with the rooms" or "in again"), npc)
+end
+
+local function over(npc, o, why, leaves)
+    local P, r = T.People, RemainNative.surveyEnd(npc.body) or { rooms = o.rooms, seen = 0, missed = "all" }
+    npc.lastHouse = { building = o.building, rooms = r.rooms, seen = r.seen, missed = r.missed, why = why, left = leaves == true }
+    T.log(string.format("%s: %d of %d rooms, %.0f s%s", why, r.seen, r.rooms, (P.now() - o.since) / 1000, r.missed ~= "" and ", not seen: " .. r.missed or ""), npc)
+    P.setPace(npc, o.pace)
+    if o.before then return P.resume(npc, o.before) end
+    if leaves and o.exit and building(npc.body) == o.building and P.go(npc, o.exit) then return end
+    P.order(npc, { kind = "hold" })
+end
+
+-- No way to where it was going; People.lua asks
+function C.blocked(npc, why)
+    local P, o = T.People, npc.order
+    P.halt(npc)
+    P.forget(npc)
+    o.blocked = o.blocked + 1
+    T.note(npc, string.format("%s to %s,%s", why, tostring(o.x), tostring(o.y)))
+    o.x, o.nextLook = nil, 0
+    if o.blocked > C.MOST_BLOCKED then return over(npc, o, "I do not get on in this house", true) end
+    if o.stage == "approach" then
+        if o.breaks then return over(npc, o, "I do not get into this house", true) end
+        if o.way then o.tried[where(o.way.outside)] = true end
+        o.way, o.gate = nil, nil
+    elseif o.gate then
+        RemainNative.surveyShut(npc.body, o.gate.door)
+        o.gate = nil
+    else
+        RemainNative.surveySkip(npc.body)
+    end
+end
+
+----- at a door -----
+
+local function tired(npc) return npc.body:getMoodles():getMoodleLevel(MoodleType.ENDURANCE) >= T.Head.TIRED end
+
+local function face(npc, square) npc.body:faceLocationF(square:getX() + 0.5, square:getY() + 0.5) end
+
+-- What it is doing there, "far": on its way to it, "open": done, "shut": it does not open
+local function door(npc, o, g, now)
+    local P, body = T.People, npc.body
+    if g.done then
+        face(npc, g.far)
+        return now - g.done > C.PEEK_MS and "open" or "looking in"
+    end
+    if not at(body, g.near) then
+        if g.at then g.at = nil end
+        aim(npc, o, g.near)
+        return "far"
+    end
+    if not g.at then
+        P.halt(npc)
+        g.at, g.tries = now, 0
+    end
+    face(npc, g.far)
+    if now - g.at < (g.front and C.FRONT_MS or C.INNER_MS) then return "listening at the door" end
+    if not g.heard then
+        g.heard = RemainNative.heard(body, C.HEAR_TILES)
+        if g.heard > 0 then T.log(string.format("at the door at %s: I hear %d of them", where(g.near), g.heard), npc) end
+        if g.heard > T.Head.courage(npc) then return "danger" end
+    end
+    local doing = T.Arms.rest(npc, now)
+    if doing then return doing end
+    if tired(npc) and now - g.at < C.BREATH_MS then return "getting its breath back" end
+    if P.busy(npc) then return "opening the door" end
+    if g.door:IsOpen() then
+        g.done = now
+        P.halt(npc)
+        if g.tries > 0 then T.note(npc, "the door at " .. where(g.near) .. " is open") end
+        return "looking in"
+    end
+    if now < (g.triedAt or 0) + C.OPEN_MS then return "opening the door" end
+    if g.tries >= C.OPENS then
+        P.halt(npc)
+        return "shut"
+    end
+    g.tries, g.triedAt = g.tries + 1, now
+    P.act(npc, ISOpenCloseDoor:new(body, g.door))
+    return "opening the door"
+end
+
+----- what it hears in there -----
+
+-- Something to say when it waits for it
+local function listens(npc, o, now)
+    local body = npc.body
+    if now >= (o.hearAt or 0) then
+        o.hearAt = now + C.HEAR_MS
+        local sound = RemainNative.sound(body)
+        o.sound = sound and sound.inside and sound or nil
+        if o.sound then
+            if now - (o.heardAt or -C.SNEAK_MS) >= C.SNEAK_MS then T.log(string.format("I hear %s in the house, %.1f tiles away", sound.what, sound.gap), npc) end
+            o.heardAt = now
+        end
+    end
+    if not o.sound or o.sound.gap > C.AWAIT then
+        o.awaitAt = nil
+        return nil
+    end
+    if now < (o.awaitNext or 0) then return nil end
+    if not o.awaitAt then
+        o.awaitAt = now
+        T.People.halt(npc)
+    elseif now - o.awaitAt > C.AWAIT_MS then
+        o.awaitAt, o.awaitNext = nil, now + C.AWAIT_AGAIN_MS
+        return nil
+    end
+    body:faceLocationF(o.sound.x, o.sound.y)
+    return "letting it come"
+end
+
+----- the way in -----
+
+local STAGES = {}
+
+local function nearest(npc, o)
+    local best, any
+    for _, d in ipairs(RemainNative.entrances(npc.body, o.building)) do
+        if not any or d.gap < any.gap then any = d end
+        if not o.tried[where(d.outside)] and (not best or d.gap < best.gap) then best = d end
+    end
+    return best, any
+end
+
+function STAGES.approach(npc, o, now)
+    local body = npc.body
+    if building(body) == o.building then
+        o.stage, o.gate, o.x, o.room = "rooms", nil, nil, nil
+        T.log("I am in", npc)
+        return STAGES.rooms(npc, o, now)
+    end
+    o.exit = body:getCurrentSquare() or o.exit
+    if o.gate then
+        local result = door(npc, o, o.gate, now)
+        if result == "danger" then
+            over(npc, o, "too many in there for me", true)
+            return nil
+        elseif result == "shut" then
+            T.log("the door at " .. where(o.gate.near) .. " is locked", npc)
+            o.tried[where(o.gate.near)] = true
+            o.gate, o.way, o.x = nil, nil, nil
+        elseif result == "open" then
+            o.gate, o.x, o.stage, o.nextLook = nil, nil, "rooms", 0
+            return STAGES.rooms(npc, o, now)
+        else
+            return result
+        end
+    end
+    if o.breaks then return "far" end
+    local best, any = nearest(npc, o)
+    if best then
+        o.way = best
+        o.gate = { door = best.door, near = best.outside, far = best.inside, front = true }
+        T.note(npc, string.format("to the door at %s, %.1f tiles away", where(best.outside), best.gap))
+        return door(npc, o, o.gate, now)
+    end
+    -- People.lua goes for a window by itself when there is no way to a place inside
+    local inside = any and any.inside or o.near
+    if not inside then
+        over(npc, o, "there is no way in", true)
+        return nil
+    end
+    o.breaks = true
+    T.log("no door lets me in: by a window then", npc)
+    aim(npc, o, inside)
+    return "far"
+end
+
+----- the rooms -----
+
+-- Where to go now; false: that was all of it
+local function plan(npc, o)
+    local next = RemainNative.surveyNext(npc.body)
+    if not next then return false end
+    if next.door then
+        o.gate = { door = next.door, near = next.near, far = next.far }
+        T.note(npc, string.format("a shut door at %s, behind it: %s", where(next.near), next.room))
+        return true
+    end
+    local square = getCell():getGridSquare(next.x, next.y, next.z)
+    if not square then return false end
+    if next.room ~= o.towards then T.note(npc, string.format("to the %s, %d,%d,%d", next.room, next.x, next.y, next.z)) end
+    o.towards = next.room
+    aim(npc, o, square)
+    return true
+end
+
+function STAGES.rooms(npc, o, now)
+    local P, body = T.People, npc.body
+    if building(body) ~= o.building then o.exit = body:getCurrentSquare() or o.exit end
+    local look = o.look
+    if now >= (o.nextLook or 0) then
+        o.nextLook = now + C.LOOK_MS / (P.hurry or 1)
+        look = RemainNative.surveyLook(body)
+        if not look then
+            over(npc, o, "I have lost count of the rooms", true)
+            return nil
+        end
+        o.look = look
+        if look.done ~= "" then T.log(string.format("nobody there: %s. %d rooms left", look.done, look.rooms), npc) end
+        if look.left == 0 then
+            over(npc, o, "the house is clear")
+            return nil
+        end
+    end
+    local waits = listens(npc, o, now)
+    if waits then return waits end
+    if o.gate then
+        local result = door(npc, o, o.gate, now)
+        if result == "danger" then
+            over(npc, o, "too many in there for me", true)
+            return nil
+        elseif result == "shut" then
+            T.log("the door at " .. where(o.gate.near) .. " does not open", npc)
+            RemainNative.surveyShut(body, o.gate.door)
+            o.gate, o.x = nil, nil
+        elseif result == "open" then
+            o.gate, o.x = nil, nil
+        else
+            return result
+        end
+    end
+    -- The corners first
+    if look.place ~= o.room then o.room, o.turnAt, o.turned = look.place, nil, nil end
+    if look.turn and not o.turned then
+        if not o.turnAt then
+            o.turnAt = now
+            P.halt(npc)
+        end
+        if now - o.turnAt < C.TURN_MS then
+            body:faceLocationF(look.turn.x, look.turn.y)
+            return "looking round"
+        end
+        o.turned = true         -- enough of that, on
+    end
+    o.turnAt = nil
+    if o.x and look.goal then return "far" end
+    if plan(npc, o) then return o.gate and door(npc, o, o.gate, now) or "far" end
+    if building(body) ~= o.building and o.out < C.MOST_OUT then
+        o.out, o.stage, o.x = o.out + 1, "approach", nil
+        return "far"
+    end
+    over(npc, o, "I have seen what can be reached")
+    return nil
+end
+
+-- One thought. "far": on to order.x, y, z; what it is doing meanwhile; nil: it is over, there is another order
+function C.step(npc, now)
+    local P, body, o = T.People, npc.body, npc.order
+    -- At a window, or round something: not now
+    if P.inBlow(body) or npc.entry or npc.detour and npc.detour == npc.action and P.busy(npc) then return o.x and "far" or "thinking" end
+    local doing = T.Wounds.step(npc, now)
+    if doing then return doing end
+    if npc.fetch then return T.Arms.rest(npc, now) or "thinking" end
+    if now >= (o.healthAt or 0) then
+        o.healthAt = now + 1000
+        if T.Wounds.enough(npc) then
+            over(npc, o, string.format("hurt too badly to go on, health %.0f", body:getBodyDamage():getOverallBodyHealth()), true)
+            return nil
+        end
+    end
+    local result = STAGES[o.stage](npc, o, now)
+    if npc.order ~= o then return nil end
+    local pace = o.stage == "approach" and (not o.x or P.distance(body, o.x, o.y) > C.NEAR) and o.pace
+        or now - (o.heardAt or -C.SNEAK_MS) < C.SNEAK_MS and "sneak" or "walk"
+    if npc.pace ~= pace then P.setPace(npc, pace) end
+    return o.x and result or result ~= "far" and result or "thinking"
+end
+
+-- Is it somewhere in all that it has in mind? For Head.lua: on the run it takes the way it came in by
+function C.exit(npc)
+    local o = npc.order
+    while o do
+        if o.kind == "clear" then return building(npc.body) == o.building and o.exit or nil end
+        o = o.after or o.before
+    end
+    return nil
+end
+
+function C.describe(o)
+    return string.format("%s%s", o.gate and "at a door" or o.stage, o.look and string.format(", %d rooms left", o.look.rooms) or "")
+end

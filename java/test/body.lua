@@ -1401,4 +1401,102 @@ check(not T.Lineup.running and #T.people == 0 and not T.Quiet.on and journal("LI
 fire("OnSave") check(#disk == 0, "none is saved")
 player.x, player.y = 0.5, 0.5
 
+----- through a house, room by room -----
+local C = T.Clear
+local function inner() return { IsOpen = function(d) return d.open == true end } end
+local function plan()
+    rooms = { { name = "hall", x = 102, y = 20, corner = 101 }, { name = "kitchen", x = 106, y = 20, door = inner(), near = 104 }, { name = "bedroom", x = 102, y = 26, corner = 120 } }
+    for _, d in ipairs({ "open", "locked", "broken" }) do door[d] = nil end
+    window.open, window.smashed, jammed, noise, wits, blind, beaten, wedged, zombies, doors = nil, nil, nil, nil, true, true, nil, nil, {}, true
+    return rooms
+end
+local function sent(x, y)
+    for i = #T.people, 1, -1 do P.remove(T.people[i], "test") end
+    player.x, player.y = 90.5, 20.5
+    local one = P.spawn(square(x or 90, y or 20, 0))
+    one.test, one.wits, one.nerve = true, true, 1
+    return one
+end
+local function ends(one, most) return until_(function() return one.lastHouse ~= nil end, most or 6000) end
+plan()
+local c = sent()
+check(not C.begin(c, square(50, 20, 0), "test") and c.order.kind == "hold", "no house there")
+huge = true local ok, why = C.begin(c, square(105, 20, 0), "test") huge = nil
+check(not ok and why == "big", "too big for one")
+P.setPace(c, "run")
+check(C.begin(c, square(105, 20, 0), "test") and c.order.kind == "clear" and c.order.stage == "approach", "goes to the house")
+check(until_(function() return c.state == "listening at the door" end, 2000) and not door.open and c.body.x < 100, "listens before it goes in")
+check(until_(function() return c.state == "looking in" end, 400) and door.open and c.body.x < 100, "opens it and looks in from the threshold")
+check(until_(function() return c.state == "looking round" end, 900) and c.body.x > 100 and not rooms[1].seen and c.pace == "walk", "inside it looks into the corners, at a walk")
+check(until_(function() return c.order.gate and c.state == "listening at the door" end, 1500) and rooms[1].seen and not rooms[2].door.open, "before a shut door as well")
+check(ends(c) and rooms[1].seen and rooms[2].seen and rooms[3].seen and c.lastHouse.seen == 3 and c.lastHouse.missed == "" and c.lastHouse.why == "the house is clear", "all rooms seen")
+check(c.order.kind == "hold" and c.pace == "run" and journal("nobody there: kitchen") and journal("the house is clear: 3 of 3 rooms"), "and says so")
+-- A door that does not open: the rest, and what it has missed
+plan()[2].door.stuck = true
+c = sent() C.begin(c, square(105, 20, 0), "test")
+check(ends(c) and c.lastHouse.seen == 2 and c.lastHouse.missed == "kitchen" and c.lastHouse.why == "I have seen what can be reached", "a locked room is left out: " .. tostring(c.lastHouse and c.lastHouse.why))
+-- The front door is locked: by the window
+plan() wedged, door.locked = true, true
+rooms[2].door.open = true
+c = sent(92, 14) C.begin(c, square(105, 20, 0), "test")
+check(ends(c, 9000) and journal("no door lets me in: by a window then") and c.lastHouse.seen == 3 and window.open, "in by the window: " .. tostring(c.lastHouse and c.lastHouse.why))
+-- No way in at all
+plan() wedged, door.locked = true, true
+window.isBarricaded = function() return true end
+c = sent(92, 14) C.begin(c, square(105, 20, 0), "test")
+check(ends(c, 9000) and c.lastHouse.why == "I do not get into this house" and c.lastHouse.left and c.order.kind == "hold", "no way in: " .. tostring(c.lastHouse and c.lastHouse.why))
+window.isBarricaded = function() return false end
+-- Somebody is in there: it fights, and goes on where it was
+plan()
+c = sent() C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return rooms[1].seen end, 3000), "in the hall")
+local z = addZombiesInOutfit(c.body.x + 3, 21, 0):get(0)
+check(until_(function() return c.order.kind == "fight" and c.order.foe == z end, 200) and c.order.before.kind == "clear", "fights the one it finds")
+check(ends(c) and z:isDead() and c.lastHouse.seen == 3 and journal("back to the house: on with the rooms"), "then goes on with the rooms")
+-- Too many: out the way it came in by, and back later
+plan()
+c = sent() C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return rooms[1].seen end, 3000), "in the hall again")
+for i = 1, 6 do local one = addZombiesInOutfit(c.body.x + 6, 18 + i, 0):get(0) one.target, one.stuck = c.body, true end
+check(until_(function() return c.order.kind == "flee" end, 200) and C.exit(c) == square(99, 20, 0), "too many: it runs, and knows the way out")
+check(until_(function() return c.body.x < 100 end, 900), "out of the house")
+zombies, player.x = {}, 62.5
+check(until_(function() return c.order.kind == "clear" end, 6000) and journal("back to the house: in again"), "goes back when it is quiet")
+check(ends(c, 9000) and c.lastHouse.seen == 3, "and finishes")
+-- Hurt: leaves it at that, and goes out
+plan()
+c = sent() C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return rooms[1].seen end, 3000), "in the hall once more")
+c.body.health = 20
+check(ends(c, 200) and c.lastHouse.left and c.order.kind == "go" and c.order.x == 99, "hurt: out of here")
+-- Steps in the house: it lets them come, and treads softly then
+plan()
+c = sent() C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return rooms[1].seen end, 3000), "in the hall")
+noise = { x = 110, y = 20, gap = 4, what = "steps", inside = true }
+check(until_(function() return c.state == "letting it come" end, 100) and not P.busy(c) and c.body.fx == 110, "lets it come")
+check(until_(function() return c.pace == "sneak" end, 100) and until_(function() return c.state ~= "letting it come" end, 400), "but not for ever")
+noise = nil
+check(ends(c), "finishes")
+-- More behind the door than it dares
+plan() blind = true
+c = sent() C.begin(c, square(105, 20, 0), "test")
+for i = 1, 6 do addZombiesInOutfit(103, 18 + i, 0):get(0).thumps = true end
+check(ends(c, 3000) and c.lastHouse.why == "too many in there for me" and c.body.x < 100, "does not go in to all those")
+-- The scene, by one click
+plan() blind = true
+for i = #T.people, 1, -1 do P.remove(T.people[i], "test") end
+check(T.Sweep.start() and not T.Sweep.start() and not T.Scene.start() and not T.Eyes.start() and not T.Lineup.click() and not T.SelfTest.start() and not T.Bench.start() and #zombies == 3, "the scene")
+check(until_(function() return not T.Sweep.running end, 15000) and journal("=== SWEEP done, it is through: the house is clear; rooms seen 3 of 3, missed: none; zombies 3"), "runs by itself: " .. tostring(T.Sweep.last))
+check(#T.people == 0 and #zombies == 0 and not T.Quiet.on, "and leaves nothing behind")
+plan() T.Sweep.start() tick(300) T.Sweep.stop() check(not T.Sweep.running and journal("SWEEP done, stopped"), "can be stopped")
+doors = false check(not T.Sweep.start() and not T.Quiet.on, "no house, no scene") doors = true
+-- Saved on the way: it stays where it is after a load
+plan()
+c = sent() c.test = nil C.begin(c, square(105, 20, 0), "test") tick(200)
+restart()
+check(#T.people == 1 and T.people[1].order.kind == "hold", "after a load it has given that up")
+P.remove(T.people[1], "test")
+plan() wits, blind, doors, player.x, player.y = nil, nil, nil, 0.5, 0.5
+
 done = tests .. " checks of the hands, the save, the self-test, the measurement and the window"

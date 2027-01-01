@@ -86,6 +86,9 @@ final class Npc {
     /** What was noted about each zombie, so that only changes are written down. */
     final Map<IsoZombie, Changes> known = new IdentityHashMap<>();
 
+    /** What it has seen of the house it goes through; null: it goes through none. */
+    Survey survey;
+
     /** Lines for the journal, fetched by Lua. */
     final ArrayDeque<String> notes = new ArrayDeque<>();
 

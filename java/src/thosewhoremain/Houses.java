@@ -117,11 +117,11 @@ final class Houses {
     }
 
     /** The game's own isExterior() knows no door under the roof of a porch. */
-    private static boolean indoors(IsoGridSquare square) {
+    static boolean indoors(IsoGridSquare square) {
         return square.getBuilding() != null && (square.getRoom().getRoomDef() == null || !square.getRoom().getRoomDef().isEmptyOutside());
     }
 
-    private static boolean usable(IsoDoor door) {
+    static boolean usable(IsoDoor door) {
         if (door.isDestroyed() || door.isBarricaded() || door.isHoppable() || door.isObstructed()) return false;
         if (door.getSprite() == null) return false;
         PropertyContainer props = door.getSprite().getProperties();

@@ -12,7 +12,9 @@ import zombie.characters.IsoZombie;
 import zombie.core.Core;
 import zombie.inventory.InventoryItem;
 import zombie.iso.IsoGridSquare;
+import zombie.iso.IsoObject;
 import zombie.iso.IsoWorld;
+import zombie.iso.areas.IsoBuilding;
 
 /**
  * The only Java class Lua sees (global RemainNative). API_VERSION grows when a method is added or changed; Lua checks
@@ -20,7 +22,7 @@ import zombie.iso.IsoWorld;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 21;
+    public static final int API_VERSION = 22;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -265,6 +267,55 @@ public final class RemainNative {
     /** Squares to hide on in the house it is in, the best first. */
     public static KahluaTable hideouts(IsoPlayer body, double radius) {
         return Houses.hideouts(body, radius);
+    }
+
+    // ----- going through a house: Survey -----
+
+    /** Its front doors, see Survey.entrances. */
+    public static KahluaTable entrances(IsoPlayer body, IsoBuilding building) {
+        return Survey.entrances(body, building);
+    }
+
+    /** Begin, or with again from the beginning: { rooms, squares, big, near }, or nil. */
+    public static KahluaTable surveyBegin(IsoPlayer body, IsoBuilding building, boolean again) {
+        Npc n = Bodies.npc(body);
+        return n == null || building == null ? null : Survey.begin(n, body, building, again);
+    }
+
+    /** A few times a second while it goes through the house, see Survey.look; nil: it has not begun. */
+    public static KahluaTable surveyLook(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        return n == null || n.survey == null ? null : n.survey.look(n, body);
+    }
+
+    /** Where to go now, see Survey.next; nil: nowhere. */
+    public static KahluaTable surveyNext(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        return n == null || n.survey == null ? null : n.survey.next(body);
+    }
+
+    public static void surveyShut(IsoPlayer body, IsoObject door) {
+        Npc n = Bodies.npc(body);
+        if (n != null && n.survey != null) n.survey.shut(door);
+    }
+
+    public static void surveySkip(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        if (n != null && n.survey != null) n.survey.skip();
+    }
+
+    /** What came of it, see Survey.result, and it is forgotten; nil: there was none. */
+    public static KahluaTable surveyEnd(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        if (n == null || n.survey == null) return null;
+        KahluaTable result = n.survey.result();
+        n.survey = null;
+        return result;
+    }
+
+    /** For the scene: so many squares in the rooms of a house, each in another one as long as there are, none near that square. */
+    public static KahluaTable roomPlaces(IsoBuilding building, IsoGridSquare from, double apart, double many) {
+        return Survey.places(building, from, apart, (int) many);
     }
 
     /** So many zombies are to be heard, walls or not, see Sight.heard. */

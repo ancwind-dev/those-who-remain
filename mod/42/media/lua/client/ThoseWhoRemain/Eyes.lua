@@ -71,7 +71,7 @@ end
 -- meeting: nil, true or "wounded"
 function E.start(meeting)
     local wounded = meeting == "wounded"
-    if E.running or T.Lineup.running or T.Scene.running or T.SelfTest.running or T.Bench.running then return false end
+    if E.running or T.Lineup.running or T.Sweep.running or T.Scene.running or T.SelfTest.running or T.Bench.running then return false end
     local player = getSpecificPlayer(0)
     local here = player:getCurrentSquare()
     if not here then return false end

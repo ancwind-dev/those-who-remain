@@ -59,6 +59,7 @@ local H = {
     TIRED = 2,              -- the game's level for that
     REFUGE = { 16, 11, 7 }, -- so far away, the farther the better
     ROOM = 2.5,             -- keep so far from them on the way
+    EXIT = 12,              -- the way it came into the house by is worth so many tiles more
     SPRINT = 6,             -- slow ones this near: as fast as it can ...
     SPRINT_FAST = 9,        -- ... and those that run. Further off it runs: as fast as they are, and it saves breath
     SPRINT_ON = 3,          -- once it sprints it does so for so many tiles more
@@ -297,26 +298,30 @@ local function refuge(npc)
     local here, z = body:getCurrentSquare(), math.floor(body:getZ())
     local best, bestScore
     if not here then return nil end
+    local function consider(square, more)
+        if not square or not square:isFree(false) then return end
+        local x, y = square:getX() + 0.5, square:getY() + 0.5
+        local score, least = more, 100
+        for _, k in ipairs(npc.known) do
+            local dx, dy = x - k.x, y - k.y
+            least = math.min(least, math.sqrt(dx * dx + dy * dy))
+            score = score - 6 * math.max(0, H.ROOM - H.passes(body, x, y, k))
+        end
+        for _, bad in ipairs(o.bad) do
+            if math.abs(bad.x - x) + math.abs(bad.y - y) < 5 then score = score - 20 end
+        end
+        score = score + least
+        if not best or score > bestScore then best, bestScore = square, score end
+    end
     for i = 0, 15 do
         local angle = i * math.pi / 8
         for _, tiles in ipairs(H.REFUGE) do
             local square = getCell():getGridSquare(math.floor(body:getX() + math.cos(angle) * tiles), math.floor(body:getY() + math.sin(angle) * tiles), z)
-            if square and square:isFree(false) then
-                local x, y = square:getX() + 0.5, square:getY() + 0.5
-                local score, least = square:getRoom() == here:getRoom() and 0 or -3, 100
-                for _, k in ipairs(npc.known) do
-                    local dx, dy = x - k.x, y - k.y
-                    least = math.min(least, math.sqrt(dx * dx + dy * dy))
-                    score = score - 6 * math.max(0, H.ROOM - H.passes(body, x, y, k))
-                end
-                for _, bad in ipairs(o.bad) do
-                    if math.abs(bad.x - x) + math.abs(bad.y - y) < 5 then score = score - 20 end
-                end
-                score = score + least
-                if not best or score > bestScore then best, bestScore = square, score end
-            end
+            consider(square, square and square:getRoom() == here:getRoom() and 0 or -3)
         end
     end
+    -- In a house it has gone into by itself it knows the way out
+    consider(T.Clear.exit(npc), H.EXIT)
     return best
 end
 

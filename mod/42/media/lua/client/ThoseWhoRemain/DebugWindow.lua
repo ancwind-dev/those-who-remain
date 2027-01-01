@@ -6,6 +6,7 @@ require "ISUI/ISScrollingListBox"
 require "ThoseWhoRemain/People"
 require "ThoseWhoRemain/Bench"
 require "ThoseWhoRemain/Lineup"
+require "ThoseWhoRemain/Sweep"
 
 local T = ThoseWhoRemain
 local P, J = T.People, T.Journal
@@ -50,7 +51,7 @@ function T.mark()
 end
 
 function T.spawnZombie(square, sprinter)
-    if T.SelfTest.running or T.Scene.running or T.Eyes.running or T.Lineup.running then return say("Busy") end
+    if T.SelfTest.running or T.Scene.running or T.Eyes.running or T.Lineup.running or T.Sweep.running then return say("Busy") end
     local made = addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
     if sprinter and made and made:size() > 0 then made:get(0):doSprinter() end
     T.note(nil, (sprinter and "a sprinter" or "a zombie") .. " was put at " .. square:getX() .. "," .. square:getY())
@@ -128,12 +129,18 @@ local BUTTONS = {
         if foe then w.chosen.told = true P.fight(w.chosen, foe, "told to") else say("NobodyThere") end
     end },
     { key = "Hold", npc = true, click = function(w) w.chosen.told = true P.hold(w.chosen) end },
+    { key = "Clear", npc = true, pick = function(w, square)
+        w.chosen.told = true
+        local ok, why = T.Clear.begin(w.chosen, square, "told to")
+        if not ok then say(why == "big" and "ClearBig" or "ClearNone") end
+    end },
     { key = "Free", npc = true, click = function(w) w.chosen.told, w.chosen.will = nil, nil P.hold(w.chosen) end },
     { key = "Wear", npc = true, click = function(w) T.wear(w.chosen) end },
     { key = "Gun", npc = true, click = function(w) T.arm(w.chosen) end },
     { key = "Remove", npc = true, click = function(w) P.remove(w.chosen, "by the player") end },
     { key = "Test", click = function() if T.SelfTest.running then T.SelfTest.stop() else T.SelfTest.start() end end },
     { key = "Scene", click = function() if T.Scene.running then T.Scene.stop() elseif not T.Scene.start() then say("SceneNot") end end },
+    { key = "Sweep", click = function() if T.Sweep.running then T.Sweep.stop() elseif not T.Sweep.start() then say("SceneNot") end end },
     { key = "Eyes", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start() then say("SceneNot") end end },
     { key = "Meeting", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start(true) then say("SceneNot") end end },
     { key = "Hurt", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start("wounded") then say("SceneNot") end end },
@@ -222,7 +229,7 @@ function Window:refresh()
     for _, button in ipairs(self.buttons) do
         button:setEnable(not button.def.npc or self.chosen ~= nil)
         local key = button.def.key
-        local other = key == "Test" and T.SelfTest.running and "TestStop" or key == "Scene" and T.Scene.running and "SceneStop" or (key == "Eyes" or key == "Meeting") and T.Eyes.running and "SceneStop" or key == "Bench" and T.Bench.running and "BenchStop"
+        local other = key == "Test" and T.SelfTest.running and "TestStop" or key == "Scene" and T.Scene.running and "SceneStop" or key == "Sweep" and T.Sweep.running and "SceneStop" or (key == "Eyes" or key == "Meeting") and T.Eyes.running and "SceneStop" or key == "Bench" and T.Bench.running and "BenchStop"
             or key == "Lineup" and T.Lineup.running and (T.Lineup.running.stage < T.Lineup.STAGES and "LineupNext" or "LineupStop")
             or key == "Details" and not self.showDetails and "DetailsOff" or key
         if other ~= button.shown then
@@ -275,7 +282,7 @@ local function describe(npc)
         local b, o = npc.body, npc.order
         table.insert(out, text("LineName", npc.name .. (npc.dead and " +" or ""), tostring(npc.outfit or "-")))
         table.insert(out, text("LineState", tostring(npc.state), o.kind == "go" and string.format("%d,%d,%d", o.x, o.y, o.z)
-            or o.kind == "fight" and o.kind .. ", " .. o.name or o.kind, npc.pace))
+            or o.kind == "fight" and o.kind .. ", " .. o.name or o.kind == "clear" and o.kind .. ", " .. T.Clear.describe(o) or o.kind, npc.pace))
         table.insert(out, text("LineBody", string.format("%.1f, %.1f, %d", b:getX(), b:getY(), math.floor(b:getZ())),
             tostring(b:getCurrentActionContextStateName()), string.format("%.0f", b:getBodyDamage():getOverallBodyHealth())))
         local stage, place, ago = T.Senses.describe(npc, getSpecificPlayer(0))
@@ -399,7 +406,7 @@ Events.OnTick.Add(function()
     local npc = w.chosen
     if not npc or npc.dead then return end
     highlight(npc.body:getCurrentSquare(), 0.3, 1, 0.3)
-    if npc.order.kind == "go" or (npc.order.kind == "flee" or npc.order.kind == "way") and npc.order.x then
+    if npc.order.kind == "go" or (npc.order.kind == "flee" or npc.order.kind == "way" or npc.order.kind == "clear") and npc.order.x then
         highlight(getCell():getGridSquare(npc.order.x, npc.order.y, npc.order.z), 0.3, 0.6, 1)
     end
     T.Senses.show(npc)

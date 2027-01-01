@@ -75,7 +75,7 @@ function U.click()
         if c.stage >= U.STAGES then finish(c, "all stages shown") else next(c) end
         return true
     end
-    if T.Eyes.running or T.Scene.running or T.SelfTest.running or T.Bench.running then return false end
+    if T.Sweep.running or T.Eyes.running or T.Scene.running or T.SelfTest.running or T.Bench.running then return false end
     local player = getSpecificPlayer(0)
     local here = player:getCurrentSquare()
     if not here then return false end
