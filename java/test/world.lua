@@ -368,7 +368,7 @@ RemainNative = {
     -- Which way it looks counts only while the eyes are being tested
     glimpse = function(b, who)
         local function out(c) return nook and (c.x - nook.x) ^ 2 + (c.y - nook.y) ^ 2 < 2 end
-        if who.ghost or walled or out(b) ~= out(who) or (b.x >= 100) ~= (who.x >= 100) then return nil end
+        if who.ghost or walled == true or out(b) ~= out(who) or (b.x >= 100) ~= (who.x >= 100) then return nil end
         local dx, dy = who.x - b.x, who.y - b.y
         local gap = math.sqrt(dx * dx + dy * dy)
         local rate = 4

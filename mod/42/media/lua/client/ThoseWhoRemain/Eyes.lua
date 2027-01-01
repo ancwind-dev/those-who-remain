@@ -20,10 +20,10 @@ T.Eyes = E
 
 -- How they differ, one after the other. nerve: how much it dares, 1 is normal
 local NATURES = {
+    { name = "peaceful", nerve = 1, greed = 0, patience = 90000 },
     { name = "greedy and bold", nerve = 1.2, greed = 1, patience = 60000 },
     { name = "greedy and careful", nerve = 0.9, greed = 1, patience = 90000 },
     { name = "timid", nerve = 0.5, greed = 0.5, patience = 90000 },
-    { name = "peaceful", nerve = 1, greed = 0, patience = 90000 },
 }
 local met = 0
 

@@ -39,8 +39,9 @@ local W = {
     -- Following
     PATIENCE = { 60000, 120000 },   -- by nature; then it makes up its mind
     DROPPED_MS = 600000,    -- not worth it: they are left alone for so long
-    LAG = 15,               -- tiles: run after them ...
-    SNEAK = 13,             -- ... and crouch from here on
+    LAG = 15,               -- tiles: run after them, until it has caught up ...
+    SNEAK = 13,             -- ... then at a walk ...
+    CREEP = 11,             -- ... and crouch from here on, until they are further than SNEAK again
     MOVED = 3,              -- they are so far from where they were: another place
     AGAIN_MS = 1200,
     LOST_MS = 2500,         -- out of sight for so long: to the last place ...
@@ -325,6 +326,16 @@ end
 
 local WAYS = {}
 
+-- Not by fits and starts: in 0.6.0 it ran for a moment, walked, ran again, and never came near enough to do anything
+local function gait(o, gap)
+    local was = o.gait
+    if o.there then o.gait = gap > W.SNEAK and was or "sneak"
+    elseif gap > W.LAG or was == "run" and gap > W.SNEAK then o.gait = "run"
+    elseif gap > W.SNEAK or (was == "run" or was == "walk") and gap > W.CREEP then o.gait = "walk"
+    else o.gait = "sneak" end
+    return o.gait or "walk"
+end
+
 function WAYS.follow(npc, o, t, now)
     if o.fails >= W.FAILS then return done(npc, "I do not get near them") end
     if not t.sees and now - t.at > W.LOST_MS then
@@ -356,7 +367,7 @@ function WAYS.follow(npc, o, t, now)
         if not choose(npc, o, "follow") then o.forX, o.forY = t.x, t.y end
     end
     if not o.x then return T.Senses.attend(npc, now, t) end
-    pace(npc, t.gap > W.LAG and moved and "run" or t.gap > W.SNEAK and "walk" or "sneak")
+    pace(npc, gait(o, t.gap))
     if walks(npc, o, now) == "there" then T.Senses.attend(npc, now, t) end
 end
 

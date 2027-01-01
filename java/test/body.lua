@@ -123,6 +123,19 @@ for _ = 1, P.MAX_LOSSES do
     tick(200)
 end
 check(#T.people == 0 and #T.Save.stored == 1, "three times are enough")
+-- ... but a new character after a death is no fault: as often as they like
+restart() tick(200)
+for _ = 1, P.MAX_LOSSES + 1 do
+    local health = player.health
+    player.health = 0
+    live[T.people[1].body] = nil
+    tick(1)
+    check(#T.people == 0 and journal("the world is loaded again for a new character"), "stored while the player is dead")
+    player.health = health
+    tick(200)
+end
+check(#T.people == 1 and not T.people[1].losses, "comes back for every new character")
+P.store(T.people[1], "test")
 T.Save.stored = {}
 
 -- Dies: a corpse now, and not in the save
@@ -267,7 +280,7 @@ a.body.tired = 4 tick(100)
 check(a.order.rest > 0 and P.distance(a.body, player.x, player.y) > 1.8, "keeps away to get its breath")
 local n = a.body.strikes
 check(until_(function() return a.body.strikes > n end, 2000), "fights on")
-walled = true
+walled = "behind"      -- it does not get back, but sees as before
 check(until_(function() return a.order.backAt and a.body.side ~= 0 end, 3000), "steps aside at a wall")
 walled, harmless, a.body.tired = nil, nil, nil
 -- A human on the ground: as a zombie there, and it hurts
@@ -1069,6 +1082,14 @@ check(until_(function() return npc.order.there end, 2000) and mind.pace == "snea
 for _ = 1, 400 do player.x = player.x + 0.03 tick(1) end
 check(until_(function() return npc.order.there and math.abs(P.distance(mind, player.x, player.y) - 10) < 4.5 end, 2000), "comes along")
 check(npc.state == "following them", "says so")
+-- They walk off: it runs after them in one go, not by fits and starts
+player.x = mind.x + 18
+local paces, before = 0, mind.pace
+for _ = 1, 260 do
+    player.x = player.x + 0.04 tick(1)
+    if mind.pace ~= before then paces, before = paces + 1, mind.pace end
+end
+check(paces >= 1 and paces <= 4 and P.distance(mind, player.x, player.y) < 15, "catches up: " .. paces .. " changes of pace, " .. P.distance(mind, player.x, player.y))
 fire("OnSave") check(disk[1].order.kind == "hold", "what it has in mind is not saved")
 -- It is out of patience
 decides("attack", "patience", 6000) P.hold(npc)
@@ -1125,6 +1146,7 @@ wits = nil P.remove(npc, "test") npc = nil
 check(J.problems >= 0 and not journal("ERROR in state following") and not journal("ERROR in state hiding"), "no errors on the way")
 -- The scene of it, a different one each time
 player.hand, player.bag, player.x, player.y, stare = nil, true, 40.5, 30.5, nil
+T.Eyes.start(true) check(T.Eyes.running.nature == "peaceful", "the peaceful one first") T.Eyes.stop()
 check(T.Eyes.start(true) and not T.Scene.start(), "a meeting")
 npc = T.Eyes.running.npc mind = npc.body mind.fx, mind.fy = player.x, player.y
 check(until_(function() return T.Eyes.running.mode == "attack" end, 3000), "goes for somebody with empty hands")

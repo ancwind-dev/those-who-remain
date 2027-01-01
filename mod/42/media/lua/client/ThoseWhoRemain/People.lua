@@ -696,10 +696,16 @@ end
 
 -- The game took the body away. Normal when its place unloads; anything else is a mistake of ours, not to be repeated
 -- for ever (Kin 0.0.21: a loaded body came and went each second)
-local function lost(npc)
+local function lost(npc, player)
     local body = npc.body
     if not getCell():getGridSquare(math.floor(body:getX()), math.floor(body:getY()), math.floor(body:getZ())) then
         P.store(npc, "the world around it is gone")
+        return
+    end
+    -- A new character after a death: the game drops the whole map and loads it again around them (AddCoopPlayer.StartMapLoading).
+    -- It is the dead one still who is the player at that moment
+    if player:isDead() then
+        P.store(npc, "the world is loaded again for a new character")
         return
     end
     npc.losses = (npc.losses or 0) + 1
@@ -745,7 +751,7 @@ local function onTick()
                 ISTimedActionQueue.queues[npc.body] = nil
                 T.log("body left the world (a corpse now)", npc)
             else
-                lost(npc)
+                lost(npc, player)
             end
         elseif now >= npc.nextThink then
             npc.nextThink = now + P.THINK_MS
