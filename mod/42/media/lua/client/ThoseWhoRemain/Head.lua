@@ -143,6 +143,7 @@ local function world()
     end
     return lore("Transmission") == 4 and factor * H.HARMLESS or factor
 end
+H.world = world
 
 -- Also: how much of it is for blows, without the gun. fast: they run
 function H.courage(npc, fast)

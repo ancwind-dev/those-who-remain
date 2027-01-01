@@ -708,13 +708,14 @@ public final class Bodies {
         return body != null && BODIES.containsKey(body);
     }
 
-    /** "walk", "run" or "sprint"; the last two as far as a player could. */
+    /** "sneak", "walk", "run" or "sprint"; the last two as far as a player could. */
     static void pace(IsoPlayer body, String pace) {
         Npc n = BODIES.get(body);
         if (n == null) return;
-        n.run = !"walk".equals(pace);
+        n.run = "run".equals(pace) || "sprint".equals(pace);
         n.sprint = "sprint".equals(pace);
         n.gait = "";
+        body.setSneaking("sneak".equals(pace));
         body.setPathfindRunning(n.run);
     }
 

@@ -1,6 +1,8 @@
 -- One click: an NPC with its back to the player, in the open, no zombies about. The player walks around it, sneaks, runs,
 -- hides behind a house, and their character says what the NPC has noticed; a mark on the ground shows where it takes the
 -- player to be: red while it sees them, yellow when it only remembers. It attacks when told to, or struck. Ends by the button.
+-- "Meeting" is the same with a will of its own (Will.lua): what it decides about the player, and why, is said as well. Each
+-- time it is somebody of another nature.
 
 require "ThoseWhoRemain/People"
 require "ThoseWhoRemain/Quiet"
@@ -11,15 +13,31 @@ local T = ThoseWhoRemain
 local E = {
     FROM = { 12, 17 },      -- tiles between them
     LONGEST = 300,          -- s
+    FAR = { 18, 26 },       -- at a meeting
     SAY = 1,                -- s between two things said; what is over by then is not said
 }
 T.Eyes = E
+
+-- How they differ, one after the other. nerve: how much it dares, 1 is normal
+local NATURES = {
+    { name = "greedy and bold", nerve = 1.2, greed = 1, patience = 60000 },
+    { name = "greedy and careful", nerve = 0.9, greed = 1, patience = 90000 },
+    { name = "timid", nerve = 0.5, greed = 0.5, patience = 90000 },
+    { name = "peaceful", nerve = 1, greed = 0, patience = 90000 },
+}
+local met = 0
 
 local WORDS = { glimpse = "Glimpse", heard = "Heard", sees = "Sees", lost = "Lost", calm = "Calm" }
 
 local function say(key)
     T.log("eyes: " .. key)
     getSpecificPlayer(0):Say(getText("IGUI_TWR_Eyes" .. key))
+end
+
+-- What it has decided, and why, in words
+function E.decision(npc)
+    local mode, why = T.Will.describe(npc)
+    return mode and getText("IGUI_TWR_Will_" .. mode), mode and getText("IGUI_TWR_Why_" .. why), mode
 end
 
 local function finish(c, why)
@@ -29,19 +47,24 @@ local function finish(c, why)
     local n = c.times
     E.last = string.format("saw the player %d times, first after %s, lost them %d times, heard them %d times, noticed something %d times",
         n.sees or 0, c.first and string.format("%.0f s", c.first) or "-", n.lost or 0, n.heard or 0, n.glimpse or 0)
+    if c.meeting then
+        local all = {}
+        for _, mode in ipairs({ "watch", "follow", "hide", "leave", "attack" }) do table.insert(all, mode .. " " .. (c.modes[mode] or 0)) end
+        E.last = c.nature .. ": " .. table.concat(all, ", ") .. "; " .. E.last
+    end
     say("End")
     T.log("=== EYES done, " .. why .. ": " .. E.last .. " ===")
     T.Journal.flush()
 end
 
-function E.start()
+function E.start(meeting)
     if E.running or T.Scene.running or T.SelfTest.running or T.Bench.running then return false end
     local player = getSpecificPlayer(0)
     local here = player:getCurrentSquare()
     if not here then return false end
-    T.log("=== EYES begins: what an NPC sees and hears of the player ===")
+    T.log(meeting and "=== EYES begins, a meeting: what an NPC makes of the player ===" or "=== EYES begins: what an NPC sees and hears of the player ===")
     local x, y = player:getX(), player:getY()
-    local place = T.SelfTest.squareAround(x, y, here:getZ(), E.FROM, here:getRoom(), function(_, _, square)
+    local place = T.SelfTest.squareAround(x, y, here:getZ(), meeting and E.FAR or E.FROM, here:getRoom(), function(_, _, square)
         return RemainNative.overlooks(player, square) and ZombRand(1000) or nil
     end)
     local npc = place and T.People.spawn(place)
@@ -53,8 +76,15 @@ function E.start()
     npc.test, npc.wits, npc.nerve = true, true, 1
     npc.body:faceLocationF(2 * npc.body:getX() - x, 2 * npc.body:getY() - y)
     if player:isInvisible() then T.log("WARN eyes: the player is invisible, a cheat of the debug mode is on: nobody will see them") end
-    E.running = { npc = npc, times = {}, seconds = 0, saidAt = 0, at = getTimestampMs() }
-    say("Ready")
+    local nature
+    if meeting then
+        met = met % #NATURES + 1
+        nature = NATURES[met]
+        npc.free, npc.nerve, npc.nature = true, nature.nerve, nature
+        T.log("eyes: this one is " .. nature.name, npc)
+    end
+    E.running = { npc = npc, meeting = meeting, nature = nature and nature.name, modes = {}, times = {}, seconds = 0, saidAt = 0, at = getTimestampMs() }
+    say(meeting and "Meeting" or "Ready")
     return true
 end
 
@@ -84,7 +114,17 @@ function E.tick()
         if stage == "sees" then c.first = c.first or c.seconds end
     end
     c.stage = stage
-    if stage and stage ~= c.said and c.seconds - c.saidAt > E.SAY then
+    if c.meeting then
+        local what, why, mode = E.decision(npc)
+        local key = mode and mode .. why
+        if key and key ~= c.decided and (not c.saidAt or c.seconds - c.saidAt > E.SAY) then
+            if mode ~= c.mode then c.modes[mode] = (c.modes[mode] or 0) + 1 end
+            c.decided, c.mode, c.saidAt = key, mode, c.seconds
+            getSpecificPlayer(0):Say(what .. ": " .. why)
+        elseif not key and c.decided then
+            c.decided, c.mode = nil, nil
+        end
+    elseif stage and stage ~= c.said and c.seconds - c.saidAt > E.SAY then
         c.said, c.saidAt = stage, c.seconds
         say(WORDS[stage])
     end

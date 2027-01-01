@@ -1,8 +1,8 @@
--- The hands and feet of our people: a body gets an order ("hold", "go", "fight": Fight.lua, or "flee": Head.lua) and carries it out with the game's own actions:
+-- The hands and feet of our people: a body gets an order ("hold", "go", "fight": Fight.lua, "flee": Head.lua, or "way": Will.lua) and carries it out with the game's own actions:
 -- it walks or runs, opens doors, gets in through windows and over fences, finds a way round what holds it up.
 -- What to do about zombies is for the head (Head.lua): it may put an order of its own in between, and what was interrupted is
 -- kept in it ("before", or "after" while it waits for things to calm down). It strikes back when somebody hits it with a
--- weapon or a fist. Whom it sees and hears: Senses.lua; it does not go for anybody by itself yet.
+-- weapon or a fist. Whom it sees and hears: Senses.lua; what it wants of them: Will.lua.
 -- Everything it does is written to the journal with the reason (ThoseWhoRemain/Journal).
 
 require "ThoseWhoRemain/Journal"
@@ -15,6 +15,7 @@ require "ThoseWhoRemain/Fight"
 require "ThoseWhoRemain/Senses"
 require "ThoseWhoRemain/Shelter"
 require "ThoseWhoRemain/Head"
+require "ThoseWhoRemain/Will"
 require "TimedActions/ISTimedActionQueue"
 require "TimedActions/WalkToTimedAction"
 
@@ -219,6 +220,7 @@ local function setOrder(npc, order)
     local here = npc.body:getCurrentSquare()
     order.from = here and here:getRoom() or nil
 end
+P.order = setOrder
 
 -- The square itself, or the nearest one in the same room somebody can stand on: the pathfinder refuses a goal under
 -- furniture at once, from wherever it is asked
@@ -265,19 +267,23 @@ local function interrupted(npc)
     local o = npc.order
     if o.after then return o.after end
     if o.kind == "go" then return o end
-    if o.kind == "flee" or o.wary then return o.before end
+    if o.kind == "flee" or o.kind == "way" or o.wary then return o.before end
     if o.kind == "fight" and not o.foe:isDead() then return { kind = "fight", foe = o.foe, before = o.before } end
     return o.before or { kind = "hold", x = math.floor(npc.body:getX()), y = math.floor(npc.body:getY()), z = math.floor(npc.body:getZ()) }
 end
 
+P.interrupted = interrupted
+
 -- The pace it was told, not the one of the fight
 local function usual(npc) return npc.order.pace or npc.pace end
+P.usual = usual
 
--- why: "told to", "struck first", "self-defence" or "as before"
+-- why: "told to", "struck first", "self-defence", "as before", or "my own will" and "cornered" (Will.lua)
 function P.fight(npc, foe, why, before)
     if foe == npc.body or foe:isDead() then return false end
     local o = npc.order
-    if why == "struck first" then before = o.kind == "go" and o or o.kind == "flee" and o.before or o.after
+    if why == "struck first" then before = o.kind == "go" and o or (o.kind == "flee" or o.kind == "way") and o.before or o.after
+    elseif why == "my own will" or why == "cornered" then before = interrupted(npc)
     elseif why == "self-defence" then
         before = interrupted(npc)
         if npc.struckBy and not npc.struckBy:isDead() then before = { kind = "fight", foe = npc.struckBy, before = before } end
@@ -286,6 +292,7 @@ function P.fight(npc, foe, why, before)
     setOrder(npc, T.Fight.order(foe))
     npc.order.before, npc.order.pace, npc.order.wary = before, pace, why == "self-defence"
     npc.struckBy = nil
+    if npc.pace == "sneak" then P.setPace(npc, "run") end
     if why == "told to" or why == "struck first" then T.Senses.told(npc, foe) end
     local held = npc.body:getPrimaryHandItem()
     T.log(string.format("fight: %s, %s, %.1f tiles away, in hand %s", npc.order.name, why, distance(npc.body, foe:getX(), foe:getY()),
@@ -476,6 +483,10 @@ local function obey(npc, now)
         T.Head.run(npc, now)
         if npc.order == order then setState(npc, T.Shelter.describe(npc) or "getting away") end
         return
+    elseif order.kind == "way" then
+        local state = T.Will.run(npc, now)
+        if npc.order == order and state then setState(npc, state) end
+        return
     elseif order.kind ~= "go" then
         if order.lingers and now >= (order.hearAt or 0) then
             order.hearAt = now + T.Shelter.HEAR_MS
@@ -656,7 +667,7 @@ local function think(npc, player, now)
             halt(npc)
             local o = npc.order
             T.log("died. " .. (o.kind == "fight" and "Fought " .. o.name .. ": " .. T.Fight.score(npc, o, now) .. ". " or "") .. P.snapshot(npc), npc)
-            npc.struckBy, npc.known, npc.threat, npc.traces = nil, nil, nil, nil
+            npc.struckBy, npc.known, npc.threat, npc.traces, npc.will = nil, nil, nil, nil, nil
             npc.order = { kind = "hold" }       -- it holds the foe, and that one may be gone tomorrow
         end
         return
@@ -679,6 +690,7 @@ local function think(npc, player, now)
     if npc.bodyState:find("^climb") then return end
     T.Senses.step(npc, now)
     T.Head.step(npc, now)
+    T.Will.step(npc, now)
     obey(npc, now)
 end
 

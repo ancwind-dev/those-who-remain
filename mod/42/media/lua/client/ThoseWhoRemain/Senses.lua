@@ -81,6 +81,10 @@ local function look(npc, who, now)
     t = t or traceOf(npc, who)
     local passed = math.min(0.5, (now - (t.lookedAt or now)) / 1000)
     t.lookedAt = now
+    if g then
+        t.gap = g.gap
+        if g.arms then t.g = g end
+    end
     local x, y, z = who:getX(), who:getY(), math.floor(who:getZ())
     if t.sees then
         if g and (g.rate > S.HOLDS or g.gap < S.CLOSE) then
@@ -162,6 +166,7 @@ end
 -- Somebody has left the world: nobody holds on to them
 function S.forget(body)
     for _, npc in ipairs(T.people) do
+        if npc.will and npc.will.who == body then npc.will = nil end
         for i = #(npc.traces or {}), 1, -1 do
             if npc.traces[i].who == body then table.remove(npc.traces, i) end
         end

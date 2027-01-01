@@ -95,7 +95,7 @@ function T.arm(npc)
 end
 
 local function send(pace)
-    return function(w, square) if w.chosen and not w.chosen.dead then P.go(w.chosen, square, pace) end end
+    return function(w, square) if w.chosen and not w.chosen.dead then w.chosen.told = true P.go(w.chosen, square, pace) end end
 end
 
 -- Whom a click there means: the nearest NPC or zombie, or the player
@@ -120,19 +120,21 @@ local BUTTONS = {
     { key = "Walk", npc = true, pick = send("walk") },
     { key = "Run", npc = true, pick = send("run") },
     { key = "Sprint", npc = true, pick = send("sprint") },
-    { key = "Come", npc = true, click = function(w) P.go(w.chosen, getSpecificPlayer(0):getCurrentSquare()) end },
-    { key = "FightMe", npc = true, click = function(w) P.fight(w.chosen, getSpecificPlayer(0), "told to") end },
+    { key = "Come", npc = true, click = function(w) w.chosen.told = true P.go(w.chosen, getSpecificPlayer(0):getCurrentSquare()) end },
+    { key = "FightMe", npc = true, click = function(w) w.chosen.told = true P.fight(w.chosen, getSpecificPlayer(0), "told to") end },
     { key = "Fight", npc = true, pick = function(w, square)
         local foe = characterAt(square, w.chosen.body)
-        if foe then P.fight(w.chosen, foe, "told to") else say("NobodyThere") end
+        if foe then w.chosen.told = true P.fight(w.chosen, foe, "told to") else say("NobodyThere") end
     end },
-    { key = "Hold", npc = true, click = function(w) P.hold(w.chosen) end },
+    { key = "Hold", npc = true, click = function(w) w.chosen.told = true P.hold(w.chosen) end },
+    { key = "Free", npc = true, click = function(w) w.chosen.told, w.chosen.will = nil, nil P.hold(w.chosen) end },
     { key = "Wear", npc = true, click = function(w) T.wear(w.chosen) end },
     { key = "Gun", npc = true, click = function(w) T.arm(w.chosen) end },
     { key = "Remove", npc = true, click = function(w) P.remove(w.chosen, "by the player") end },
     { key = "Test", click = function() if T.SelfTest.running then T.SelfTest.stop() else T.SelfTest.start() end end },
     { key = "Scene", click = function() if T.Scene.running then T.Scene.stop() elseif not T.Scene.start() then say("SceneNot") end end },
     { key = "Eyes", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start() then say("SceneNot") end end },
+    { key = "Meeting", click = function() if T.Eyes.running then T.Eyes.stop() elseif not T.Eyes.start(true) then say("SceneNot") end end },
     { key = "Bench", click = function() if T.Bench.running then T.Bench.stop() else T.Bench.start() end end },
     { key = "Details", click = function(w) w.showDetails = not w.showDetails; w.shownSerial = -1 end },
     { key = "Report", click = function() T.report(); say("Reported") end },
@@ -217,7 +219,7 @@ function Window:refresh()
     for _, button in ipairs(self.buttons) do
         button:setEnable(not button.def.npc or self.chosen ~= nil)
         local key = button.def.key
-        local other = key == "Test" and T.SelfTest.running and "TestStop" or key == "Scene" and T.Scene.running and "SceneStop" or key == "Eyes" and T.Eyes.running and "SceneStop" or key == "Bench" and T.Bench.running and "BenchStop"
+        local other = key == "Test" and T.SelfTest.running and "TestStop" or key == "Scene" and T.Scene.running and "SceneStop" or (key == "Eyes" or key == "Meeting") and T.Eyes.running and "SceneStop" or key == "Bench" and T.Bench.running and "BenchStop"
             or key == "Details" and not self.showDetails and "DetailsOff" or key
         if other ~= button.shown then
             button.shown = other
@@ -274,6 +276,8 @@ local function describe(npc)
             tostring(b:getCurrentActionContextStateName()), string.format("%.0f", b:getBodyDamage():getOverallBodyHealth())))
         local stage, place, ago = T.Senses.describe(npc, getSpecificPlayer(0))
         table.insert(out, place and text("LineKnows", text("Knows_" .. stage), place, ago) or text("LineKnowsNot", stage or "0 %"))
+        local what, why = T.Eyes.decision(npc)
+        table.insert(out, what and text("LineWill", what, why) or text(npc.told and "LineTold" or "LineNoWill"))
         table.insert(out, text("LineZombies", string.format("%d", npc.chasers)))
         local near = RemainNative.threats(b, P.LOOK_TILES)
         for part in near:gmatch("[^;]+") do table.insert(out, "  " .. part:gsub("^%s+", "")) end
@@ -385,7 +389,7 @@ Events.OnTick.Add(function()
     local npc = w.chosen
     if not npc or npc.dead then return end
     highlight(npc.body:getCurrentSquare(), 0.3, 1, 0.3)
-    if npc.order.kind == "go" or npc.order.kind == "flee" and npc.order.x then
+    if npc.order.kind == "go" or (npc.order.kind == "flee" or npc.order.kind == "way") and npc.order.x then
         highlight(getCell():getGridSquare(npc.order.x, npc.order.y, npc.order.z), 0.3, 0.6, 1)
     end
     T.Senses.show(npc)

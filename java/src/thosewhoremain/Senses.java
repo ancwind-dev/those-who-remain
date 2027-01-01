@@ -4,6 +4,10 @@ import org.joml.Vector3f;
 import se.krka.kahlua.vm.KahluaTable;
 import zombie.Lua.LuaManager;
 import zombie.characters.IsoPlayer;
+import zombie.characters.IsoZombie;
+import zombie.characters.AttachedItems.AttachedItems;
+import zombie.inventory.InventoryItem;
+import zombie.inventory.types.HandWeapon;
 import zombie.core.textures.ColorInfo;
 import zombie.iso.IsoCell;
 import zombie.iso.IsoGridSquare;
@@ -43,6 +47,7 @@ final class Senses {
     /**
      * { rate: a second, 1 is enough to be sure; gap; light: 0 to 1; crouches; covered }. rate 0: it could see it but looks
      * elsewhere, or it is too dark or far. Null: nothing to be seen from here, whichever way it looks.
+     * And what anybody can tell by looking at them, for Will.lua: see manner.
      */
     static KahluaTable glimpse(Npc n, IsoPlayer body, IsoPlayer who) {
         IsoCell cell = IsoWorld.instance.currentCell;
@@ -73,7 +78,41 @@ final class Senses {
         one.rawset("light", light);
         one.rawset("crouches", crouches);
         one.rawset("covered", covered);
+        if (rate > 0) manner(one, n, body, who, dx, dy, gap);
         return one;
+    }
+
+    /**
+     * faces: 1 looks straight at the body, -1 turns its back; fx, fy: where to; aims: a weapon raised; lies; arms: "gun", "weapon" or
+     * "nothing" in the hands, or "gun away", "weapon away" on the back or the belt; bag: on the back; busy: so many of the
+     * zombies the body sees are after them.
+     */
+    private static void manner(KahluaTable one, Npc n, IsoPlayer body, IsoPlayer who, double dx, double dy, double gap) {
+        double fx = who.getForwardDirectionX(), fy = who.getForwardDirectionY();
+        one.rawset("faces", gap < 0.01 ? 1 : -(dx * fx + dy * fy) / gap);
+        one.rawset("fx", fx);
+        one.rawset("fy", fy);
+        one.rawset("aims", who.isAiming());
+        one.rawset("lies", who.isOnFloor());
+        String arms = weapon(who.getPrimaryHandItem());
+        if (arms.isEmpty()) {
+            AttachedItems hung = who.getAttachedItems();
+            for (int i = 0; hung != null && i < hung.size(); i++) {
+                String hangs = weapon(hung.getItemByIndex(i));
+                if (hangs.equals("gun") || arms.isEmpty()) arms = hangs;
+            }
+            arms = arms.isEmpty() ? "nothing" : arms + " away";
+        }
+        one.rawset("arms", arms);
+        one.rawset("bag", who.getClothingItem_Back() != null);
+        int busy = 0;
+        for (IsoZombie z : n.inView) if (!z.isDead() && z.getTarget() == who) busy++;
+        one.rawset("busy", (double) busy);
+    }
+
+    private static String weapon(InventoryItem item) {
+        if (!(item instanceof HandWeapon w) || w.isBroken()) return "";
+        return w.isRanged() && w.isAimedFirearm() ? "gun" : "weapon";
     }
 
     private static double light(IsoPlayer who, IsoGridSquare there, boolean lit) {
@@ -89,7 +128,7 @@ final class Senses {
     }
 
     /** A low fence, a hedge, a counter: on its square or the next one, on the side the body looks from. */
-    private static boolean behindSomething(IsoGridSquare here, IsoGridSquare there) {
+    static boolean behindSomething(IsoGridSquare here, IsoGridSquare there) {
         int dx = here.getX() - there.getX(), dy = here.getY() - there.getY();
         int sx = Math.abs(dx) >= Math.abs(dy) ? Integer.signum(dx) : 0, sy = sx == 0 ? Integer.signum(dy) : 0;
         if (sx == 0 && sy == 0) return false;

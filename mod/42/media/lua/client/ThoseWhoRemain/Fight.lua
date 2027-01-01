@@ -479,7 +479,11 @@ Events.OnWeaponHitCharacter.Add(function(from, to, weapon, damage)
         T.note(by, "hit " .. F.nameOf(to) .. ": " .. how)
     end
     if hurt then
-        if from and from ~= to and not to:isDead() then T.Senses.told(hurt, from) end
+        if from and from ~= to and not to:isDead() then
+            T.Senses.told(hurt, from)
+            local trace = T.Senses.trace(hurt, from)
+            if trace then trace.grudge = true end
+        end
         if hurt.order.kind == "fight" then
             hurt.order.blows = hurt.order.blows + 1
             hurt.order.struck = true

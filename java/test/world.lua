@@ -203,7 +203,7 @@ function newBody(x, y, z)
             getVoicePrefix = function() return "VoiceFemale" end, getVoiceType = function() return 1 end } end,
         getBodyDamage = function(s) return { RestoreToFullHealth = function() s.health = 100 end, getOverallBodyHealth = function() return s.health end, getNumPartsBitten = function() return 0 end,
             getNumPartsScratched = function() return 0 end, getNumPartsBleeding = function() return 0 end, IsInfected = function() return false end } end,
-        getWeaponLevel = function(_, weapon) assert(weapon) return 0 end, faceLocationF = function(s, x, y) assert(x and y) s.looks, s.fx, s.fy = true, x, y end,
+        getWeaponLevel = function(_, weapon) assert(weapon) return 0 end, addLineChatElement = function(s, t) assert(t) spoken = t end, faceLocationF = function(s, x, y) assert(x and y) s.looks, s.fx, s.fy = true, x, y end,
         isInvisible = function() return false end, isSneaking = function(s) return s.sneaks == true end, isRunning = function() return false end, isSprinting = function() return false end,
         isPlayerMoving = function(s) return s.moves == true end,
         getPathFindBehavior2 = function() return { pathToLocation = function() end } end, faceThisObject = function(s, o) s.fx, s.fy = o.x, o.y end, Say = function(s) said = (said or 0) + 1 end }
@@ -301,7 +301,7 @@ local function act(c, a)
     if fenced then return end
     local gx, gy = a.location:getX() + 0.5, a.location:getY() + 0.5
     local dx, dy = gx - c.x, gy - c.y
-    local far, step = math.sqrt(dx * dx + dy * dy), c.pace == "walk" and 0.05 or 0.12
+    local far, step = math.sqrt(dx * dx + dy * dy), c.pace == "walk" and 0.05 or c.pace == "sneak" and 0.03 or 0.12
     if far <= step then c.x, c.y = gx, gy current[c] = nil return end
     local nx, ny = c.x + dx / far * step, c.y + dy / far * step
     -- The wall of the house: the pathfinder ends the walk there
@@ -317,7 +317,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 19 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 20 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -330,7 +330,7 @@ RemainNative = {
     end,
     strays = function() local n = 0 for _, z in ipairs(zombies) do if z.target and not live[z.target] then n = n + 1 end end return n end, isBody = function(b) return live[b] ~= nil end,
     count = function() local n = 0 for _ in pairs(live) do n = n + 1 end return n end, sweep = function() return 0 end, reset = function() live = {} end,
-    pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
+    pace = function(b, pace) assert(pace == "walk" or pace == "run" or pace == "sprint" or pace == "sneak") b.pace = lame and "walk" or pace end, solid = function(b, on) b.solid = on end,
     stance = function(b, foe) assert(not foe or not current[b], "raises the weapon while it walks") b.foe, b.ahead, b.side, b.wish, b.hips, b.walks, b.beside = foe, 0, 0, nil, nil, nil, nil end,
     wear = function(b, left)
         b.hand:setCondition(left)
@@ -367,7 +367,8 @@ RemainNative = {
     overlooks = function(b, s) assert(s) return not walled end,
     -- Which way it looks counts only while the eyes are being tested
     glimpse = function(b, who)
-        if who.ghost or walled or (b.x >= 100) ~= (who.x >= 100) then return nil end
+        local function out(c) return nook and (c.x - nook.x) ^ 2 + (c.y - nook.y) ^ 2 < 2 end
+        if who.ghost or walled or out(b) ~= out(who) or (b.x >= 100) ~= (who.x >= 100) then return nil end
         local dx, dy = who.x - b.x, who.y - b.y
         local gap = math.sqrt(dx * dx + dy * dy)
         local rate = 4
@@ -377,7 +378,17 @@ RemainNative = {
             local ahead = b.fx and dx * (b.fx - b.x) + dy * (b.fy - b.y) or 1
             if ahead < 0 and gap > 1.2 then rate = 0 end
         end
-        return { rate = rate, gap = gap, light = dark and 0.1 or 1, crouches = who.sneaks == true, covered = false }
+        return { rate = rate, gap = gap, light = dark and 0.1 or 1, crouches = who.sneaks == true, covered = false, faces = stare or 0, fx = 1, fy = 0, aims = who.aims == true,
+            lies = who.down == true, arms = not who.hand and "nothing" or who.hand:isRanged() and "gun" or "weapon", bag = who.bag == true, busy = who.busy or 0 }
+    end,
+    places = function(b, kind, x, y, z, fx, fy)
+        assert(x and y and z and fx and fy)
+        local dx, dy = b.x - x, b.y - y
+        local gap = math.max(0.1, math.sqrt(dx * dx + dy * dy))
+        if kind == "hide" then return nook and { { x = math.floor(nook.x), y = math.floor(nook.y), z = 0, unseen = true } } or {} end
+        if kind == "leave" and trapped then return {} end
+        local far = kind == "follow" and 10 or gap + 15
+        return { { x = math.floor(x + dx / gap * far), y = math.floor(y + dy / gap * far), z = 0, unseen = false } }
     end,
     hears = function(b, x, y, z, radius) return math.max(0, 1 - ((x + 0.5 - b.x) ^ 2 + (y + 0.5 - b.y) ^ 2) / radius ^ 2) end,
     sound = function(b) return noise end, lookout = function(b) lookouts = (lookouts or 0) + 1 return { x = b.x + 5, y = b.y } end,

@@ -15,6 +15,7 @@ local function restart()
     fire("OnSave") fire("OnMainMenuEnter") current, live = {}, {} fire("OnGameStart") tick(2)
 end
 
+T.Will.off = true                      -- until it is about that
 T.Look.SIDEARM, T.Look.GUN = 0, 0      -- one weapon each, until it is about the second
 fire("OnGameStart")
 check(T.running and J.file == "journal_1.txt", "starts")
@@ -1038,6 +1039,98 @@ T.Eyes.stop() check(journal("EYES done, stopped: saw the player 1 times") and #T
 player.x = 70.5 T.Eyes.start() check(until_(function() return not T.Eyes.running end, 30000) and journal("EYES done, time is up"), "ends by itself")
 walled = true check(not T.Eyes.start() and not T.Quiet.on and #T.people == 0, "no place for it") walled = nil
 eyes, player.x, player.y = nil, 0.5, 0.5
+
+-- What it wants of the player. Its own strength is the same in all of this: 2.6 with a weapon, no skill
+local W = T.Will
+W.off, eyes, player.health, P.FAR_TILES = nil, true, 1000, 300
+local function meet(gap, greed, nerve)
+    if npc then P.remove(npc, "test") end
+    player.x, player.y, player.hand, player.bag, player.aims, player.busy, player.down, stare, nook, trapped, spoken = 40.5, 30.5, nil, nil, nil, nil, nil, nil, nil, nil, nil
+    npc = P.spawn(square(40 - gap, 30, 0))
+    mind = npc.body
+    npc.nerve, npc.nature = nerve or 1, { greed = greed, patience = 60000 }
+    mind.hand = mind.hand or instanceItem("Base.Hammer")
+    mind.fx, mind.fy = player.x, player.y
+end
+local function decides(mode, why, most)
+    local function good() return npc.will and npc.will.mode == mode and (not why or npc.will.why == why) end
+    check(until_(good, most or 400), "decides to " .. mode .. " for " .. tostring(why) .. ", not " .. tostring(npc.will and npc.will.mode .. " " .. npc.will.why))
+end
+npc = nil
+local id = { id = "1725-77" }
+check(W.nature(id).greed >= 0 and W.nature(id).greed <= 1 and W.nature({ id = "1725-77" }).greed == id.nature.greed, "its nature does not change")
+-- Nobody with empty hands is a match for it
+meet(10, 1) decides("attack", "things") check(npc.order.kind == "fight" and npc.order.foe == player and not spoken, "attacks, and says nothing as it was not seen")
+player.x = 100.5 tick(60) P.hold(npc) check(until_(function() return not npc.will end, 200), "the fight is over, so is that")
+-- As strong as itself: it follows, out of sight
+meet(18, 1, 1.22) player.hand = instanceItem("Base.Hammer") player.bag = true
+decides("follow", "bag") check(npc.order.kind == "way" and npc.order.before.kind == "hold", "follows")
+check(until_(function() return npc.order.there end, 2000) and mind.pace == "sneak" and math.abs(P.distance(mind, player.x, player.y) - 10) < 2, "crouches ten tiles behind")
+for _ = 1, 400 do player.x = player.x + 0.03 tick(1) end
+check(until_(function() return npc.order.there and math.abs(P.distance(mind, player.x, player.y) - 10) < 4.5 end, 2000), "comes along")
+check(npc.state == "following them", "says so")
+fire("OnSave") check(disk[1].order.kind == "hold", "what it has in mind is not saved")
+-- It is out of patience
+decides("attack", "patience", 6000) P.hold(npc)
+meet(18, 1, 0.95) player.hand = instanceItem("Base.Hammer") decides("follow", "things")
+decides("leave", "dropped", 6000) check(journal("it is not worth waiting any longer"), "gives it up")
+check(until_(function() return npc.order.kind == "hold" end, 4000) and P.distance(mind, player.x, player.y) > W.AWAY - 2, "and goes away")
+mind.fx, mind.fy = player.x, player.y tick(300) check(npc.will == nil or npc.will.mode == "watch", "and lets them be")
+-- The good moments
+for what, key in pairs({ busy = "busy", down = "down" }) do
+    meet(7, 1, 1) player.hand = instanceItem("Base.Hammer") player[what] = what == "busy" and 2 or true stare = 0.5
+    decides("attack", key)
+end
+player.down = nil
+meet(7, 1, 1) player.hand = instanceItem("Base.Hammer") stare = -1 decides("attack", "back")
+meet(14, 1, 1) player.hand = instanceItem("Base.Hammer") decides("follow") player.x = mind.x + 3 stare = 0.5 decides("attack", "here")
+-- Seen, and not sure of itself: out of their sight. Then on
+nook = { x = 20.5, y = 20.5 }
+local corner = nook
+meet(16, 1, 0.9) nook = corner player.hand = instanceItem("Base.Hammer") decides("follow") stare = 1 decides("hide", "seen")
+check(until_(function() return npc.order.there end, 2000) and P.distance(mind, 20.5, 20.5) < 1.5 and npc.state == "hiding from them", "in the corner")
+check(until_(function() return npc.order.kind ~= "way" or npc.order.mode ~= "hide" end, 4000) and journal("I come out"), "comes out after a while")
+-- A gun: hides unseen, gets away seen
+meet(16, 1, 1) nook = corner player.hand = instanceItem("Base.Shotgun") decides("hide", "armed")
+meet(16, 1, 1) player.hand = instanceItem("Base.Shotgun") decides("leave", "nowhere")
+check(until_(function() return npc.order.kind == "hold" end, 4000) and P.distance(mind, player.x, player.y) > W.AWAY - 2, "far away")
+meet(12, 1, 1) nook = corner player.hand = instanceItem("Base.Shotgun") stare = 1 decides("leave", "armed") check(not spoken, "not a word before they know of each other")
+meet(12, 0, 1) player.hand = instanceItem("Base.Hammer") stare = 1 decides("watch", "peaceful") tick(120)
+player.hand = instanceItem("Base.Shotgun") decides("leave", "armed") check(spoken == "IGUI_TWR_Say_Peace", "says that it goes")
+-- ... and with no way out it stands there, and fights when they are upon it
+meet(5, 1, 0.5) trapped = true player.hand = instanceItem("Base.Hammer") decides("watch", "nowhere")
+meet(5, 1, 0.5) player.hand = instanceItem("Base.Hammer") decides("leave", "stronger") fenced = true
+check(until_(function() player.x = mind.x + 1 return npc.will and npc.will.why == "cornered" end, 900) and npc.order.kind == "fight", "cornered") fenced = false
+-- Aimed at
+meet(8, 0, 1) player.hand = instanceItem("Base.Hammer") player.aims, stare = true, 1 decides("leave", "threat")
+meet(8, 0, 1.3) player.hand = instanceItem("Base.Hammer") player.aims, stare = true, 1 decides("attack", "threat") check(spoken == nil, "no words before it is seen")
+-- One that wants nothing: watches, warns, goes away. On its way somewhere it just goes on
+meet(15, 0, 1) player.bag = true decides("watch", "peaceful") check(npc.order.kind == "hold", "stays")
+player.x = mind.x + 4 stare = 1 decides("watch", "warns") check(spoken == "IGUI_TWR_Say_Warn", "warns")
+decides("leave", "pushy", 900)
+meet(15, 0, 1) P.go(npc, square(30, 30, 0), "walk") decides("watch", "peaceful")
+check(until_(function() return npc.order.kind == "hold" end, 2000) and not npc.order.gaveUp and mind.x > 29, "goes on with what it was doing")
+-- It does not forget who has struck it
+fire("OnWeaponHitCharacter", player, mind, nil, 1) tick(30) check(npc.order.kind == "fight", "strikes back") P.hold(npc) stare = 0.5 decides("attack", "grudge")
+-- Losing them on the way
+meet(18, 1, 1.15) player.hand = instanceItem("Base.Hammer") decides("follow") player.x, player.y = 100.5, 30.5
+check(until_(function() return npc.order.kind == "hold" end, 6000) and journal("I follow no longer"), "follows no longer") check(npc.will == nil, "and wants nothing more")
+-- Told what to do it has no will of its own; zombies come first
+meet(10, 1) npc.told = true P.hold(npc) tick(200) check(not npc.will and npc.order.kind == "hold", "told to stay") npc.told = nil decides("attack")
+meet(18, 1, 1.15) player.hand = instanceItem("Base.Hammer") decides("follow")
+wits = true local z = addZombiesInOutfit(math.floor(mind.x) + 3, math.floor(mind.y), 0):get(0) z.target = mind z.health = 20
+check(until_(function() return npc.order.kind == "fight" and npc.order.foe == z end, 900), "the zombie first")
+check(until_(function() return z:isDead() end, 3000) and until_(function() return npc.order.kind ~= "fight" end, 600), "done with it") decides("follow", nil, 900)
+wits = nil P.remove(npc, "test") npc = nil
+check(J.problems >= 0 and not journal("ERROR in state following") and not journal("ERROR in state hiding"), "no errors on the way")
+-- The scene of it, a different one each time
+player.hand, player.bag, player.x, player.y, stare = nil, true, 40.5, 30.5, nil
+check(T.Eyes.start(true) and not T.Scene.start(), "a meeting")
+npc = T.Eyes.running.npc mind = npc.body mind.fx, mind.fy = player.x, player.y
+check(until_(function() return T.Eyes.running.mode == "attack" end, 3000), "goes for somebody with empty hands")
+T.Eyes.stop() check(journal("greedy and bold: watch 0") and #T.people == 0 and not T.Quiet.on, "its line in the journal")
+T.Eyes.start(true) check(T.Eyes.running.nature == "greedy and careful", "another one") T.Eyes.stop()
+W.off, eyes, npc, nook, trapped, player.bag, player.x, player.y, player.health, P.FAR_TILES = true, nil, nil, nil, nil, nil, 0.5, 0.5, 100, 45
 -- ... and the self-test finds what is wrong
 local function broken(what)
     T.SelfTest.start()
