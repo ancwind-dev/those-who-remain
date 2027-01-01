@@ -22,7 +22,7 @@ import zombie.iso.areas.IsoBuilding;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 22;
+    public static final int API_VERSION = 23;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -208,7 +208,7 @@ public final class RemainNative {
 
     /** So many zombies on their feet are this close. */
     public static double standing(IsoPlayer body, double radius) {
-        return Sight.standing(body, radius);
+        return Sight.standing(Bodies.npc(body), body, radius);
     }
 
     /** The zombies it sees or hears itself, up to so far away: a list of { z, gap, me, speed, stands }, see Sight.noticed. */
@@ -292,6 +292,12 @@ public final class RemainNative {
     public static KahluaTable surveyNext(IsoPlayer body) {
         Npc n = Bodies.npc(body);
         return n == null || n.survey == null ? null : n.survey.next(body);
+    }
+
+    /** The way to a door outside without going through the house, see Survey.around; nil: none known. */
+    public static KahluaTable surveyAround(IsoPlayer body, IsoGridSquare to) {
+        Npc n = Bodies.npc(body);
+        return n == null || n.survey == null || to == null ? null : n.survey.around(body, to);
     }
 
     public static void surveyShut(IsoPlayer body, IsoObject door) {

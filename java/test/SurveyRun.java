@@ -169,6 +169,15 @@ public final class SurveyRun {
         house = new House(new String[] { "#######", "#a a a#", "#     #", "###3###", "#     #", "#  2  #", "#     #", "###1###", "#######", "#######" },
             new String[] { "#######", "#u u u#", "#     #", "#     #", "#     #", "#     #", "#     #", "#     #", "#######", "#######" });
         check(house.walk(0, 0, 0).equals("a"), "not from behind onto the stairs");
+        f = new House(ground()).search.nearest(0, 6, 0);
+        check(!f.path().isEmpty() && java.util.Arrays.equals(f.path().getLast(), f.goal()), "the path ends at the goal");
+        int[] before = { 0, 6, 0 };
+        boolean whole = true;
+        for (int[] s : f.path()) {
+            whole &= Math.abs(s[0] - before[0]) + Math.abs(s[1] - before[1]) == 1;
+            before = s;
+        }
+        check(whole, "step by step");
         check(new House(ground()).search.nearest(-5, 3, 0) == null, "from outside the bounds: nothing, and no error");
         System.out.println((failed == 0 ? "survey: all " : "survey: FAILED " + failed + " of ") + checks + " checks");
         if (failed > 0) System.exit(1);

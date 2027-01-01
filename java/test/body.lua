@@ -1430,7 +1430,7 @@ check(until_(function() return c.state == "looking in" end, 400) and door.open a
 check(until_(function() return c.state == "looking round" end, 900) and c.body.x > 100 and not rooms[1].seen and c.pace == "walk", "inside it looks into the corners, at a walk")
 check(until_(function() return c.order.gate and c.state == "listening at the door" end, 1500) and rooms[1].seen and not rooms[2].door.open, "before a shut door as well")
 check(ends(c) and rooms[1].seen and rooms[2].seen and rooms[3].seen and c.lastHouse.seen == 3 and c.lastHouse.missed == "" and c.lastHouse.why == "the house is clear", "all rooms seen")
-check(c.order.kind == "hold" and c.pace == "run" and journal("nobody there: kitchen") and journal("the house is clear: 3 of 3 rooms"), "and says so")
+check(c.order.kind == "hold" and c.pace == "run" and journal("looked through: kitchen") and journal("the house is clear: 3 of 3 rooms"), "and says so")
 -- A door that does not open: the rest, and what it has missed
 plan()[2].door.stuck = true
 c = sent() C.begin(c, square(105, 20, 0), "test")
@@ -1440,6 +1440,14 @@ plan() wedged, door.locked = true, true
 rooms[2].door.open = true
 c = sent(92, 14) C.begin(c, square(105, 20, 0), "test")
 check(ends(c, 9000) and journal("no door lets me in: by a window then") and c.lastHouse.seen == 3 and window.open, "in by the window: " .. tostring(c.lastHouse and c.lastHouse.why))
+-- ... or by another door, round the house and not through it
+plan() door.stuck, door.locked, rear = true, true, inner()
+rear.isLocked = function() return false end
+c = sent() C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return around ~= nil end, 3000) and c.order.gate.near == square(99, 30, 0), "on to the other door")
+check(until_(function() return c.body.x < 96 end, 400) and c.body.y > 22, "round the house")
+check(ends(c, 6000) and c.lastHouse.seen == 3 and rear.open and not window.open and not door.open, "in by the other door: " .. tostring(c.lastHouse and c.lastHouse.why))
+rear, door.stuck = nil, nil
 -- No way in at all
 plan() wedged, door.locked = true, true
 window.isBarricaded = function() return true end
@@ -1453,6 +1461,15 @@ check(until_(function() return rooms[1].seen end, 3000), "in the hall")
 local z = addZombiesInOutfit(c.body.x + 3, 21, 0):get(0)
 check(until_(function() return c.order.kind == "fight" and c.order.foe == z end, 200) and c.order.before.kind == "clear", "fights the one it finds")
 check(ends(c) and z:isDead() and c.lastHouse.seen == 3 and journal("back to the house: on with the rooms"), "then goes on with the rooms")
+-- One that beats on a door does not come by itself: it goes up to it. And it does not stand about afterwards because there is another one
+plan()
+c = sent() C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return rooms[1].seen end, 3000), "in the hall, one beats on a door")
+z = addZombiesInOutfit(c.body.x + 3.5, 21, 0):get(0) z.stuck, z.thumps, z.target = true, true, c.body
+addZombiesInOutfit(114, 30, 0):get(0).thumps = true
+local began = now
+check(until_(function() return z:isDead() end, 700) and not journal("it does not come any nearer. 0 strikes"), "it goes up to it and ends it")
+check(until_(function() return c.order.kind == "clear" end, 60) and ends(c) and c.lastHouse.seen == 3, "and goes on at once")
 -- Too many: out the way it came in by, and back later
 plan()
 c = sent() C.begin(c, square(105, 20, 0), "test")

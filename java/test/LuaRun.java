@@ -32,7 +32,7 @@ public final class LuaRun {
         var names = files.iterator();
         while (names.advance()) {
             String[] lines = String.valueOf(names.getValue()).split("\\R");
-            for (int i = Math.max(0, lines.length - 25); i < lines.length; i++) System.out.println("  | " + lines[i]);
+            for (int i = Math.max(0, lines.length - 60); i < lines.length; i++) System.out.println("  | " + lines[i]);
         }
     }
 }

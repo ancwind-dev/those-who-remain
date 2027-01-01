@@ -136,7 +136,7 @@ final class Sight {
     /**
      * The zombies the body itself knows of at this moment, for its head (Head.lua): what it sees, or hears close behind.
      * Never one behind a wall or a shut door. A list of { z, gap, me: is after this body, speed: 1 runs, 2 fast, 3 slow, stands,
-     * inside: in the same house }.
+     * inside: in the same house, thumps: busy beating on something }.
      */
     static KahluaTable noticed(Npc n, IsoPlayer body, double radius) {
         KahluaTable list = LuaManager.platform.newTable();
@@ -156,6 +156,7 @@ final class Sight {
             one.rawset("speed", (double) (z.isCrawling() ? IsoZombie.SPEED_SHAMBLER : z.speedType));
             one.rawset("stands", Down.posture(z) == Down.STANDS);
             one.rawset("inside", housemate(z, body));
+            one.rawset("thumps", z.getCurrentState() == ThumpState.instance());
             list.rawset((double) ++count, one);
         }
         return list;
@@ -263,11 +264,10 @@ final class Sight {
         return "z" + System.identityHashCode(z) % 10000;
     }
 
-    /** So many on their feet are this close, whoever they are after. */
-    static int standing(IsoPlayer body, double radius) {
-        IsoCell cell = IsoWorld.instance.currentCell;
+    /** So many on their feet are this close, whoever they are after. Not those behind a wall: it knows nothing of them. */
+    static int standing(Npc n, IsoPlayer body, double radius) {
         int found = 0;
-        if (cell != null) for (IsoZombie z : cell.getZombieList()) {
+        if (n != null) for (IsoZombie z : n.inView) {
             if (distSq(z, body) <= radius * radius && !z.isDead() && isEnemy(z, body) && Math.abs(z.getZ() - body.getZ()) < 0.5f
                 && Down.posture(z) == Down.STANDS) found++;
         }

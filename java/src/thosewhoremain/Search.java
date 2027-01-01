@@ -1,6 +1,9 @@
 package thosewhoremain;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.PriorityQueue;
 
 /** The way to the nearest square wanted, room by room, through doors and over stairs. Knows nothing of the game: Survey tells it. */
@@ -26,8 +29,8 @@ final class Search {
         double cost(int x, int y, int z);
     }
 
-    /** near, far: the two sides of the first shut door on the way, or null. */
-    record Found(int[] goal, int[] near, int[] far, double cost) {}
+    /** near, far: the two sides of the first shut door on the way, or null. path: every square of it, the goal the last. */
+    record Found(int[] goal, int[] near, int[] far, double cost, List<int[]> path) {}
 
     private record Node(int at, double cost) {}
 
@@ -45,6 +48,11 @@ final class Search {
         this.wide = wide;
         this.high = high;
         this.deep = deep;
+    }
+
+    /** The same bounds, other rules. */
+    Search with(Grid other) {
+        return new Search(other, x0, y0, z0, wide, high, deep);
     }
 
     int size() {
@@ -123,13 +131,16 @@ final class Search {
 
     private Found found(Node n) {
         int[] near = null, far = null;
+        List<int[]> path = new ArrayList<>();
         for (int at = n.at; from[at] >= 0; at = from[at]) {
             int[] b = square(at), a = square(from[at]);
+            path.add(b);
             if (a[2] == b[2] && grid.way(a[0], a[1], a[2], b[0], b[1]) == DOOR) {       // the last one found is the first on the way
                 near = a;
                 far = b;
             }
         }
-        return new Found(square(n.at), near, far, n.cost);
+        Collections.reverse(path);
+        return new Found(square(n.at), near, far, n.cost, path);
     }
 }

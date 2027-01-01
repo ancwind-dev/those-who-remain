@@ -27,12 +27,12 @@ end
 local function finish(c, why)
     W.running = nil
     local left = 0
-    for _, zombie in ipairs(c.zombies) do if not zombie:isDead() then left = left + 1 end end
+    for i = 1, #c.zombies do if not c.killed[i] and not c.zombies[i]:isDead() then left = left + 1 end end
     local r = c.npc.lastHouse
     W.last = string.format("%s; rooms seen %s, missed: %s; zombies %d, %d left alive; driven away %d times, %.0f s",
         r and r.why or "did not finish", r and string.format("%d of %d", r.seen, r.rooms) or "-", r and r.missed ~= "" and r.missed or "none", #c.zombies, left, c.fled, c.seconds)
     T.Scene.clear(c.npc)
-    for _, zombie in ipairs(c.zombies) do T.Quiet.takeAway(zombie) end
+    for i, zombie in ipairs(c.zombies) do if not c.killed[i] then T.Quiet.takeAway(zombie) end end
     T.Quiet.stop()
     say("End", string.format("%d", #c.zombies - left), string.format("%d", #c.zombies))
     T.log("=== SWEEP done, " .. why .. ": " .. W.last .. " ===")
@@ -64,7 +64,7 @@ function W.start()
         return false
     end
     npc.test, npc.wits, npc.nerve = true, true, 1
-    local c = { npc = npc, front = front, zombies = {}, seen = {}, seconds = 0, fled = 0, rooms = -1, at = getTimestampMs() }
+    local c = { npc = npc, front = front, zombies = {}, killed = {}, seen = {}, seconds = 0, fled = 0, rooms = -1, at = getTimestampMs() }
     for _, square in ipairs(RemainNative.roomPlaces(front.building, front.inside, W.APART, W.ZOMBIES)) do
         local made = addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
         if made and made:size() > 0 then
@@ -102,6 +102,8 @@ function W.tick()
     if getGameSpeed() == 0 then return end
     c.seconds = c.seconds + passed * getGameTime():getTrueMultiplier()
     T.Quiet.atMost(2)
+    -- At once: the game uses the dead ones again, and they look alive then
+    for i, zombie in ipairs(c.zombies) do c.killed[i] = c.killed[i] or zombie:isDead() end
     local npc = c.npc
     if npc.removed or not T.Scene.here(npc) then return finish(c, "the NPC is gone") end
     if npc.dead or npc.body:isDead() then

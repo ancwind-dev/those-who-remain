@@ -325,6 +325,7 @@ local function act(c, a)
     local nx, ny = c.x + dx / far * step, c.y + dy / far * step
     -- The wall of the house: the pathfinder ends the walk there
     if (nx >= 100) ~= (c.x >= 100) then
+        if rear and rear.open and c.y > 24 and c.y < 31.2 then c.x, c.y = nx, ny return end
         if not atDoor(c.y) or door.locked and not door.open and c.x < 100 then current[c] = nil return end
         door.open = true
     end
@@ -336,7 +337,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 22 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 23 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -368,7 +369,7 @@ RemainNative = {
         for _, z in ipairs(wits and zombies or {}) do
             local gap = math.sqrt((z.x - b.x) ^ 2 + (z.y - b.y) ^ 2)
             if gap <= radius and not z.hidden and not asleep and ((z.x >= 100) == (b.x >= 100) or through and door.open) then
-                table.insert(found, { z = z, gap = gap, me = z.target == b, speed = z.speed or 3, stands = not z.down and not z.falls, inside = z.x >= 100 and b.x >= 100 })
+                table.insert(found, { z = z, gap = gap, me = z.target == b, speed = z.speed or 3, stands = not z.down and not z.falls, inside = z.x >= 100 and b.x >= 100, thumps = z.thumps == true })
             end
         end
         return found
@@ -386,7 +387,9 @@ RemainNative = {
     entrances = function(b, house)
         assert(house == "house")
         if not doors then return {} end
-        return { { door = door, inside = square(100, 20, 0), outside = square(99, 20, 0), open = door.open == true, gap = math.sqrt((99.5 - b.x) ^ 2 + (20.5 - b.y) ^ 2) } }
+        local all = { { door = door, inside = square(100, 20, 0), outside = square(99, 20, 0), open = door.open == true, gap = math.sqrt((99.5 - b.x) ^ 2 + (20.5 - b.y) ^ 2) } }
+        if rear then all[2] = { door = rear, inside = square(100, 30, 0), outside = square(99, 30, 0), open = rear.open == true, gap = math.sqrt((99.5 - b.x) ^ 2 + (30.5 - b.y) ^ 2) } end
+        return all
     end,
     surveyBegin = function(b, house, again)
         assert(live[b] and house == "house" and again == true)
@@ -415,7 +418,7 @@ RemainNative = {
     surveyNext = function(b)
         b.survey.goal = nil
         for _, r in ipairs(rooms) do
-            if not r.seen and not r.skipped and not (r.door and b.survey.shut[r.door]) and not (b.x < 98 or b.x < 100 and not door.open) then
+            if not r.seen and not r.skipped and not (r.door and b.survey.shut[r.door]) and not (b.x < 98 or b.x < 100 and not door.open and not (rear and rear.open)) then
                 b.survey.goal = r
                 local shut = r.door and not r.door.open
                 return { x = r.x, y = r.y, z = 0, room = r.name, cost = 5, door = shut and r.door or nil, near = shut and square(r.near, r.y, 0) or nil, far = shut and square(r.near + 1, r.y, 0) or nil }
@@ -423,6 +426,7 @@ RemainNative = {
         end
         return nil
     end,
+    surveyAround = function(b, to) assert(to) around = b.y < 25 and to:getY() == 30 and { square(95, 24, 0), square(95, 28, 0), to } or nil return around end,
     surveyShut = function(b, d) assert(d) b.survey.shut[d] = true end, surveySkip = function(b) b.survey.goal.skipped = true end,
     surveyEnd = function(b)
         if not b.survey then return nil end

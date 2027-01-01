@@ -29,7 +29,8 @@ import zombie.iso.weather.ClimateManager;
 final class Survey implements Search.Grid {
     private static final int MOST_ROOMS = 40, MOST_SQUARES = 1500;
     /** Around the house: to a shed or another wing it goes through the garden. */
-    private static final int AROUND = 4;
+    private static final int AROUND = 6;
+    private static final int STRETCH = 4;
     private static final double OUTSIDE = 3;
     private static final double DARK_TILES = 2.5, LIGHT_TILES = 12, FELT_TILES = 1.5;
     /** Half of the day's light comes in by the windows: as little as that is enough to see by. */
@@ -163,6 +164,57 @@ final class Survey implements Search.Grid {
     @Override
     public double cost(int x, int y, int z) {
         return state[search.at(x, y, z)] == 0 ? OUTSIDE : 1;
+    }
+
+    /** The garden without the house: low fences and gates count as open, the doors of the house do not. */
+    private final class Garden implements Search.Grid {
+        private final IsoGridSquare to;
+
+        Garden(IsoGridSquare to) {
+            this.to = to;
+        }
+
+        @Override public boolean stands(int x, int y, int z) {
+            int at = search.at(x, y, z);
+            return at >= 0 && state[at] == 0 && Survey.this.stands(x, y, z);
+        }
+
+        @Override public int way(int x, int y, int z, int tx, int ty) {
+            if (Survey.this.way(x, y, z, tx, ty) != Search.WALL) return Search.FREE;
+            IsoGridSquare a = get(x, y, z), b = get(tx, ty, z);
+            return a != null && b != null && a.isHoppableTo(b) && !a.isWallTo(b) ? Search.FREE : Search.WALL;
+        }
+
+        @Override public int stairs(int x, int y, int z) {
+            return 0;
+        }
+
+        @Override public boolean wanted(int x, int y, int z) {
+            return x == to.getX() && y == to.getY() && z == to.getZ();
+        }
+
+        @Override public double cost(int x, int y, int z) {
+            return 1;
+        }
+    }
+
+    /**
+     * The way round the house to another door, in short stretches: a list of squares, or nil. The game takes a locked door for
+     * a way and leads straight through the house (seen in 0.9.0: no step towards the other two doors).
+     */
+    KahluaTable around(IsoPlayer body, IsoGridSquare to) {
+        IsoGridSquare here = body.getCurrentSquare();
+        if (here == null) return null;
+        Search.Found f = search.with(new Garden(to)).nearest(here.getX(), here.getY(), here.getZ());
+        if (f == null) return null;
+        KahluaTable list = LuaManager.platform.newTable();
+        int count = 0, last = f.path().size() - 1;
+        for (int i = 0; i <= last; i++) {
+            if (i != last && (i % STRETCH != STRETCH - 1 || last - i < 2)) continue;
+            int[] s = f.path().get(i);
+            list.rawset((double) ++count, get(s[0], s[1], s[2]));
+        }
+        return list;
     }
 
     // ----- looking -----

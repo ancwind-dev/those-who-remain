@@ -442,7 +442,8 @@ local function obey(npc, now)
         if result == "over" then
             P.setPace(npc, order.pace)
             if T.Head.next(npc, now) then return end
-            if order.wary and T.Shelter.lingers(npc, now, now) then
+            -- In a house it goes through it has to meet them anyway
+            if order.wary and not (order.before and order.before.kind == "clear") and T.Shelter.lingers(npc, now, now) then
                 T.log("I still hear them: I wait in here before I go on", npc)
                 setOrder(npc, { kind = "hold", after = order.before, backAt = now + T.Head.CALM_MS, lingers = now })
             else
@@ -562,7 +563,7 @@ local function obey(npc, now)
             .. (body:getClimbingFailChanceInt() < 1 and ", and too weak for tall fences" or ""))
         return
     end
-    setState(npc, npc.pace == "walk" and "walking" or "running", string.format("the goal is %.1f tiles away", distance(body, order.x + 0.5, order.y + 0.5)))
+    setState(npc, npc.pace == "walk" and "walking" or npc.pace == "sneak" and "sneaking" or "running", string.format("the goal is %.1f tiles away", distance(body, order.x + 0.5, order.y + 0.5)))
     walk(npc, goal)
 end
 

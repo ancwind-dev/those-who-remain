@@ -106,7 +106,7 @@ local function notice(npc, now)
             k = { z = seen.z }
             table.insert(known, k)
         end
-        k.at, k.x, k.y, k.speed, k.stands = now, seen.z:getX(), seen.z:getY(), seen.speed, seen.stands
+        k.at, k.x, k.y, k.speed, k.stands, k.thumps = now, seen.z:getX(), seen.z:getY(), seen.speed, seen.stands, seen.thumps
         k.inside = seen.inside and seen.stands and seen.gap < H.INTRUDER
         if seen.me then k.me, k.awayAt = true, nil else k.awayAt = k.awayAt or now end
     end
@@ -256,6 +256,8 @@ function H.awaits(npc, now, gap, stands)
     if not stands then return nil end
     -- In the same house and it has not noticed yet: no waiting for that
     if k and k.inside and now - k.at < H.WANTS and (not k.me or k.awayAt) then return nil end
+    -- Busy beating on something, and nothing in between: it will not come, now is the time
+    if k and k.thumps and now - k.at < H.WANTS and RemainNative.clearWay(npc.body, o.foe) then return nil end
     if not o.waitAt or gap < o.waitGap - 0.5 then o.waitAt, o.waitGap = now, gap end
     if now - o.waitAt <= H.LETS_COME then return true end
     if k then k.ignored = now + H.IGNORE end

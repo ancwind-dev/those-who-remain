@@ -30,6 +30,7 @@ local C = {
     AWAIT_AGAIN_MS = 10000, -- ... and then goes on for so long at least
     SNEAK_MS = 15000,       -- so long after it has heard something it treads softly
     BREATH_MS = 20000,      -- to get its breath back before a door
+    PASSED = 1.3,           -- tiles: on the way round the house this near to a stretch's end is there
     NEAR = 12,              -- tiles before the house it slows down to a walk
     MOST_BLOCKED = 8,       -- places it does not get to
     MOST_OUT = 3,           -- times back into the house from outside
@@ -127,7 +128,10 @@ local function door(npc, o, g, now)
     end
     if not at(body, g.near) then
         if g.at then g.at = nil end
-        aim(npc, o, g.near)
+        -- The game would lead it through the house, by the locked door it has just tried
+        if g.front and g.route == nil then g.route = RemainNative.surveyAround(body, g.near) or false end
+        while g.route and g.route[1] and gapTo(body, g.route[1]) < C.PASSED do table.remove(g.route, 1) end
+        aim(npc, o, g.route and g.route[1] or g.near)
         return "far"
     end
     if not g.at then
@@ -135,7 +139,9 @@ local function door(npc, o, g, now)
         g.at, g.tries = now, 0
     end
     face(npc, g.far)
-    if now - g.at < (g.front and C.FRONT_MS or C.INNER_MS) then return "listening at the door" end
+    -- Once is enough for a door that stands open since
+    if now - g.at < (not g.front and C.INNER_MS or o.listened and g.door:IsOpen() and 0 or C.FRONT_MS) then return "listening at the door" end
+    o.listened = o.listened or g.front
     if not g.heard then
         g.heard = RemainNative.heard(body, C.HEAR_TILES)
         if g.heard > 0 then T.log(string.format("at the door at %s: I hear %d of them", where(g.near), g.heard), npc) end
@@ -279,7 +285,7 @@ function STAGES.rooms(npc, o, now)
             return nil
         end
         o.look = look
-        if look.done ~= "" then T.log(string.format("nobody there: %s. %d rooms left", look.done, look.rooms), npc) end
+        if look.done ~= "" then T.log(string.format("looked through: %s. %d rooms left", look.done, look.rooms), npc) end
         if look.left == 0 then
             over(npc, o, "the house is clear")
             return nil
