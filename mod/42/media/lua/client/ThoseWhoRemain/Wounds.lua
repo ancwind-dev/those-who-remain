@@ -14,6 +14,7 @@ local N = {
     QUIT_MOST = 75,         -- ... but not above this
     FINISH = 0.6,           -- with the foe on the ground it goes on down to this part of it
     SAFE = 15,              -- tiles: it takes the time for it with nobody in sight this near ...
+    SAFE_GUN = 36,          -- ... this near with a gun in the hands ...
     SAFE_CALM = 6,          -- ... or this near, for one it wants nothing of ...
     GONE_MS = 2500,         -- ... and nobody it has seen or heard a moment ago so near that they would be here before it is done:
     THEIRS = 4.5,           -- tiles a second, running ...
@@ -131,12 +132,17 @@ local function safe(npc, now)
     local reach = ((binding and left(binding) or N.TIME / 48) + N.MARGIN) * N.THEIRS
     if npc.threat and #npc.threat.list > 0 then return false end
     for _, t in ipairs(npc.traces or {}) do
-        local calm = npc.will and npc.will.who == t.who and npc.will.mode == "watch" and npc.will.why ~= "nowhere"
+        local calm = npc.will and npc.will.who == t.who and npc.will.mode == "watch" and npc.will.why ~= "nowhere" and npc.will.why ~= "far"
         local armed = t.sees and t.g and (t.g.arms == "gun" or t.g.arms == "gun away")
-        local near = calm and N.SAFE_CALM or t.sees and (armed or not binding) and math.max(reach, N.SAFE) or reach
+        local near = calm and N.SAFE_CALM or t.sees and t.g and t.g.arms == "gun" and N.SAFE_GUN or t.sees and (armed or not binding) and math.max(reach, N.SAFE) or reach
         if t.at and t.how ~= "glimpse" and (t.sees or now - t.at < N.GONE_MS) and T.People.distance(npc.body, t.x, t.y) < near then return false end
     end
     return true
+end
+
+-- At a bandage, and there is time to finish it? Or just done with it
+function N.finishing(npc, now)
+    return npc.action ~= nil and npc.action.binds == true and (not T.People.busy(npc) or safe(npc, now))
 end
 
 local function ended(npc, now)

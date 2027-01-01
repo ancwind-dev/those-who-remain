@@ -61,10 +61,15 @@ local W = {
     -- Getting away
     AWAY = 24,              -- tiles
     SPRINT = 6,
+    FAR = 18,               -- somebody it fears, in sight: no reason to run from this far on, it has time for a bandage ...
+    FAR_GUN = 36,           -- ... and from a gun in the hands
+    SLIPPED = 3,            -- tiles: where it has slipped off a fence it does not try the same way again ...
+    SAME_WAY = 0.5,         -- ... nor nearly the same: the cosine
     GONE_MS = 5000,
     COMING = 12,            -- tiles: it hears them so near to where it has run: on, before they are here
     CAUGHT = 1.8,           -- tiles ...
     CAUGHT_MS = 1500,       -- ... for so long: running does not help
+    OPEN_MS = 30000,        -- there was nothing to hide behind: far enough away it does not look for it again so soon
     NOWHERE_MS = 10000,     -- there was no way out: it does not try again so soon
     REST_MS = 30000,        -- before it goes on with what it was doing
     -- Somebody it wants nothing of
@@ -157,6 +162,15 @@ local function finishes(npc, t)
     return t.g ~= nil and t.g.lies and t.odds >= W.EVEN and not T.Wounds.enough(npc, T.Wounds.FINISH)
 end
 
+-- So far away that they are no danger yet. In 0.7.1 it dropped five bandages because of somebody crouching 25 tiles away
+local function far(t) return t.g ~= nil and t.gap > (t.g.arms == "gun" and W.FAR_GUN or W.FAR) end
+
+-- Somebody it fears: out of their way, unless they are that far and there is nothing better to do than to keep an eye on them
+local function shuns(t, away, why, now, bleeds)
+    if far(t) and (away == "leave" or bleeds or t.openAt and now - t.openAt < W.OPEN_MS) then return "watch", "far" end
+    return away, why
+end
+
 -- mode, reason. The reasons are keys: for the journal as they are, for the window and the scene translated
 function W.judge(npc, t, now)
     local g, met = t.g, meets(t, now)
@@ -168,15 +182,18 @@ function W.judge(npc, t, now)
     local away = (met or t.meeting > 0 or t.gap < W.WARN) and "leave" or "hide"
     if away == "leave" and t.nowhereAt and now - t.nowhereAt < W.NOWHERE_MS then return "watch", "nowhere" end
     local m = T.Memory.of(npc, t.who)
-    if T.Wounds.enough(npc) and (wants >= W.WANTS or m and m.grudge or t.gap < W.WARN * 2) and not finishes(npc, t) then return away, "wounded" end
+    if T.Wounds.enough(npc) and (wants >= W.WANTS or m and m.grudge or t.gap < W.WARN * 2) and not finishes(npc, t) then
+        -- Hidden it can see to its wounds as well, but those that bleed do not wait for that
+        return shuns(t, away, "wounded", now, T.Wounds.bleeding(npc) > 0)
+    end
     if m and m.grudge then
         if odds >= W.GRUDGE then return "attack", "grudge" end
-        return away, "beaten"
+        return shuns(t, away, "beaten", now)
     end
     if odds < W.WEAK then
         -- Somebody who is down or has zombies at them is not that strong
         if wants >= W.WANTS and (g.lies or g.busy > 0) and odds >= W.WEAK / 2 and t.gap <= W.BACK_TILES then return "attack", moment(t) end
-        return away, (g.arms == "gun" or g.arms == "gun away") and "armed" or "stronger"
+        return shuns(t, away, (g.arms == "gun" or g.arms == "gun away") and "armed" or "stronger", now)
     end
     if g.aims and g.faces > W.MEETS and t.gap < W.OPENLY then
         if odds >= W.EVEN then return "attack", "threat" end
@@ -333,6 +350,8 @@ function W.step(npc, now)
         return
     end
     local mode, why = W.judge(npc, t, now)
+    -- A bandage that will be on before they are here is finished first
+    if mode ~= "attack" and mode ~= "watch" and why ~= "threat" and T.Wounds.finishing(npc, now) then return end
     local w = npc.will
     if w and w.who == t.who and w.mode == mode and (w.why == why or mode ~= "watch") then return end
     if w and w.who == t.who and mode ~= "attack" and mode ~= "leave" and why ~= "warns" and now - w.at < W.STAYS_MS then return end
@@ -346,6 +365,14 @@ end
 
 ----- the ways -----
 
+-- Would it have to get over the fence again that it has just slipped off?
+local function behindFence(body, o, place)
+    local s = o.slip
+    if not s or T.People.distance(body, s.x, s.y) > W.SLIPPED then return false end
+    local dx, dy = place.x + 0.5 - s.x, place.y + 0.5 - s.y
+    return dx * s.dx + dy * s.dy > W.SAME_WAY * math.sqrt(dx * dx + dy * dy)
+end
+
 -- The best place for it, but for those it did not get to; false: there is none
 local function choose(npc, o, kind)
     local t = o.t
@@ -353,6 +380,7 @@ local function choose(npc, o, kind)
     for _, place in ipairs(RemainNative.places(npc.body, kind, t.x, t.y, t.z, g.fx, g.fy)) do
         local bad = false
         for _, b in ipairs(o.bad or {}) do bad = bad or math.abs(b.x - place.x) + math.abs(b.y - place.y) < 3 end
+        bad = bad or behindFence(npc.body, o, place)
         if not bad then
             o.x, o.y, o.z, o.there = place.x, place.y, place.z, nil
             o.forX, o.forY, o.goalAt = t.x, t.y, nil
@@ -383,7 +411,13 @@ local function walks(npc, o, now)
         o.bad = o.bad or {}
         table.insert(o.bad, { x = o.x, y = o.y })
         o.fails = o.fails + 1
-        T.note(npc, string.format("no getting to %d,%d", o.x, o.y))
+        if npc.slipped then
+            local dx, dy = o.x + 0.5 - body:getX(), o.y + 0.5 - body:getY()
+            local way = math.max(0.1, math.sqrt(dx * dx + dy * dy))
+            o.slip = { x = body:getX(), y = body:getY(), dx = dx / way, dy = dy / way }
+            npc.slipped = nil
+        end
+        T.note(npc, string.format("no getting to %d,%d%s", o.x, o.y, o.slip and ": not over this fence" or ""))
         P.halt(npc)
         o.x = nil
         return "failed"
@@ -454,6 +488,8 @@ function WAYS.hide(npc, o, t, now)
         T.note(npc, "I can be seen here")
     end
     if not o.x and (o.found >= W.FOUND or o.fails >= W.FAILS or not choose(npc, o, "hide")) then
+        t.openAt = now
+        if far(t) then return done(npc, "there is nowhere to hide from them, but they are far enough away") end
         T.log("there is nowhere to hide from them: away", npc)
         npc.will.mode, npc.will.why, npc.will.at = "leave", "nowhere", now
         o.mode, o.fails, o.bad, o.there = "leave", 0, nil, nil
@@ -490,7 +526,10 @@ function WAYS.leave(npc, o, t, now)
     end
     if o.fails < W.FAILS and (not o.x or o.there) then
         o.x = nil
-        choose(npc, o, "leave")
+        if not choose(npc, o, "leave") and o.slip then
+            o.slip = nil        -- there is only the way over the fence
+            choose(npc, o, "leave")
+        end
     end
     if not o.x then
         t.nowhereAt = now

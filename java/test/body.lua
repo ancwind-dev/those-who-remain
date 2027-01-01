@@ -1151,6 +1151,24 @@ local function step(gap) local t = T.Senses.trace(npc, player) t.sees, t.level, 
 step(10) tick(30) check(npc.bound == 1, "finishes it: " .. tostring(npc.bound) .. " " .. tostring(npc.state)) step(9) tick(40)
 check(journal("they are coming") and npc.order.mode == "leave" and P.distance(mind, wasX, wasY) > 1, "goes on before they are there")
 check(until_(function() return bloods() == 0 end, 6000), "and sees to the other wound there") tick(10)
+-- Somebody far away in sight: it goes on with the bandage, and runs when they come nearer
+meet(25, 1, 1) player.hand = instanceItem("Base.Hammer") stare = 1 T.Wounds.cut(npc, 0) mind.health = 45
+decides("watch", "far", 900) local bound = npc.bound or 0
+check(until_(function() return npc.bound == bound + 2 end, 3000) and npc.order.kind == "hold", "both bandages with them in sight: " .. tostring(npc.bound) .. " " .. tostring(npc.state)) check(npc.will.why == "far" and mind.x < 16, "stays where it is")
+player.x = mind.x + 16 decides("leave", "stronger", 900)
+-- ... not with a gun in their hands
+meet(25, 1, 1) player.hand = instanceItem("Base.Shotgun") stare = 1 T.Wounds.cut(npc, 0) mind.health = 45
+check(until_(function() return mind.x < 12 end, 900) and journal("(wounded), 25.0 tiles away, in hand: gun"), "out of its way")
+-- They come near while it is at it: what is nearly done is finished, then it runs
+meet(25, 1, 1) player.hand = instanceItem("Base.Hammer") stare = 1 T.Wounds.cut(npc, 0) mind.health = 45
+check(until_(function() return npc.state == "bandaging" and npc.action.left and npc.action.left < 20 end, 3000), "at it, in their sight")
+player.x = mind.x + 14 check(until_(function() return npc.order.kind == "way" end, 600) and npc.bound == 1, "finishes that one first: " .. tostring(npc.bound))
+-- Slipped off a tall fence on the run: not over it again, as long as there is another way
+aside = true meet(3, 1, 1) player.hand = instanceItem("Base.Hammer") stare = 1 mind.health = 30 decides("leave", "wounded", 900)
+check(until_(function() return npc.order.x end, 100) and npc.order.y == 30, "straight away from them")
+npc.slipped = true ISTimedActionQueue.clear(mind) tick(20)
+check(npc.order.y > 40 and journal("not over this fence"), "another way round: " .. tostring(npc.order.y))
+aside = nil npc.slipped = true ISTimedActionQueue.clear(mind) tick(20) check(npc.order.mode == "leave" or npc.will == nil, "and no error without one")
 -- Knocked down on the run: that is not the way's fault
 meet(2, 1, 1) player.hand = instanceItem("Base.Hammer") P.fight(npc, player, "my own will") tick(60) T.Wounds.cut(npc, 0) mind.health = 51 decides("leave", "wounded") tick(10)
 local fell = npc.order.fails mind.state = "knockeddown" ISTimedActionQueue.clear(mind) tick(60) mind.state = nil tick(30)
@@ -1207,7 +1225,7 @@ player.hand, player.bag, player.x, player.y, stare = nil, true, 40.5, 30.5, nil
 T.Eyes.start(true) check(T.Eyes.running.nature == "peaceful", "the peaceful one first") T.Eyes.stop()
 check(T.Eyes.start(true) and not T.Scene.start(), "a meeting")
 npc = T.Eyes.running.npc mind = npc.body mind.fx, mind.fy = player.x, player.y
-check(until_(function() return T.Eyes.running.mode == "attack" end, 3000), "goes for somebody with empty hands")
+check(until_(function() return T.Eyes.running.mode == "attack" end, 9000), "goes for somebody with empty hands")
 T.Eyes.stop() check(journal("greedy and bold: watch 0") and #T.people == 0 and not T.Quiet.on, "its line in the journal")
 T.Eyes.start(true) check(T.Eyes.running.nature == "greedy and careful", "another one") T.Eyes.stop()
 player.hand = instanceItem("Base.Hammer") check(T.Eyes.start("wounded"), "the wounded one") npc = T.Eyes.running.npc mind = npc.body

@@ -402,7 +402,9 @@ RemainNative = {
         if kind == "hide" then return nook and { { x = math.floor(nook.x), y = math.floor(nook.y), z = 0, unseen = true } } or {} end
         if kind == "leave" and trapped then return {} end
         local far = kind == "follow" and 10 or gap + 15
-        return { { x = math.floor(x + dx / gap * far), y = math.floor(y + dy / gap * far), z = 0, unseen = false } }
+        local list = { { x = math.floor(x + dx / gap * far), y = math.floor(y + dy / gap * far), z = 0, unseen = false } }
+        if kind == "leave" and aside then list[2] = { x = math.floor(b.x), y = math.floor(b.y + 20), z = 0, unseen = false } end
+        return list
     end,
     hears = function(b, x, y, z, radius) return math.max(0, 1 - ((x + 0.5 - b.x) ^ 2 + (y + 0.5 - b.y) ^ 2) / radius ^ 2) end,
     sound = function(b) return noise end, lookout = function(b) lookouts = (lookouts or 0) + 1 return { x = b.x + 5, y = b.y } end,
