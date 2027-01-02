@@ -45,7 +45,7 @@ function square(x, y, z)
         local room = x >= 100 and (y == 30 and x == 100 and huts and hut or house) or nil
         squares[key] = { getX = function() return x end, getY = function() return y end, getZ = function() return z end,
             hasGridPower = function() return not powerless end, isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end, getIsoDoor = function(s) return s.door end,
-            getBuilding = function() return room and (z < 0 and "cellar" or "house") or nil end, getDeadBody = function(s) return s.corpse end,
+            getBuilding = function() return room and (z < 0 and "cellar" or "house") or nil end, getDeadBody = function(s) return s.corpse end, getStaticMovingObjects = function(s) return s:getDeadBodys() end,
             removeCorpse = function(s) s.corpse = nil end, lying = {}, getWorldObjects = function(s) return list(s.lying) end,
             getDeadBodys = function(s) return list(s.corpse and { s.corpse } or {}) end, isBlockedTo = function(_, other) return (other:getX() >= 100) ~= (x >= 100) end,
             AddWorldInventoryItem = function(s, item)
@@ -216,9 +216,9 @@ function box(things)
         getParent = function(s) return s.parent end, getContainerPosition = function() return nil end, getOpenSound = function() return "open" end, getCloseSound = function() return "close" end, things = things, AddItem = function(s, item) if type(item) == "string" then item = instanceItem(item) end item.box = s table.insert(things, item) return item end,
         Remove = function(_, item) for i = #things, 1, -1 do if things[i] == item then table.remove(things, i) item.box = nil end end end,
         contains = function(_, item) return item.box == b end, getItems = function() return list(things) end, isInCharacterInventory = function(_, c) return c:getInventory() == b end,
-        getItemCountRecurse = function(_, key) local n = 0 for _, i in ipairs(things) do if "Base." .. i.kind == key then n = n + 1 end end return n end,
+        getItemCountRecurse = function(s, key) return s:getAllEvalRecurse(function(i) return "Base." .. i.kind == key end):size() end,
         hasRoomFor = function() return not full end, getCapacityWeight = function() return 6 end, getMaxWeight = function() return 12 end,
-        getAllEvalRecurse = function(_, f) local found = {} for _, item in ipairs(things) do if f(item) then table.insert(found, item) end end return list(found) end }
+        getAllEvalRecurse = function(_, f) local found = {} local function into(all) for _, item in ipairs(all) do if f(item) then table.insert(found, item) end if item:getInventory() then into(item:getInventory().things) end end end into(things) return list(found) end }
     for _, item in ipairs(things) do item.box = b end
     return b
 end
@@ -375,7 +375,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 26 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 27 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -552,6 +552,33 @@ RemainNative = {
     hears = function(b, x, y, z, radius) return math.max(0, 1 - ((x + 0.5 - b.x) ^ 2 + (y + 0.5 - b.y) ^ 2) / radius ^ 2) end,
     sound = function(b) return noise end, lookout = function(b) lookouts = (lookouts or 0) + 1 return { x = b.x + 5, y = b.y } end,
     hideouts = function(b) assert(b.x >= 100, "hides outside") return { square(108, 24, 0), square(104, 28, 0) } end,
+    -- Their dead: near or in front of it; on this side of the wall
+    dead = function(b, radius)
+        local found = {}
+        for _, s in pairs(squares) do
+            local d = s.corpse
+            if d and d.around then
+                local dx, dy = s.getX() + 0.5 - b.x, s.getY() + 0.5 - b.y
+                local gap = math.sqrt(dx * dx + dy * dy)
+                if gap <= radius and (s.getX() >= 100) == (b.x >= 100) and (gap < 2.5 or not b.fx or dx * (b.fx - b.x) + dy * (b.fy - b.y) > 0) then
+                    local shown = {}
+                    for _, item in ipairs(d.around) do if item.box == d:getContainer() then table.insert(shown, item) end end
+                    table.insert(found, { dead = d, box = d:getContainer(), x = s.getX() + 0.5, y = s.getY() + 0.5, z = s.getZ(), gap = gap, stand = square(s.getX() - 1, s.getY(), s.getZ()), human = not d:isZombie(),
+                        name = d:isZombie() and "a zombie" or "Bob Roe", room = "open", shown = shown })
+                end
+            end
+        end
+        return found
+    end,
+    litter = function(b, x, y, radius)
+        local found = {}
+        for _, s in pairs(squares) do
+            if #s.lying > 0 and math.sqrt((s.getX() + 0.5 - x) ^ 2 + (s.getY() + 0.5 - y) ^ 2) <= radius then
+                for _, w in ipairs(s.lying) do table.insert(found, { item = w.getItem(), x = s.getX() + 0.5, y = s.getY() + 0.5, z = s.getZ(), stand = s, room = "open" }) end
+            end
+        end
+        return found
+    end,
     heard = function(b, radius)
         local n = 0
         for _, z in ipairs(zombies) do if z.thumps and (z.x - b.x) ^ 2 + (z.y - b.y) ^ 2 < radius * radius then n = n + 1 end end
@@ -614,14 +641,28 @@ function addZombiesInOutfit(x, y, z)
         getCurrentSquare = function(s) return square(math.floor(s.x), math.floor(s.y), z) end,
         getTarget = function(s) return s.target end, isUseless = function(s) return asleep == true or s.useless == true end, setUseless = function(s, on) s.useless = on end, isDead = function(s) return s.health <= 0 end,
         removeFromWorld = function(s) for i = #zombies, 1, -1 do if zombies[i] == s then table.remove(zombies, i) end end end, removeFromSquare = function() end,
+        attached = {}, clearAttachedItems = function(s) s.attached = {} end, setAttachedItem = function(s, place, item) assert(place and item) s.attached[place] = item end,
+        Kill = function(s)
+            s.health, s.things = 0, {}
+            for _, item in pairs(s.attached) do table.insert(s.things, item) end
+            s:removeFromWorld()
+            s:getCurrentSquare().corpse = corpse(s)
+        end,
         faceThisObject = function(s) s.faces = true end, doSprinter = function(s) s.speed = 1 end, doShambler = function(s) s.speed = 3 end }
     table.insert(zombies, zombie)
     return list({ zombie })
 end
 
 function corpse(b)
-    local held, at = box(b.things), square(math.floor(b.x), math.floor(b.y), b.z)
-    return { getContainer = function() return held end, getSquare = function(s) return at.corpse == s and at or nil end }
+    local held, at = box(b.things), square(math.floor(b.x), math.floor(b.y), b:getZ())
+    local data, around, zombie = {}, {}, b.class == "IsoZombie"
+    for _, item in ipairs(b.worn or {}) do if item.class == "InventoryContainer" then table.insert(around, item) end end
+    for _, item in pairs(b.attached or {}) do table.insert(around, item) end
+    local d = { class = "IsoDeadBody", around = around, isZombie = function() return zombie end, getModData = function() return data end, getX = function() return b.x end, getY = function() return b.y end,
+        getContainer = function() return held end, getSquare = function(s) return at.corpse == s and at or nil end, getStaticMovingObjectIndex = function(s) return at.corpse == s and 0 or -1 end }
+    held.explored, held.parent = not zombie, d
+    if drops and b.hand and not zombie then held:Remove(b.hand) at:AddWorldInventoryItem(b.hand) end
+    return d
 end
 
 -- A blow: 30 ticks, it lands in the middle, and then the arms rest

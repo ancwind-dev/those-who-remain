@@ -515,6 +515,7 @@ function F.step(npc, now, halt)
     if foe:isDead() then
         T.log("won: " .. o.name .. " is dead. " .. F.score(npc, o, now), npc)
         T.Memory.forget(npc, foe)
+        if not instanceof(foe, "IsoZombie") then T.Remains.won(npc, foe) end
         return "over"
     end
     local there = foe:getCurrentSquare()

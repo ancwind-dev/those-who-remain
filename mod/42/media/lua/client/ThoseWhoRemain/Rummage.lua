@@ -73,8 +73,8 @@ local function finish(c, why)
     T.Journal.flush()
 end
 
--- Nothing of use on it but a poor knife
-local function strip(npc)
+-- Nothing of use on it but this weapon
+function R.strip(npc, weapon)
     local body, mine, gone = npc.body, npc.body:getInventory(), {}
     RemainNative.equip(body, nil, false)
     local worn = {}
@@ -87,9 +87,10 @@ local function strip(npc)
         body:removeAttachedItem(item)
         mine:Remove(item)
     end
-    local knife = mine:AddItem(R.KNIFE)
-    RemainNative.equip(body, knife, false)
+    local held = mine:AddItem(weapon)
+    RemainNative.equip(body, held, held:isTwoHandWeapon())
     npc.arms, npc.guns = nil, nil
+    return held
 end
 
 -- Each where it is most likely: in the cupboard anybody would try first
@@ -146,7 +147,7 @@ function R.start(manner)
     end
     npc.test, npc.wits, npc.loots, npc.nerve, npc.manner = true, true, true, 1, manner
     if manner == "alarm" then npc.nerve, npc.manner = R.NERVES[ZombRand(#R.NERVES) + 1], "calm" end
-    strip(npc)
+    R.strip(npc, R.KNIFE)
     T.Quiet.seat(player, front, R.WATCH)
     R.running = { npc = npc, front = front, manner = manner, hidden = {}, seconds = 0, rooms = -1, at = getTimestampMs() }
     T.log(string.format("rummage: the door at %d,%d, %d rooms", front.outside:getX(), front.outside:getY(), front.rooms), npc)

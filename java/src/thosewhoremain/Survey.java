@@ -38,7 +38,8 @@ final class Survey implements Search.Grid {
     private static final double OUTSIDE = 3;
     private static final double DARK_TILES = 2.5, LIGHT_TILES = 12, FELT_TILES = 1.5;
     /** Half of the day's light comes in by the windows: as little as that is enough to see by. */
-    private static final double INDOORS = 0.5, ENOUGH = 0.6;
+    static final double INDOORS = 0.5;
+    private static final double ENOUGH = 0.6;
     /** One place it does not get to stands for those next to it. */
     private static final double SKIP_TILES = 3;
     private static final byte UNSEEN = 1, SEEN = 2, SKIPPED = 3;
@@ -387,16 +388,21 @@ final class Survey implements Search.Grid {
             if (at < 0 || state[at] == 0 || !every && state[at] != SEEN || stairs(x, y, s.getZ()) != 0) continue;
             IsoGridSquare a = get(x, y, s.getZ());
             if (a == null || !a.isFree(false)) continue;
-            if (a != s && (a.isWallTo(s) || a.isWindowTo(s) || a.getWindowTo(s) != null || a.getDoorTo(s) != null)) continue;
+            if (!touches(a, s)) continue;
             if (best == null || gap(a, body) < gap(best, body)) best = a;
         }
         return best;
     }
 
+    /** From here the hands get there: no wall, window or door in between. */
+    static boolean touches(IsoGridSquare a, IsoGridSquare s) {
+        return a == s || !a.isWallTo(s) && !a.isWindowTo(s) && a.getWindowTo(s) == null && a.getDoorTo(s) == null;
+    }
+
     // ----- looking -----
 
     /** How far it makes out what is on this square. */
-    private static double reach(IsoGridSquare s, double day) {
+    static double reach(IsoGridSquare s, double day) {
         ColorInfo info = s.getLightInfo(0);
         double light = Math.max(day * INDOORS, info == null ? 0 : Math.max(info.r, Math.max(info.g, info.b)));
         return DARK_TILES + (LIGHT_TILES - DARK_TILES) * Math.min(1, light / ENOUGH);

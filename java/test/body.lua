@@ -15,7 +15,7 @@ local function restart()
     fire("OnSave") fire("OnMainMenuEnter") current, live = {}, {} fire("OnGameStart") tick(2)
 end
 
-T.Will.off = true                      -- until it is about that
+T.Will.off, T.Remains.off = true, true  -- until it is about that
 T.Wardrobe.only = "wanderer"          -- until it is about the others
 T.Look.SIDEARM, T.Look.GUN = 0, 0      -- one weapon each, until it is about the second
 -- All that NPCs are ever doing here is to have words in the window
@@ -1906,6 +1906,85 @@ for _, manner in ipairs(L.MANNERS) do
 end
 furnish() T.Rummage.start("calm") tick(300) T.Rummage.stop() check(not T.Rummage.running and not T.Rummage.verdict and journal("RUMMAGE done, stopped"), "can be stopped")
 cupboards = {} plan() T.Rummage.start("calm") check(until_(function() return not T.Rummage.running end, 1000) and journal("there are no cupboards in this house") and T.Rummage.verdict == "look", "a house without cupboards")
+furnish()
+-- The dead. Somebody with these things on him lies there
+local R = T.Remains
+R.off = nil
+local function falls(x, y, class, worn, ...)
+    local b = newBody(x, y, 0) b.class = class or "IsoPlayer"
+    for _, name in ipairs({ ... }) do b:getInventory():AddItem(name) end
+    if worn then b.worn[1] = b:getInventory():AddItem(worn) end
+    square(x, y, 0).corpse = corpse(b)
+    return square(x, y, 0).corpse, b
+end
+local function holdsOf(dead) local all = "" for _, item in ipairs(dead:getContainer().things) do all = all .. item.kind .. " " end return all end
+local function grounds() for _, s in pairs(squares) do s.corpse, s.lying = nil, {} end zombies, blind = {}, true for i = #T.people, 1, -1 do P.remove(T.people[i], "test") end end
+local function stander(x, y)
+    grounds() plan() local one = looter("calm") one.goesAt = math.huge
+    one.body.x, one.body.y = x + 0.5, y + 0.5 P.hold(one) one.body.fx, one.body.fy = x + 10, y + 0.5
+    return one
+end
+-- A stranger: for what it lacks, once, and the rest stays
+c = stander(70, 20)
+local one = falls(76, 20, nil, nil, "Base.Crisps", "Base.Bandage", "Base.Nail", "Base.Fork")
+check(until_(function() return c.order.kind == "strip" end, 300) and journal("a dead body, and I lack something: weapon"), "goes to a dead body")
+w = T.DebugWindow check(c.order.before == nil and c.order.dead.name == "Bob Roe", "nothing to go on with")
+check(until_(function() return c.order.kind == "hold" end, 3000) and has(c, "Crisps") == 1 and has(c, "Bandage") == 1 and journal("took Crisps from the body of Bob Roe in the open, food"), "takes what it lacks")
+check(holdsOf(one) == "Nail Fork " and R.searched(c, one) and journal("done with the body of Bob Roe, nothing more of use: took "), "and no more: " .. holdsOf(one))
+check(until_(function() return not c.turns end, 1000), "looks round for others") tick(600) check(c.order.kind == "hold" and c.lastStrip.why == "nothing more of use", "once is enough")
+-- Nothing lacking, or somebody about: it is left alone
+c = stander(70, 20) falls(76, 20, nil, nil, "Base.Crisps")
+for _, name in ipairs({ "Crowbar", "HuntingKnife", "Bandage", "Bandage", "Bandage", "Crisps", "Crisps", "Crisps" }) do c.body:getInventory():AddItem("Base." .. name) end
+RemainNative.putOn(c.body, c.body:getInventory():AddItem("Base.Bag_Schoolbag")) c.past = nil
+for _, item in ipairs(c.body.things) do if item.kind == "Crowbar" then RemainNative.equip(c.body, item) end end
+tick(900) check(c.order.kind == "hold" and not c.lastStrip, "lacks nothing")
+c = stander(70, 20) falls(76, 20, nil, nil, "Base.Crisps") local noisy = addZombiesInOutfit(75, 26, 0):get(0) noisy.thumps, noisy.useless, noisy.hidden = true, true, true
+tick(900) check(c.order.kind == "hold", "not while there is one about") noisy.thumps = nil
+check(until_(function() return c.order.kind == "strip" end, 300), "but when it is quiet") noisy.thumps = true
+check(until_(function() return c.order.kind == "hold" end, 300) and journal("there is somebody about: took nothing"), "and leaves it") noisy.thumps = nil
+tick(300) check(c.order.kind == "hold", "not at once again") check(until_(function() return c.order.kind == "strip" end, 4000), "later")
+-- Zombies: only for what is to be seen on them
+c = stander(70, 20) one = falls(76, 20, "IsoZombie", nil, "Base.Crisps", "Base.Axe") tick(900) check(c.order.kind == "hold", "knows nothing of what a zombie has in its pockets")
+c = stander(70, 20) one = falls(76, 20, "IsoZombie", "Base.Bag_Schoolbag", "Base.Nail") one:getContainer().explored, one:getContainer().holds = false, { "Base.Crisps" }
+check(until_(function() return c.lastStrip end, 4000) and journal("a dead zombie has a Bag_Schoolbag on it: for bag") and c.body:getClothingItem_Back() and has(c, "Crisps") == 1, "but a bag is to be seen: " .. table.concat(c.lastStrip.took, " "))
+check(journal("took Bag_Schoolbag from the body of a zombie in the "), "says so")
+-- A gun that turns out to be empty stays there
+c = stander(70, 20) one = falls(76, 20, "IsoZombie") one.around[1] = one:getContainer():AddItem("Base.Pistol")
+check(until_(function() return c.lastStrip end, 4000) and journal("a dead zombie has a Pistol on it: for gun") and has(c, "Pistol") == 0, "an empty gun is no good")
+-- Whom it has killed: on the way somewhere, and then it goes on. What was in his hands lies beside him; the heavy things stay
+for _, kind in ipairs({ "go", "clear" }) do
+    drops = true c = stander(70, 20)
+    local dead, him = falls(72, 20, nil, "Base.Bag_Schoolbag")
+    square(72, 20, 0).corpse = nil him.hand = him:getInventory():AddItem("Base.Axe")
+    local sack = him.worn[1] for _, name in ipairs({ "Base.Crisps", "Base.Bandage", "Base.Brick" }) do sack:getInventory():AddItem(name) end
+    local goal
+    if kind == "go" then P.go(c, square(70, 35, 0)) else C.begin(c, square(105, 20, 0), "test") end
+    goal = c.order
+    check(P.fight(c, him, "my own will") and c.order.before == goal, "fights him on its way")
+    him.health = 0 square(72, 20, 0).corpse = corpse(him)
+    check(until_(function() return c.order.kind == "hold" end, 300) and c.order.after == goal and c.spoils, "stays for his things")
+    check(until_(function() return c.order.kind == "strip" end, 600) and c.order.mine and journal("I go through the things of Bob Roe"), "goes through them")
+    check(until_(function() return c.order.kind ~= "strip" end, 4000) and c.body.hand.kind == "Axe" and c.body:getClothingItem_Back() == sack, "has his axe and his backpack: " .. c.body.hand.kind)
+    check(has(c, "Crisps") == 1 and has(c, "Bandage") == 1 and has(c, "Brick") == 0 and holdsOf(square(72, 20, 0).corpse) == "Brick " and journal("1 things out of the Bag_Schoolbag stay here"), "but not the heavy thing: " .. holdsOf(square(72, 20, 0).corpse))
+    check(c.order.kind == kind and not c.spoils, "and goes on: " .. c.order.kind) drops = nil
+end
+-- He is gone, or it cannot get there
+c = stander(70, 20) falls(76, 20, nil, nil, "Base.Crisps") check(until_(function() return c.order.kind == "strip" end, 300), "sees him") square(76, 20, 0).corpse = nil
+check(until_(function() return c.order.kind == "hold" end, 50) and journal("it is gone: took nothing"), "somebody else took him away")
+c = stander(70, 20) one = falls(76, 20, nil, nil, "Base.Crisps") fenced = true
+check(until_(function() return c.lastStrip end, 6000) and R.searched(c, one), "no way there: " .. tostring(c.lastStrip and c.lastStrip.why)) fenced = nil
+-- Struck while it is at it
+c = stander(70, 20) falls(76, 20, nil, nil, "Base.Crisps") until_(function() return c.state == "searching" end, 1000)
+c.struckBy = player player.x, player.y = 77.5, 20.5 tick(20) check(c.order.kind == "fight" and not c.order.before, "fights back") P.hold(c)
+-- The scene
+grounds() plan() drops = true local hadCorpses = corpses corpses, player.x, player.y = true, 60.5, 20.5
+check(T.Fallen.start() and not T.Fallen.start() and not T.Rummage.start("calm"), "the scene with the dead")
+check(until_(function() return not T.Fallen.running end, 15000) and T.Fallen.verdict == "ok", "takes the right things: " .. tostring(T.Fallen.last))
+for _, s in pairs(squares) do check(#s.lying == 0 and not s.corpse, "nothing lies about") end
+check(#T.people == 0 and not T.Quiet.on and #zombies == 0, "all gone")
+T.Fallen.start() tick(100) T.Fallen.stop() check(not T.Fallen.running and not T.Fallen.verdict and journal("FALLEN done, stopped") and #T.people == 0, "can be stopped")
+walled = true check(not T.Fallen.start() and journal("fallen: no room for it here") and #T.people == 0 and not T.Quiet.on, "no room") walled = nil
+grounds() drops, corpses = nil, hadCorpses
 furnish()
 -- All of them, one after the other, and nobody sits by
 plan() blind, wits, upstairs, rear, corpses, basement = true, true, true, inner(), true, true

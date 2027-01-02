@@ -6,7 +6,7 @@
 require "ThoseWhoRemain/Journal"
 
 local T = ThoseWhoRemain
-local Q = { SWEEP_MS = 300, SCENES = { "SelfTest", "Scene", "Sweep", "Rummage", "Eyes", "Lineup", "Bench" } }
+local Q = { SWEEP_MS = 300, SCENES = { "SelfTest", "Scene", "Sweep", "Rummage", "Fallen", "Eyes", "Lineup", "Bench" } }
 T.Quiet = Q
 
 -- One test at a time. What is going on right now: its name, or nil

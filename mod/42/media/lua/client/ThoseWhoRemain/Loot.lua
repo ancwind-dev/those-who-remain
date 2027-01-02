@@ -2,6 +2,7 @@
 -- It does not carry off everything. What it lacks decides which cupboards it opens, and whether it goes into a house at all: food is
 -- in the kitchen, bandages in the bathroom, tools in the garage. What is really in there it knows only once it has opened one. What it
 -- was before has a say as well. What lies about in the open it sees as it goes, and takes what it lacks. What is found is used: bandaged, eaten, put on the back, drawn, loaded; what is worse is put down.
+-- The dead are searched in the same way: Remains.lua.
 -- It leaves traces: open doors, empty shelves, its old things on the floor.
 -- How it goes about it is its manner: "calm", strolling through and looking into things as it goes; "ready", the weapon raised
 -- from room to room, and only then the cupboards; "sneak", crouched all the way. Its nature, its past, its state and what it
@@ -176,14 +177,15 @@ function L.most(npc)
     return best, kind
 end
 
--- What it would do with this one: kind and how good it is, or nil
-local function use(npc, item)
+-- What it would do with this one: kind and how good it is, or nil. box: what else there is to take with it
+local function use(npc, item, box)
     local body = npc.body
     if firearm(item) then
         local all = body:getInventory()
         if #T.Guns.carried(body) > 0 then return nil end
         -- An empty one with nothing to put in is an iron bar
-        local loaded = T.Guns.rounds(item) > 0 or all:getAllEvalRecurse(function(i) return feeds(item, i) end):size() > 0
+        local function fits(i) return feeds(item, i) end
+        local loaded = T.Guns.rounds(item) > 0 or all:getAllEvalRecurse(fits):size() > 0 or box and box:getAllEvalRecurse(fits):size() > 0
         return loaded and "gun" or nil, 1
     end
     if T.Arms.fit(item) then
@@ -208,6 +210,8 @@ local function use(npc, item)
     return nil
 end
 
+L.use, L.firearm = use, firearm
+
 -- Where it would go: the hands need weapons, rounds and bandages in the pockets, the rest is for the bag
 local function room(npc, item, kind)
     local body = npc.body
@@ -217,13 +221,15 @@ local function room(npc, item, kind)
     return body:getInventory():hasRoomFor(body, item) and body:getInventory() or nil
 end
 
--- The thing it wants most of what is in there, and what for; heavy: one that it would want but cannot carry
-function L.pick(npc, box)
-    local needs, all = L.needs(npc), box:getItems()
+L.room = room
+
+-- The thing it wants most of what is in there, and what for; heavy: one that it would want but cannot carry. deep: in the bags in there as well
+function L.pick(npc, box, deep)
+    local needs, all = L.needs(npc), deep and box:getAllEvalRecurse(function() return true end) or box:getItems()
     local best, bestKind, bestScore, heavy = nil, nil, 0, nil
     for i = 0, all:size() - 1 do
         local item = all:get(i)
-        local kind, good = use(npc, item)
+        local kind, good = use(npc, item, box)
         if kind then
             local score = (needs[kind] + 0.1) * good
             if score > bestScore then
@@ -300,7 +306,7 @@ end
 local function refresh(box)
     box:setDrawDirty(true)
     ISInventoryPage.renderDirty = true      -- the player may be looking at it
-    if box:getParent() then ItemPicker.updateOverlaySprite(box:getParent()) end     -- the shelf looks emptier
+    if box:getParent() and not instanceof(box:getParent(), "IsoDeadBody") then ItemPicker.updateOverlaySprite(box:getParent()) end     -- the shelf looks emptier
 end
 
 -- For a scene, which puts everything back: into the box, or onto the square
@@ -419,7 +425,7 @@ end
 local function open(npc, o, s)
     local body, box = npc.body, s.box
     local looks = box:isExplored() and box:getItems():size() or 4
-    return begin(npc, { anim = "Loot", vars = low(box:getContainerPosition() or "Mid"), event = "EventLootItem", opens = box:getOpenSound(), loop = "RummageInInventory", says = "searching",
+    return begin(npc, { anim = "Loot", vars = low(box:getContainerPosition() or "Mid"), event = "EventLootItem", opens = not s.dead and box:getOpenSound() or nil, loop = "RummageInInventory", says = "searching",
         time = math.min(L.OPEN[3], L.OPEN[1] + L.OPEN[2] * looks),
         does = function()
             if not box:isExplored() then        -- the game fills it only now, as for a player
@@ -430,7 +436,7 @@ local function open(npc, o, s)
             refresh(box)
             local things = box:getItems()
             T.note(npc, string.format("searched %s in the %s: %d things", s.type, s.room, things:size()))
-            if o.manner == "sneak" or things:size() == 0 or ZombRand(100) >= L.MESS then return end
+            if s.dead or o.manner == "sneak" or things:size() == 0 or ZombRand(100) >= L.MESS then return end
             local light, junk = {}, nil
             for i = 0, things:size() - 1 do
                 if things:get(i):getActualWeight() <= 1 and not use(npc, things:get(i)) then table.insert(light, things:get(i)) end
@@ -446,17 +452,24 @@ local function open(npc, o, s)
 end
 
 local function grab(npc, o, s, item, kind)
-    local body, box = npc.body, s.box
+    local body, box, from = npc.body, s.box, item:getContainer()
     local mine = body:getInventory()
     return begin(npc, { anim = "Loot", vars = low(box:getContainerPosition() or "Mid"), event = "EventLootItem", loop = "RummageInInventory", says = "taking something",
         time = L.GRAB * math.min(3, item:getActualWeight()) * math.max(0.4, mine:getCapacityWeight() / math.max(1, mine:getMaxWeight())),
-        valid = function() return box:contains(item) end,
+        valid = function() return item:getContainer() == from and (not s.dead or s.dead:getStaticMovingObjectIndex() ~= -1) end,
         does = function()
             local to = room(npc, item, kind)
             if not to then return end
-            box:Remove(item)
+            local left = s.dead and container(item) and T.Remains.shake(npc, item, box) or 0
+            from:Remove(item)       -- the game takes it off a dead body as well
+            if s.dead then
+                item:setAttachedSlot(-1)
+                item:setAttachedSlotType(nil)
+                item:setAttachedToModel(nil)
+            end
             to:AddItem(item)
             box:setHasBeenLooted(true)
+            if left > 0 then T.note(npc, string.format("%d things out of the %s stay here", left, item:getType())) end
             refresh(box)
             remember(npc, item, box)
             table.insert(o.took, item:getType())
@@ -511,6 +524,7 @@ end
 
 -- The next one worth it among those it has seen. all: the whole house, not only what is near
 local function choose(npc, o, all)
+    if o.dead then return T.Remains.next(npc, o) end
     if o.opens >= L.BOXES then return nil end
     local body, needs = npc.body, L.needs(npc)
     local best, bestScore
@@ -547,7 +561,7 @@ end
 local function leave(npc, o, why)
     local s = o.search
     o.opened[s.box or s.item] = true
-    if s.opened and s.box:getCloseSound() then npc.body:getEmitter():playSound(s.box:getCloseSound()) end
+    if s.opened and not s.dead and s.box:getCloseSound() then npc.body:getEmitter():playSound(s.box:getCloseSound()) end
     if why then T.note(npc, string.format("leaving the %s in the %s: %s", s.type, s.room, why)) end
     o.search, o.x = nil, nil
 end
@@ -604,13 +618,13 @@ function L.step(npc, o, now, all, face)
     o.x = nil
     face(npc, s.x, s.y)
     if s.item then
-        local kind = s.item:getWorldItem() and use(npc, s.item)
+        local kind = s.item:getWorldItem() and use(npc, s.item, o.dead and o.dead.box)
         if kind and room(npc, s.item, kind) then return take(npc, o, s, kind) end
         leave(npc, o)
         return "thinking"
     end
     if not s.opened then return open(npc, o, s) end
-    local item, kind, heavy = L.pick(npc, s.box)
+    local item, kind, heavy = L.pick(npc, s.box, s.dead ~= nil)
     if item then return grab(npc, o, s, item, kind) end
     leave(npc, o, heavy and heavy:getType() .. " is too heavy for me now")
     if ZombRand(100) < L.GLANCE[o.manner] then

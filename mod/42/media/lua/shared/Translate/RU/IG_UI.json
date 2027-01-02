@@ -199,7 +199,7 @@
     "IGUI_TWR_SweepBrief": "Комнаты: %1 из %2, убито зомби: %3 из %4",
     "IGUI_TWR_ChecksAlone": "Идут сами, можно отойти",
     "IGUI_TWR_ChecksWatch": "Здесь нужен ты",
-    "IGUI_TWR_About_All": "Первые двенадцать подряд, сводка будет в журнале",
+    "IGUI_TWR_About_All": "Первые тринадцать подряд, сводка будет в журнале",
     "IGUI_TWR_About_Test": "Тело, оружие, стрельба, голова и укрытие по шагам",
     "IGUI_TWR_About_Scene": "За ним бегут четверо, он должен спрятаться и закрыть дверь",
     "IGUI_TWR_About_Sweep": "Обходит дом с тремя зомби, комнату за комнатой",
@@ -397,5 +397,18 @@
     "IGUI_TWR_Seen_Alarm": "убежал из дома от сигнализации",
     "IGUI_TWR_Seen_LastLook": "при сигнализации успел пошарить ещё",
     "IGUI_TWR_Seen_Nearby": "ушёл подальше от чужой сигнализации",
-    "IGUI_TWR_Seen_Forsakes": "не вернулся в дом, где их слишком много"
+    "IGUI_TWR_Seen_Forsakes": "не вернулся в дом, где их слишком много",
+    "IGUI_TWR_Fallen": "Сцена: тела",
+    "IGUI_TWR_About_Fallen": "Три тела: у убитого NPC возьмёт топор и рюкзак, у зомби с кобурой пистолет, а третьего не тронет",
+    "IGUI_TWR_FallenGo": "NPC только что убил человека. Смотри, что он возьмёт",
+    "IGUI_TWR_FallenEnd": "Сцена окончена",
+    "IGUI_TWR_FallenBrief": "Взято %1 из 3: топор, рюкзак, пистолет",
+    "IGUI_TWR_FallenNoRoom": "Здесь мало открытого места",
+    "IGUI_TWR_TaskStrip": "обыскивает тело: %1",
+    "IGUI_TWR_TaskStripZombie": "обыскивает мёртвого зомби",
+    "IGUI_TWR_Task_strip": "продолжит обыск тела",
+    "IGUI_TWR_Seen_Spoils": "обыскал того, кого убил",
+    "IGUI_TWR_Seen_Corpse": "обыскал найденное тело",
+    "IGUI_TWR_Seen_ZombieBag": "подошёл к мёртвому зомби за вещью на нём",
+    "IGUI_TWR_Seen_Robs": "взял что-то с тела"
 }

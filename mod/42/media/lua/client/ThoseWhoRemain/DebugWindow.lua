@@ -219,6 +219,7 @@ local function task(npc)
     if o.kind == "fight" then return text("TaskFight", o.name, number(P.distance(b, o.foe:getX(), o.foe:getY()))) .. more end
     if o.kind == "clear" and o.loot and o.stage == "rooms" and o.look then return text("TaskLoot", text("Manner_" .. o.manner), number(o.look.rooms), number(o.opens)) end
     if o.kind == "clear" then return o.stage == "rooms" and o.look and text("TaskRooms", number(o.look.rooms)) or text("TaskApproach") end
+    if o.kind == "strip" then return o.dead.human and text("TaskStrip", o.dead.name) or text("TaskStripZombie") end
     if o.kind == "way" then return text("Will_" .. o.mode) end
     if o.kind == "hold" and o.backAt then return text("TaskWaits") .. more end
     return text("Task_" .. o.kind) .. more

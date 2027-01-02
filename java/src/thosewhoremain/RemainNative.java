@@ -22,7 +22,7 @@ import zombie.iso.areas.IsoBuilding;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 26;
+    public static final int API_VERSION = 27;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -351,6 +351,18 @@ public final class RemainNative {
     public static KahluaTable lying(IsoPlayer body) {
         Npc n = Bodies.npc(body);
         return n == null || n.survey == null ? null : n.survey.lying(body);
+    }
+
+    /** The dead it sees around it, see Remains.around. */
+    public static KahluaTable dead(IsoPlayer body, double radius) {
+        Npc n = Bodies.npc(body);
+        return n == null ? null : Remains.around(n, body, radius);
+    }
+
+    /** What lies on the ground around there, see Remains.litter. */
+    public static KahluaTable litter(IsoPlayer body, double x, double y, double radius) {
+        Npc n = Bodies.npc(body);
+        return n == null ? null : Remains.litter(n, body, x, y, radius);
     }
 
     /** The houses around, see Houses.about. */

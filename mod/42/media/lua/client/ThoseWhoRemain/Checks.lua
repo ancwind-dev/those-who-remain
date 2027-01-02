@@ -6,6 +6,7 @@ require "ThoseWhoRemain/SelfTest"
 require "ThoseWhoRemain/Scene"
 require "ThoseWhoRemain/Sweep"
 require "ThoseWhoRemain/Rummage"
+require "ThoseWhoRemain/Fallen"
 require "ThoseWhoRemain/Eyes"
 require "ThoseWhoRemain/Lineup"
 require "ThoseWhoRemain/Bench"
@@ -31,6 +32,7 @@ C.LIST = {
     { key = "RummageCalm", of = "Rummage", alone = true, with = "calm" },
     { key = "RummageReady", of = "Rummage", alone = true, with = "ready" },
     { key = "RummageSneak", of = "Rummage", alone = true, with = "sneak" },
+    { key = "Fallen", of = "Fallen", alone = true },
     { key = "Bench", of = "Bench", alone = true },
     { key = "Eyes", of = "Eyes" },
     { key = "Meeting", of = "Eyes", with = true },
