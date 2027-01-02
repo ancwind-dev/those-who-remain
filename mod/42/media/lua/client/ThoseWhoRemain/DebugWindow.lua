@@ -217,6 +217,7 @@ local function task(npc)
     local more = later and later.kind ~= "hold" and " " .. text("Then", text("Task_" .. later.kind)) or ""
     if o.kind == "go" then return text("TaskGo", number(P.distance(b, o.x + 0.5, o.y + 0.5))) end
     if o.kind == "fight" then return text("TaskFight", o.name, number(P.distance(b, o.foe:getX(), o.foe:getY()))) .. more end
+    if o.kind == "clear" and o.loot and o.stage == "rooms" and o.look then return text("TaskLoot", text("Manner_" .. o.manner), number(o.look.rooms), number(o.opens)) end
     if o.kind == "clear" then return o.stage == "rooms" and o.look and text("TaskRooms", number(o.look.rooms)) or text("TaskApproach") end
     if o.kind == "way" then return text("Will_" .. o.mode) end
     if o.kind == "hold" and o.backAt then return text("TaskWaits") .. more end
@@ -230,6 +231,15 @@ local function weapons(npc)
     local gun = T.Guns.inHand(b) or T.Guns.carried(b)[1]
     if gun then table.insert(all, text("HasGun", gun:getDisplayName(), number(T.Guns.rounds(gun)), number(T.Guns.spare(b, gun)))) end
     return table.concat(all, ", ")
+end
+
+-- What it lacks, the worst first
+local function needs(npc)
+    local all = {}
+    for kind, need in pairs(T.Loot.needs(npc)) do if need >= 0.5 then table.insert(all, { kind, need }) end end
+    table.sort(all, function(a, b) return a[2] > b[2] end)
+    for i, one in ipairs(all) do all[i] = text("Need_" .. one[1]) end
+    return #all > 0 and table.concat(all, ", ") or text("Need_none")
 end
 
 local function zombies(npc)
@@ -257,6 +267,7 @@ local function card(npc)
     local health, bleeds = b:getBodyDamage():getOverallBodyHealth(), T.Wounds.bleeding(npc)
     line(text("LineHealth", number(health), number(bleeds)), (health < 50 or bleeds > 0) and RED or health < 85 and YELLOW or WHITE)
     line(text("LineWeapons", weapons(npc)))
+    line(text("LineNeeds", needs(npc)))
     local z, c = zombies(npc)
     line(text("LineZombies", z), c)
     local stage, _, ago = T.Senses.describe(npc, player)

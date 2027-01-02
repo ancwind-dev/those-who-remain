@@ -96,7 +96,7 @@ function O.look(npc, now)
     end
     changes(npc, w, o, now)
     -- These take as long as they take
-    if npc.loading or npc.entry or npc.fetch or npc.action and (npc.action.binds or npc.action.draws) or tostring(npc.bodyState):find("^climb") then
+    if npc.loading or npc.entry or npc.fetch or npc.action and (npc.action.binds or npc.action.draws or npc.action.loots) or tostring(npc.bodyState):find("^climb") then
         w.spot, w.me, w.foe, w.beside, w.waits = nil, nil, nil, nil, nil
         return
     end
@@ -113,7 +113,7 @@ function O.look(npc, now)
     end
     if o.kind == "fight" then fights(npc, w, o, now) else w.landed, w.me, w.foe = nil, nil, nil end
     local left = o.kind == "clear" and o.stage == "rooms" and o.look and o.look.rooms or nil
-    if left ~= w.left then w.left, w.rooms = left, nil end
+    if left ~= w.left or o.search then w.left, w.rooms = left, nil end
     if lasts(w, "rooms", left ~= nil, now) > O.ROOMS_MS then
         tell(npc, now, "rooms", string.format("no room more for %.0f s", (now - w.rooms) / 1000))
     end

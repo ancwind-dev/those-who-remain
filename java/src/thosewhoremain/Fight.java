@@ -15,6 +15,7 @@ import zombie.characters.IsoZombie;
 import zombie.core.skinnedmodel.animation.AnimationPlayer;
 import zombie.inventory.InventoryItem;
 import zombie.inventory.types.HandWeapon;
+import zombie.iso.IsoGridSquare;
 import zombie.iso.Vector2;
 import zombie.iso.Vector3;
 import zombie.pathfind.PolygonalMap2;
@@ -71,6 +72,7 @@ final class Fight {
         }
         n.beside = 0;
         n.walks = false;
+        ease(n);
         n.foe = foe;
         n.ahead = 0;
         n.side = 0;
@@ -156,7 +158,8 @@ final class Fight {
             n.note(String.format(Locale.ROOT, "blow %d was cut short", n.strikes));
         }
         IsoGameCharacter foe = n.foe;
-        if (foe == null || body.hasPath()) return false;
+        if (body.hasPath()) return false;
+        if (foe == null) return n.guards && watchful(n, body, vars);
         if (foe.isDead() || foe.getCurrentSquare() == null) {
             stance(n, null);
             return false;
@@ -208,6 +211,81 @@ final class Fight {
             else if (faces && comes(n, body, far) && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
             else held(n, body, faces, far);
         }
+        return true;
+    }
+
+    // ----- the weapon raised and nobody to fight: through a house that may not be empty -----
+
+    /** Near enough to the middle of a square on the way, and of the last one. */
+    private static final float PASSED = 0.35f, ARRIVED = 0.3f;
+    /** It looks so many squares ahead. */
+    private static final int AHEAD_SQUARES = 3;
+
+    /** Stand like that and look there. */
+    static void guard(Npc n, float x, float y) {
+        if (n.foe != null) return;
+        n.guards = true;
+        n.way = null;
+        n.gazeX = x;
+        n.gazeY = y;
+    }
+
+    static void ease(Npc n) {
+        n.guards = false;
+        n.way = null;
+    }
+
+    /** To this square: "on" its way, "there", or "none": not like this (stairs, a shut door, too far). */
+    static String creep(Npc n, IsoPlayer body, int x, int y, int z) {
+        IsoGridSquare here = body.getCurrentSquare();
+        if (here == null || n.foe != null || n.survey == null || here.getZ() != z) return "none";
+        if (Math.hypot(x + 0.5 - body.getX(), y + 0.5 - body.getY()) <= ARRIVED) {
+            if (!n.guards) guard(n, body.getX() + body.getForwardDirectionX(), body.getY() + body.getForwardDirectionY());
+            n.way = null;
+            return "there";
+        }
+        if (n.way == null || n.wayX != x || n.wayY != y || n.wayZ != z) {
+            List<float[]> way = n.survey.way(here, x, y, z);
+            if (way == null) return "none";
+            n.guards = true;
+            n.way = way;
+            n.wayX = x;
+            n.wayY = y;
+            n.wayZ = z;
+        }
+        return "on";
+    }
+
+    private static boolean watchful(Npc n, IsoPlayer body, AIBrainPlayerControlVars vars) {
+        AnimationPlayer bones = body.getAnimationPlayer();
+        if (helpless(body) || bones == null || !bones.isReady()) return false;
+        float mx = 0, my = 0;
+        while (n.way != null && !n.way.isEmpty()) {
+            float[] to = n.way.getFirst();
+            mx = to[0] - body.getX();
+            my = to[1] - body.getY();
+            if (Math.hypot(mx, my) > (n.way.size() == 1 ? ARRIVED * 0.8f : PASSED)) break;
+            n.way.removeFirst();
+            mx = my = 0;
+        }
+        if (n.way != null && !n.way.isEmpty()) {
+            float[] there = n.way.get(Math.min(AHEAD_SQUARES, n.way.size()) - 1);
+            // Right before the last one it goes on looking the way it came
+            if (Math.hypot(there[0] - body.getX(), there[1] - body.getY()) > 0.8) {
+                n.gazeX = there[0] + (there[0] - body.getX()) * 2;
+                n.gazeY = there[1] + (there[1] - body.getY()) * 2;
+            }
+        }
+        float dx = n.gazeX - body.getX(), dy = n.gazeY - body.getY(), far = (float) Math.hypot(dx, dy);
+        if (far > 0.1f) body.setForwardDirection(dx / far, dy / far);
+        boolean steps = mx != 0 || my != 0;
+        if (steps) turned(mx, my, bones);
+        vars.aiming = true;
+        vars.running = false;
+        vars.strafeX = steps ? STEP.x : 0;
+        vars.strafeY = steps ? STEP.y : 0;
+        vars.justMoved = steps;
+        n.moved = steps ? 0.5f : 0;
         return true;
     }
 

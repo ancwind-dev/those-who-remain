@@ -1682,6 +1682,134 @@ upstairs = true check(T.Sweep.start("floors"), "two floors") T.Sweep.stop() upst
 plan() blind = nil check(T.Sweep.start("crowd") and #zombies == T.Sweep.CROWD, "a crowd: " .. #zombies)
 check(until_(function() return not T.Sweep.running end, 20000) and T.Sweep.verdict, "ends: " .. tostring(T.Sweep.last))
 check(#T.people == 0 and #zombies == 0 and not T.Quiet.on, "and leaves nothing behind")
+-- What it takes along: only what it lacks, from where such things are, and it is put to use
+local L = T.Loot
+local function cupboard(type, room, x, y, ...)
+    local c = { class = "IsoObject", type = type, room = room, x = x, y = y, isLockedToCharacter = function(s) return s.locked == true end }
+    c.box = box({}) c.box.holds, c.box.parent = { ... }, c
+    table.insert(cupboards, c)
+    return c
+end
+local function furnish()
+    plan() cupboards = {}
+    return cupboard("counter", "kitchen", 107, 18, "Base.Crisps", "Base.Crisps", "Base.Nail", "Base.Rotten", "Base.TinnedBeans"), cupboard("fridge", "kitchen", 108, 21, "Base.Apple", "Base.Apple", "Base.Apple"),
+        cupboard("wardrobe", "bedroom", 103, 27, "Base.Bag_Schoolbag", "Base.Hat"), cupboard("medicine", "bathroom?", 101, 18, "Base.Bandage"), cupboard("toolcabinet", "hall", 103, 21, "Base.Crowbar", "Base.Fork")
+end
+local function looter(manner, past)
+    local one = sent()
+    for i = #one.body.things, 1, -1 do one.body:getInventory():Remove(one.body.things[i]) end
+    one.body.hand, one.body.attached = nil, {}
+    for i = #one.body.worn, 1, -1 do table.remove(one.body.worn, i) end
+    local knife = one.body:getInventory():AddItem("Base.Handle") RemainNative.equip(one.body, knife)
+    one.loots, one.manner, one.past, one.arms, one.guns, one.bindAt = true, manner, past, nil, nil, nil
+    return one
+end
+local function has(one, kind) return one.body:getInventory():getItemCountRecurse("Base." .. kind) end
+L.MESS = 0
+local counter, fridge, wardrobe, medicine, tools = furnish()
+c = looter("calm")
+local item, lacks = nil, L.needs(c)
+check(lacks.food > 1 and lacks.bandage == 1.5 and lacks.weapon == 2 and lacks.bag > 1 and lacks.ammo == 0, "knows what it lacks")
+C.begin(c, square(105, 20, 0), "test")
+check(c.order.manner == "calm" and journal("I search it at ease (told to). I lack: "), "says how and for what")
+check(until_(function() return c.state == "searching" end, 3000) and tools.box.explored == nil and rooms[1].seen and not rooms[2].seen, "looks into the first cupboard as it goes")
+check(until_(function() return tools.box.explored end, 400) and until_(function() return has(c, "Crowbar") == 1 end, 400) and has(c, "Fork") == 0, "takes the better weapon and no fork")
+check(until_(function() return c.body.hand.kind == "Crowbar" end, 400) and journal("drawn: Crowbar"), "and has it in its hand at once")
+check(ends(c, 15000) and c.lastHouse.seen == 3 and c.lastHouse.why == "the house is clear", "goes on through the house: " .. tostring(c.lastHouse and c.lastHouse.why))
+check(c.body:getClothingItem_Back() and journal("on my back now: Bag_Schoolbag") and wardrobe.box.looted, "has put on the bag")
+check(has(c, "Apple") == 3 and not counter.box.explored, "enough to eat: the next one is left alone")
+item = L.pick(c, box({ instanceItem("Base.Rotten"), instanceItem("Base.TinnedBeans"), instanceItem("Base.Nail") })) check(not item, "nothing that is no good")
+check(not medicine.box.explored and c.lastLoot.opens == 3 and #c.lastLoot.took == 5, "knows nothing of what it has not seen: " .. c.lastLoot.opens .. ", " .. table.concat(c.lastLoot.took, " "))
+check(c.looted["100,10"] and overlays and journal("searched the house at ease: 3 cupboards, took "), "and remembers the house")
+check(L.putBack(c) == 5 and #tools.box.things == 2 and #fridge.box.things == 3 and #c.body.things == 1 and not c.body:getClothingItem_Back(), "for a scene all goes back: " .. #c.body.things)
+-- Nothing lacking: the cupboards are left alone
+furnish() c = looter("calm")
+for _, name in ipairs({ "Crowbar", "Machete", "Crisps", "Crisps", "Crisps", "Bandage", "Bandage", "Bandage", "Pistol" }) do c.body:getInventory():AddItem("Base." .. name) end
+RemainNative.putOn(c.body, instanceItem("Base.Bag_Schoolbag")) RemainNative.equip(c.body, c.body.things[2])
+for _ = 1, 30 do c.body:getInventory():AddItem("Base.Bullets9mm") end
+check(L.needs(c).ammo == 2 and select(2, L.pick(c, box({ instanceItem("Base.9mmClip") }))) == "ammo", "rounds without a magazine are of no use")
+for _, i in ipairs(c.body.things) do if i.kind == "Pistol" then i.clip = true end end
+lacks = L.most(c) check(lacks < 0.5 and not (L.pick(c, box({ instanceItem("Base.Hammer"), instanceItem("Base.Bag_Small"), instanceItem("Base.Hat") }))), "has all it needs: " .. lacks)
+check(L.pick(c, box({ instanceItem("Base.Bag_Big") })) and not L.pick(c, box({ instanceItem("Base.Pistol") })), "a bigger bag is always welcome, a second gun is not")
+C.begin(c, square(105, 20, 0), "test")
+check(ends(c, 9000) and c.lastLoot.opens == 0 and journal("put down Handle: I have better"), "opens none, and leaves its worst weapon behind: " .. c.lastLoot.opens)
+-- What does not fit stays where it is
+c = looter("calm") burden = 7.95
+local kind, heavy item, kind, heavy = L.pick(c, box({ instanceItem("Base.Machete") })) check(not item and heavy, "too heavy") burden = nil
+item, kind = L.pick(c, box({ instanceItem("Base.Fork"), instanceItem("Base.Bandage"), instanceItem("Base.Machete") })) check(item:getType() == "Machete" and kind == "weapon", "what it needs most comes first")
+-- What one was before: a medic looks for medicine as well, others leave it
+check(not L.pick(c, box({ instanceItem("Base.Pills") }))) c.past = "medic" item, kind = L.pick(c, box({ instanceItem("Base.Pills") })) check(kind == "medicine", "a medic takes the pills")
+-- Rounds: a box for its own gun and no other, unpacked at once
+c = looter("calm") local gun = T.Look.giveGun(c, "Base.Pistol") gun.rounds = 2
+for i = #c.body.things, 1, -1 do if c.body.things[i].kind == "9mmClip" or c.body.things[i].kind == "Bullets9mm" then c.body:getInventory():Remove(c.body.things[i]) end end
+check(L.needs(c).ammo == 2, "no rounds left")
+item, kind = L.pick(c, box({ instanceItem("Base.ShotgunShellsBox"), instanceItem("Base.Bullets9mmBox") })) check(item:getType() == "Bullets9mmBox" and kind == "ammo", "its own rounds")
+c.body:getInventory():AddItem(item)
+check(until_(function() return journal("unpacked Bullets9mmBox: 50 rounds") end, 600) and has(c, "Bullets9mmBox") == 0 and has(c, "Bullets9mm") > 20, "unpacks them, without being told to")
+-- Hungry: it eats what it carries
+c = looter("calm") c.body:getInventory():AddItem("Base.Apple") c.body:getInventory():AddItem("Base.BeefJerky") c.body:getModData().hunger = 0.3
+check(until_(function() return c.state == "eating" end, 600) and until_(function() return c.body.ate == 1 end, 600) and has(c, "BeefJerky") == 0 and has(c, "Apple") == 1, "eats, the best first")
+-- A bigger bag: all moves over, the old one stays there
+c = looter("calm") RemainNative.putOn(c.body, instanceItem("Base.Bag_Small")) c.body:getClothingItem_Back():getInventory():AddItem("Base.Apple") c.body:getInventory():AddItem("Base.Bag_Big")
+check(until_(function() return c.body:getClothingItem_Back().kind == "Bag_Big" end, 600) and c.body:getClothingItem_Back():getInventory():getItemCountRecurse("Base.Apple") == 1 and journal("1 things moved over. Bag_Small stays here"), "changes the bag")
+-- On guard: all rooms first, the weapon raised from room to room, then the cupboards
+counter, fridge, wardrobe, medicine, tools = furnish()
+c = looter("ready") C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return c.state == "listening at the door" end, 2000) and until_(function() return c.body.guards end, 50), "the weapon raised at the door")
+check(until_(function() return c.state == "going with the weapon raised" and c.body.x > 100 end, 2500) and c.body.creeps, "and in the house")
+check(until_(function() return c.order.look.left == 0 end, 9000) and c.order.opens == 0 and c.order.crept > 1, "no cupboard before all rooms are seen")
+check(ends(c, 15000) and c.lastLoot.opens == 3 and not c.body.guards, "then the cupboards: " .. c.lastLoot.opens)
+-- Where that does not work it walks
+furnish() stairway = true c = looter("ready") C.begin(c, square(105, 20, 0), "test") check(ends(c, 15000) and c.lastHouse.seen == 3, "stairs: as usual") stairway = nil
+furnish() heavyFeet = true c = looter("ready") C.begin(c, square(105, 20, 0), "test") check(ends(c, 15000) and c.lastHouse.seen == 3 and journal("I do not get on like this, the weapon down"), "held up: as usual") heavyFeet = nil
+-- Crouched all the way
+furnish() c = looter("sneak") C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return rooms[1].seen end, 3000) and c.pace == "sneak" and ends(c, 20000) and c.lastLoot.opens == 3, "crouched all the way")
+-- A zombie while it is at a cupboard: first that, then back to it
+counter, fridge, wardrobe, medicine, tools = furnish() blind = true c = looter("calm") C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return c.state == "searching" end, 3000), "at the cupboard")
+noise = { x = 110, y = 20, gap = 4, what = "steps", inside = true }
+check(until_(function() return c.state == "letting it come" end, 100) and not P.busy(c) and journal("I leave the cupboard: there is somebody") and c.order.manner == "ready" and journal("no more strolling about"), "steps: it turns round") noise = nil
+z = addZombiesInOutfit(c.body.x + 3, 21, 0):get(0) z.target = c.body
+check(until_(function() return c.order.kind == "fight" end, 200) and until_(function() return z:isDead() end, 3000), "fights")
+check(ends(c, 20000) and tools.box.explored and has(c, "Crowbar") == 1, "and sees to the cupboard afterwards")
+-- No way to a cupboard: the others
+furnish() c = looter("calm") C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return c.order.search end, 3000), "on its way to one") local s = c.order.search C.blocked(c, "test") check(c.order.opened[s.box] and not c.order.search and c.order.blocked == 0, "leaves it at that")
+check(ends(c, 15000) and c.lastLoot.opens == 3, "the others")
+-- One that throws things about
+furnish() L.MESS = 100 c = looter("calm") C.begin(c, square(105, 20, 0), "test") check(ends(c, 15000) and journal("threw "), "leaves a mess") L.MESS = 0
+-- Its manner is its own: by its nature, its past, its state
+local function ways(one) local n = { calm = 0, ready = 0, sneak = 0 } for _ = 1, 200 do local m = L.manner(one) n[m] = n[m] + 1 end return n end
+c = looter() local usual = ways(c) check(usual.calm > 20 and usual.ready > 20 and usual.sneak > 20, "all three")
+c.nerve = 1.3 local bold = ways(c) c.nerve = 0.7 local shy = ways(c) check(bold.calm > shy.calm and shy.sneak > bold.sneak, "by nature")
+c.nerve, c.past = 1, "soldier" check(ways(c).ready > usual.ready, "a soldier on guard") c.past = nil c.body.hand = nil c.body.things[1].box = nil table.remove(c.body.things, 1) check(ways(c).ready == 0, "not with empty hands")
+c.body.health = 50 check(ways(c).sneak > usual.sneak, "hurt") c.body.health = 100
+addZombiesInOutfit(92, 20, 0):get(0).thumps = true check(ways(c).calm == 0, "nobody strolls with them about") zombies = {}
+-- By itself: nothing to do, something lacking, and a house near by. Not if it was told to stay, nor twice, nor where the player lives
+furnish() lonely, wits = true, nil c = looter("calm") c.told = true L.GOES_MS = { 2000, 3000 }
+tick(400) check(c.order.kind == "hold", "told to stay") c.told = nil
+check(until_(function() return c.order.kind == "clear" end, 600) and journal("I need something: weapon. There is a house, 20 tiles away"), "goes by itself")
+check(ends(c, 15000) and c.order.kind == "hold", "through it") c.lastHouse = nil
+for i = #c.body.things, 1, -1 do c.body:getInventory():Remove(c.body.things[i]) end c.body.hand = nil
+tick(600) check(c.order.kind == "hold" and L.most(c) >= 1, "but not twice")
+c.looted = nil player.x, player.y = 105.5, 20.5 for _ = 1, L.HOME do fire("EveryTenMinutes") end player.x = 90.5
+tick(600) check(c.order.kind == "hold" and modData.ThoseWhoRemain["100,10"] == L.HOME, "nor where the player lives")
+modData.ThoseWhoRemain["100,10"] = nil check(until_(function() return c.order.kind == "clear" end, 600), "otherwise it would") lonely = nil
+P.remove(c, "test") wits = true
+-- The scene in its three kinds, and all is as before
+for _, manner in ipairs(L.MANNERS) do
+    counter, fridge, wardrobe, medicine, tools = furnish() medicine.room = "hall"
+    for _, s in pairs(squares) do s.lying = {} end
+    for i = #T.people, 1, -1 do P.remove(T.people[i], "test") end
+    check(T.Rummage.start(manner) and not T.Rummage.start(manner) and not T.Sweep.start(), "the scene, " .. manner)
+    check(until_(function() return not T.Rummage.running end, 25000) and T.Rummage.verdict == "ok", "finds what is hidden: " .. tostring(T.Rummage.last))
+    check(#T.people == 0 and not T.Quiet.on and #tools.box.things == 2 and #wardrobe.box.things == 2 and #medicine.box.things == 1 and (#counter.box.things == 5 or not counter.box.explored), "and all is back where it was")
+    for _, s in pairs(squares) do check(#s.lying == 0, "nothing lies about") end
+end
+furnish() T.Rummage.start("calm") tick(300) T.Rummage.stop() check(not T.Rummage.running and not T.Rummage.verdict and journal("RUMMAGE done, stopped"), "can be stopped")
+cupboards = {} plan() T.Rummage.start("calm") check(until_(function() return not T.Rummage.running end, 1000) and journal("there are no cupboards in this house") and T.Rummage.verdict == "look", "a house without cupboards")
+furnish()
 -- All of them, one after the other, and nobody sits by
 plan() blind, wits, upstairs, rear, corpses = true, true, true, inner(), true
 player.x, player.y, P.FAR_TILES = 60.5, 20.5, 68

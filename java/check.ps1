@@ -53,7 +53,7 @@ if ($LASTEXITCODE) { throw 'javac failed' }
 $media = Join-Path $root '..\mod\42\media\lua'
 $lua = Join-Path $media 'client\ThoseWhoRemain'
 $texts = @('EN', 'RU' | ForEach-Object { Join-Path $media "shared\Translate\$_\IG_UI.json" })
-$files = $texts + @((Join-Path $root 'test\world.lua')) + @('Core', 'Journal', 'Windows', 'Arms', 'Guns', 'Stage', 'Wardrobe', 'Look', 'Save', 'Senses', 'Memory', 'Wounds', 'Fight', 'Shelter', 'Clear', 'Head', 'Will', 'People', 'Quiet', 'SelfTest', 'Scene', 'Eyes', 'Sweep', 'Zombies', 'Bench', 'Lineup', 'Checks', 'Watch', 'Seen', 'DebugWindow', 'DebugMenu' | ForEach-Object { Join-Path $lua "$_.lua" }) + @((Join-Path $root 'test\body.lua'))
+$files = $texts + @((Join-Path $root 'test\world.lua')) + @('Core', 'Journal', 'Windows', 'Arms', 'Guns', 'Stage', 'Wardrobe', 'Look', 'Save', 'Senses', 'Memory', 'Wounds', 'Fight', 'Shelter', 'Loot', 'Clear', 'Head', 'Will', 'People', 'Quiet', 'SelfTest', 'Scene', 'Eyes', 'Sweep', 'Rummage', 'Zombies', 'Bench', 'Lineup', 'Checks', 'Watch', 'Seen', 'DebugWindow', 'DebugMenu' | ForEach-Object { Join-Path $lua "$_.lua" }) + @((Join-Path $root 'test\body.lua'))
 $parts = [ordered]@{
     'store'   = @('--enable-native-access=ALL-UNNAMED', '-cp', "$jar;$TwrPzJar;$out", 'thosewhoremain.StoreRun')
     'survey'  = @('-cp', "$jar;$TwrPzJar;$out", 'thosewhoremain.SurveyRun')

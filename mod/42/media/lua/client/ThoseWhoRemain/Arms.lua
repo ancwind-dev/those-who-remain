@@ -59,6 +59,8 @@ local function better(weapon, hand)
     return w >= A.LEAST and w >= worth(hand) * A.BETTER
 end
 
+A.fit, A.worth, A.better = fit, worth, better
+
 -- All it carries to strike with
 function A.carried(body)
     local all, list = body:getInventory():getAllEvalRecurse(fit), {}

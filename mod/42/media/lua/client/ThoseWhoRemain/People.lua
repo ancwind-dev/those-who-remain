@@ -123,6 +123,10 @@ local function halt(npc)
         npc.order.stance = false
         RemainNative.stance(npc.body, nil)
     end
+    if npc.guards then
+        npc.guards = nil
+        RemainNative.atEase(npc.body)
+    end
     T.Windows.letGo(npc.body)
 end
 P.halt = halt
@@ -181,6 +185,10 @@ P.start = start
 -- Something for the hands alone: the stance stays as it is
 function P.act(npc, action)
     if busy(npc) then ISTimedActionQueue.clear(npc.body) end
+    if npc.guards then
+        npc.guards = nil
+        RemainNative.atEase(npc.body)       -- the game's own actions end when the weapon is raised
+    end
     npc.action = action
     ISTimedActionQueue.add(action)
 end
@@ -513,7 +521,9 @@ local function obey(npc, now)
                 return
             end
         end
-        setState(npc, T.Wounds.step(npc, now) or T.Arms.rest(npc, now) or order.backAt and "waiting for things to calm down" or "holding", order.gaveUp and "no way there" or nil)
+        local doing = T.Wounds.step(npc, now) or T.Arms.rest(npc, now) or T.Loot.rest(npc, now)
+        if npc.order ~= order then return end
+        setState(npc, doing or order.backAt and "waiting for things to calm down" or "holding", order.gaveUp and "no way there" or nil)
         return
     end
     local here, goal = body:getCurrentSquare(), getCell():getGridSquare(order.x, order.y, order.z)

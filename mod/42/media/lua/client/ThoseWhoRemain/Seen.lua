@@ -54,6 +54,17 @@ local S = {
         { key = "Again", says = "^back to the house: in again", old = true },
         { key = "Danger", says = "^too many in there for me" },
         { key = "Hurt", says = "^hurt too badly to go on" },
+        { key = "Goes", says = "^I need something: " },
+        { key = "Calm", says = "^I search it at ease" },
+        { key = "Raised", says = "^I search it the weapon raised" },
+        { key = "Crouched", says = "^I search it crouched" },
+        { key = "Strolls", says = "^no more strolling about" },
+        { key = "Took", says = "^took " },
+        { key = "Startled", says = "^I leave the cupboard: " },
+        { key = "Wears", says = "^on my back now: " },
+        { key = "Drops", says = "^put down .*I have better" },
+        { key = "Unpacks", says = "^unpacked " },
+        { key = "Eats", says = "^ate " },
     },
     serial = 0,             -- grows with every change: tells the window
     seen = {},              -- key -> { times, version: of the first time }

@@ -25,6 +25,12 @@ final class Npc {
 
     /** In the fighting stance against this one: Fight. Null: it goes about as usual. */
     IsoGameCharacter foe;
+    /** The weapon raised without a foe, looking at this point: Fight.guard. */
+    boolean guards;
+    float gazeX, gazeY;
+    /** ... and on its way like that, from the middle of one square to the next, the goal the last; null: it stands. */
+    List<float[]> way;
+    int wayX, wayY, wayZ;
     /** Steps in the stance, seen towards the foe: 1 closer, -1 back; and to one side or the other. */
     float ahead;
     float side;

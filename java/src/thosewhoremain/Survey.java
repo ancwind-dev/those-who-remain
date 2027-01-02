@@ -10,6 +10,7 @@ import zombie.Lua.LuaManager;
 import zombie.characters.IsoPlayer;
 import zombie.core.random.Rand;
 import zombie.core.textures.ColorInfo;
+import zombie.inventory.ItemContainer;
 import zombie.iso.IsoCell;
 import zombie.iso.IsoGridSquare;
 import zombie.iso.IsoObject;
@@ -219,6 +220,97 @@ final class Survey implements Search.Grid {
             list.rawset((double) ++count, get(s[0], s[1], s[2]));
         }
         return list;
+    }
+
+    /** This house as it knows it, and one square in it that it wants to get to. */
+    private record Only(Survey house, int x, int y, int z) implements Search.Grid {
+        @Override public boolean stands(int a, int b, int c) {
+            return house.stands(a, b, c);
+        }
+
+        @Override public int way(int a, int b, int c, int tx, int ty) {
+            return house.way(a, b, c, tx, ty);
+        }
+
+        @Override public int stairs(int a, int b, int c) {
+            return house.stairs(a, b, c);
+        }
+
+        @Override public boolean wanted(int a, int b, int c) {
+            return a == x && b == y && c == z;
+        }
+
+        @Override public double cost(int a, int b, int c) {
+            return house.cost(a, b, c);
+        }
+    }
+
+    private static final int LONGEST = 40;
+
+    /** The middles of the squares from here to there, on one floor and through nothing shut; null: there is no such way. */
+    List<float[]> way(IsoGridSquare here, int x, int y, int z) {
+        if (search.at(x, y, z) < 0) return null;
+        Search.Found f = search.with(new Only(this, x, y, z)).nearest(here.getX(), here.getY(), here.getZ());
+        if (f == null || f.near() != null || f.path().size() > LONGEST || here.HasStairs()) return null;
+        List<float[]> way = new ArrayList<>();
+        for (int[] s : f.path()) {
+            if (s[2] != z || stairs(s[0], s[1], s[2]) != 0) return null;
+            way.add(new float[] { s[0] + 0.5f, s[1] + 0.5f });
+        }
+        if (way.isEmpty()) way.add(new float[] { x + 0.5f, y + 0.5f });
+        return way;
+    }
+
+    // ----- what things are kept in -----
+
+    /**
+     * Cupboards, shelves, fridges in the part of the house it has seen; all: in all of it, for the scene. What is in them nobody
+     * knows before they are opened. { box, type, room, x, y, z, stand: the square to reach it from }
+     */
+    KahluaTable stores(IsoPlayer body, boolean all) {
+        KahluaTable list = LuaManager.platform.newTable();
+        int count = 0;
+        for (IsoRoom room : building.rooms) {
+            if (room.getRoomDef() != null && room.getRoomDef().isEmptyOutside()) continue;
+            for (IsoGridSquare s : room.squares) {
+                if (s == null) continue;
+                IsoGridSquare stand = null;
+                for (int i = 0; i < s.getObjects().size(); i++) {
+                    IsoObject o = s.getObjects().get(i);
+                    for (int k = 0; k < o.getContainerCount(); k++) {
+                        ItemContainer box = o.getContainerByIndex(k);
+                        if (box == null || box.getType() == null) continue;
+                        if (stand == null) stand = beside(s, body, all);
+                        if (stand == null) continue;
+                        KahluaTable one = LuaManager.platform.newTable();
+                        one.rawset("box", box);
+                        one.rawset("object", o);
+                        one.rawset("type", box.getType());
+                        one.rawset("room", room.getName() == null ? "room" : room.getName());
+                        one.rawset("x", s.getX() + 0.5);
+                        one.rawset("y", s.getY() + 0.5);
+                        one.rawset("z", (double) s.getZ());
+                        one.rawset("stand", stand);
+                        list.rawset((double) ++count, one);
+                    }
+                }
+            }
+        }
+        return list;
+    }
+
+    /** Where to stand to reach what is on this square: on it, or next to it with no wall in between; the nearest to the body. */
+    private IsoGridSquare beside(IsoGridSquare s, IsoPlayer body, boolean all) {
+        IsoGridSquare best = null;
+        for (int i = 0; i < 5; i++) {
+            int x = s.getX() + (i == 1 ? 1 : i == 2 ? -1 : 0), y = s.getY() + (i == 3 ? 1 : i == 4 ? -1 : 0), at = search.at(x, y, s.getZ());
+            if (at < 0 || state[at] == 0 || !all && state[at] != SEEN || stairs(x, y, s.getZ()) != 0) continue;
+            IsoGridSquare a = get(x, y, s.getZ());
+            if (a == null || !a.isFree(false)) continue;
+            if (a != s && (a.isWallTo(s) || a.isWindowTo(s) || a.getWindowTo(s) != null || a.getDoorTo(s) != null)) continue;
+            if (best == null || gap(a, body) < gap(best, body)) best = a;
+        }
+        return best;
     }
 
     // ----- looking -----

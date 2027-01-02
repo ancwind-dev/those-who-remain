@@ -22,7 +22,7 @@ import zombie.iso.areas.IsoBuilding;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 23;
+    public static final int API_VERSION = 24;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -134,6 +134,24 @@ public final class RemainNative {
     public static void stance(IsoPlayer body, IsoGameCharacter foe) {
         Npc n = Bodies.npc(body);
         if (n != null) Fight.stance(n, foe);
+    }
+
+    /** The weapon raised with nobody to fight, looking there; not while it walks or its hands are busy. */
+    public static void guard(IsoPlayer body, double x, double y) {
+        Npc n = Bodies.npc(body);
+        if (n != null) Fight.guard(n, (float) x, (float) y);
+    }
+
+    /** Like that through the house it surveys, to this square, see Fight.creep: "on", "there" or "none". */
+    public static String creep(IsoPlayer body, double x, double y, double z) {
+        Npc n = Bodies.npc(body);
+        return n == null ? "none" : Fight.creep(n, body, (int) x, (int) y, (int) z);
+    }
+
+    /** The weapon down again. */
+    public static void atEase(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        if (n != null) Fight.ease(n);
     }
 
     /** Steps in the stance until told otherwise: ahead 1 closer to the foe, -1 back; side 1 or -1 round it. */
@@ -308,6 +326,17 @@ public final class RemainNative {
     public static void surveySkip(IsoPlayer body) {
         Npc n = Bodies.npc(body);
         if (n != null && n.survey != null) n.survey.skip();
+    }
+
+    /** What things are kept in there, as far as it has seen the house, or all of it: see Survey.stores; nil: it has not begun. */
+    public static KahluaTable stores(IsoPlayer body, boolean all) {
+        Npc n = Bodies.npc(body);
+        return n == null || n.survey == null ? null : n.survey.stores(body, all);
+    }
+
+    /** The houses around, see Houses.about. */
+    public static KahluaTable houses(IsoPlayer body, double radius) {
+        return Houses.about(body, radius);
     }
 
     /** What came of it, see Survey.result, and it is forgotten; nil: there was none. */

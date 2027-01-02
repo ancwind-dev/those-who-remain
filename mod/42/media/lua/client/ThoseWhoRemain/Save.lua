@@ -47,7 +47,7 @@ local function record(npc)
     end
     npc.packTold = nil
     npc.lastRecord = { body = packed, id = npc.id, name = npc.name, outfit = npc.outfit, past = npc.past, x = body:getX(), y = body:getY(),
-        z = math.floor(body:getZ()), hours = hoursNow(), outline = S.outline(body), losses = npc.losses, knows = npc.knows, nerve = npc.nerve, nature = npc.nature, pace = npc.pace == "sneak" and "walk" or npc.pace, test = npc.test,
+        z = math.floor(body:getZ()), hours = hoursNow(), outline = S.outline(body), losses = npc.losses, knows = npc.knows, nerve = npc.nerve, nature = npc.nature, looted = npc.looted, pace = npc.pace == "sneak" and "walk" or npc.pace, test = npc.test,
         order = o.kind == "go" and { kind = "go", x = o.x, y = o.y, z = o.z } or { kind = "hold" } }
     return npc.lastRecord
 end
@@ -122,7 +122,7 @@ local function bring(r, square)
     end
     local npc = T.People.adopt(body, r.name, r.id)
     npc.outfit, npc.past, npc.losses, npc.test, npc.knows = r.outfit, r.past, r.losses, r.test, r.knows
-    npc.nerve, npc.nature = r.nerve, r.nature
+    npc.nerve, npc.nature, npc.looted = r.nerve, r.nature, r.looted
     npc.lastRecord = r          -- until there is a newer one
     T.People.setPace(npc, r.pace or "walk")
     local now = S.outline(body)

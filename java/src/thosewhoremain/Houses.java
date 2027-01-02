@@ -119,6 +119,40 @@ final class Houses {
         }
     }
 
+    /** The houses around with a door it could go to: { building, inside, gap, rooms, x, y: always the same for a house }. Of each the nearest door. */
+    static KahluaTable about(IsoPlayer body, double radius) {
+        KahluaTable list = LuaManager.platform.newTable();
+        IsoCell cell = IsoWorld.instance.currentCell;
+        IsoGridSquare here = body.getCurrentSquare();
+        if (cell == null || here == null) return list;
+        Map<IsoBuilding, KahluaTable> found = new IdentityHashMap<>();
+        int r = (int) radius;
+        for (int x = here.getX() - r; x <= here.getX() + r; x++) {
+            for (int y = here.getY() - r; y <= here.getY() + r; y++) {
+                IsoGridSquare square = cell.getGridSquare(x, y, here.getZ());
+                IsoDoor door = square == null ? null : square.getIsoDoor();
+                IsoGridSquare other = door == null || !usable(door) ? null : door.getOppositeSquare();
+                if (other == null || indoors(square) == indoors(other)) continue;
+                IsoGridSquare inside = indoors(square) ? square : other;
+                IsoBuilding building = inside.getBuilding();
+                double gap = Math.hypot(x + 0.5 - body.getX(), y + 0.5 - body.getY());
+                KahluaTable before = found.get(building);
+                if (gap > radius || building.getDef() == null || !inside.isFree(false) || before != null && (Double) before.rawget("gap") <= gap) continue;
+                KahluaTable one = before != null ? before : LuaManager.platform.newTable();
+                one.rawset("building", building);
+                one.rawset("inside", inside);
+                one.rawset("gap", gap);
+                one.rawset("rooms", (double) building.getRoomsNumber());
+                one.rawset("x", (double) building.getDef().getX());
+                one.rawset("y", (double) building.getDef().getY());
+                if (before != null) continue;
+                found.put(building, one);
+                list.rawset((double) found.size(), one);
+            }
+        }
+        return list;
+    }
+
     /** The game's own isExterior() knows no door under the roof of a porch. */
     static boolean indoors(IsoGridSquare square) {
         return square.getBuilding() != null && (square.getRoom().getRoomDef() == null || !square.getRoom().getRoomDef().isEmptyOutside());
