@@ -7,12 +7,11 @@
 require "ThoseWhoRemain/People"
 require "ThoseWhoRemain/Quiet"
 require "ThoseWhoRemain/SelfTest"
-require "ThoseWhoRemain/Scene"
 
 local T = ThoseWhoRemain
 local W = {
     HOUSES = 45,            -- tiles around the player; as far as it goes for a kind of house that is rare
-    ROOMS = { 4, 12 },      -- a house with so many rooms, if there is one
+    ROOMS = { 4, 12, 50 },  -- a house with so many rooms, if there is one: see Quiet.front
     ZOMBIES = 3,
     CROWD = 6,
     UNHURT = 90,            -- health: it has come through those without trouble
@@ -24,10 +23,7 @@ local W = {
 }
 T.Sweep = W
 
-local function say(key, ...)
-    T.log("sweep: " .. key)
-    getSpecificPlayer(0):Say(getText("IGUI_TWR_Sweep" .. key, ...))
-end
+local function say(key, ...) T.Quiet.say("Sweep", key, ...) end
 
 -- Did it do what this kind is about? "ok", or "look": something to look at. (To come through is not always possible)
 local function judge(c, r, left)
@@ -56,7 +52,7 @@ local function finish(c, why)
     W.verdict = why ~= "stopped" and judge(c, r, left) or nil
     W.last = string.format("%s%s; rooms seen %s, missed: %s; zombies %d, %d left alive; driven away %d times, %.0f s",
         c.variant and c.variant .. ": " or "", r and r.why or "did not finish", r and string.format("%d of %d", r.seen, r.rooms) or "-", r and r.missed ~= "" and r.missed or "none", #c.zombies, left, c.fled, c.seconds)
-    T.Scene.clear(c.npc)
+    T.Quiet.clear(c.npc)
     for i, zombie in ipairs(c.zombies) do if not c.killed[i] then T.Quiet.takeAway(zombie) end end
     T.Quiet.stop()
     local killed, all = string.format("%d", #c.zombies - left), string.format("%d", #c.zombies)
@@ -76,17 +72,12 @@ end
 
 -- The nearest of those with the right number of rooms, or the nearest of all
 local function choose(player, variant)
-    local best, bestCost
-    local most = T.People.FAR_TILES - 15
     -- Those with a floor above are few, and nearly every front door is locked (0.10.0 found none): the scene unlocks it
-    local all = RemainNative.fronts(player, variant and variant ~= "crowd" and most or math.min(W.HOUSES, most), variant == "floors")
-    for _, d in ipairs(all) do
-        local fits = variant ~= "locked" or another(player, d) ~= nil
-        if variant == "floors" then fits = d.building:getDef():getMaxLevel() > 0 end
-        local cost = d.gap + (d.rooms < W.ROOMS[1] and 100 * (W.ROOMS[1] - d.rooms) or d.rooms > W.ROOMS[2] and 50 * (d.rooms - W.ROOMS[2]) or 0)
-        if fits and (not best or cost < bestCost) then best, bestCost = d, cost end
-    end
-    return best
+    local rare = variant == "locked" or variant == "floors"
+    return T.Quiet.front(player, rare and T.People.FAR_TILES or W.HOUSES, variant == "floors", W.ROOMS, function(d)
+        if variant == "floors" then return d.building:getDef():getMaxLevel() > 0 end
+        return variant ~= "locked" or another(player, d) ~= nil
+    end)
 end
 
 -- Where they wait: each in another room, or all in one
@@ -150,10 +141,7 @@ function W.start(variant)
             T.note(nil, string.format("sweep: one waits at %d,%d,%d, %s", square:getX(), square:getY(), square:getZ(), tostring(square:getRoom() and square:getRoom():getName())))
         end
     end
-    local sx, sy = front.start:getX() + 0.5, front.start:getY() + 0.5
-    local x, y = front.outside:getX() + 0.5, front.outside:getY() + 0.5
-    local seat = T.SelfTest.squareAround(sx, sy, front.start:getZ(), W.WATCH, nil, function(a, b) return -((a - x) ^ 2 + (b - y) ^ 2) end)
-    if seat then player:teleportTo(seat:getX(), seat:getY(), seat:getZ()) end
+    T.Quiet.seat(player, front, W.WATCH)
     W.running = c
     T.log(string.format("sweep: the door at %d,%d, %d rooms, %d zombies in them", front.outside:getX(), front.outside:getY(), front.rooms, #c.zombies), npc)
     say("Ready", string.format("%d", #c.zombies))
@@ -164,29 +152,18 @@ function W.stop()
     if W.running then finish(W.running, "stopped") end
 end
 
-local function first(c, key)
-    if c.seen[key] then return end
-    c.seen[key] = true
-    say(key)
-end
+local function first(c, key) T.Quiet.once("Sweep", c, key) end
 
 function W.tick()
     local c = W.running
-    if not c then return end
-    local now = getTimestampMs()
-    local passed = math.min(250, now - c.at) / 1000
-    c.at = now
-    if getGameSpeed() == 0 then return end
-    c.seconds = c.seconds + passed * getGameTime():getTrueMultiplier()
+    if not c or not T.Quiet.clock(c) then return end
     T.Quiet.atMost(2)
     -- At once: the game uses the dead ones again, and they look alive then
     for i, zombie in ipairs(c.zombies) do c.killed[i] = c.killed[i] or zombie:isDead() end
     local npc = c.npc
-    if npc.removed or not T.Scene.here(npc) then return finish(c, "the NPC is gone") end
-    if npc.dead or npc.body:isDead() then
-        first(c, "Dead")
-        return finish(c, "it died")
-    end
+    local lost, died = T.Quiet.lost(npc)
+    if died then first(c, "Dead") end
+    if lost then return finish(c, lost) end
     if not c.sent then
         if c.seconds < W.READY then return end
         c.sent = true

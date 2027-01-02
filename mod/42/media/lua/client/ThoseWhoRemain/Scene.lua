@@ -17,22 +17,11 @@ local C = {
 }
 T.Scene = C
 
-local function say(key)
-    T.log("scene: " .. key)
-    getSpecificPlayer(0):Say(getText("IGUI_TWR_Scene" .. key))
-end
-
--- Its NPC is gone, wherever it is
-function C.clear(npc)
-    if not npc.removed and RemainNative.isBody(npc.body) then pcall(T.People.remove, npc, "end of the scene") end
-    for i = #T.Save.stored, 1, -1 do
-        if T.Save.stored[i].test then table.remove(T.Save.stored, i) end
-    end
-end
+local function say(key) T.Quiet.say("Scene", key) end
 
 local function finish(c, why)
     C.running = nil
-    C.clear(c.npc)
+    T.Quiet.clear(c.npc)
     for _, zombie in ipairs(c.runners) do T.Quiet.takeAway(zombie) end
     T.Quiet.stop()
     local function did(key) return c.seen[key] and "yes" or "no" end
@@ -50,10 +39,7 @@ function C.start()
     if not player:getCurrentSquare() then return false end
     T.log("=== SCENE begins: a house and " .. C.RUNNERS .. " that run ===")
     T.Quiet.start()
-    local front
-    for _, d in ipairs(RemainNative.fronts(player, math.min(C.HOUSES, T.People.FAR_TILES - 15), false)) do
-        if not front or d.gap < front.gap then front = d end
-    end
+    local front = T.Quiet.front(player, C.HOUSES, false)
     local npc = front and T.People.spawn(front.start)
     if not npc then
         say("NoHouse")
@@ -93,37 +79,17 @@ local function release(c)
     say("Go")
 end
 
--- Too far away it waits outside the world, and is in nobody's list
-local function here(npc)
-    for _, other in ipairs(T.people) do
-        if other == npc then return true end
-    end
-    return false
-end
-C.here = here
-
-local function first(c, key)
-    if c.seen[key] then return end
-    c.seen[key] = true
-    say(key)
-end
+local function first(c, key) T.Quiet.once("Scene", c, key) end
 
 local STAGES = { run = "Run", listen = "Shut", hide = "Hide" }
 
 function C.tick()
     local c = C.running
-    if not c then return end
-    local now = getTimestampMs()
-    local passed = math.min(250, now - c.at) / 1000
-    c.at = now
-    if getGameSpeed() == 0 then return end
-    c.seconds = c.seconds + passed * getGameTime():getTrueMultiplier()
+    if not c or not T.Quiet.clock(c) then return end
     local npc = c.npc
-    if npc.removed or not here(npc) then return finish(c, "the NPC is gone") end
-    if npc.dead or npc.body:isDead() then
-        first(c, "Dead")
-        return finish(c, "it died")
-    end
+    local lost, died = T.Quiet.lost(npc)
+    if died then first(c, "Dead") end
+    if lost then return finish(c, lost) end
     if c.seconds < C.READY then return T.Quiet.atMost(1) end
     if #c.runners == 0 then
         release(c)

@@ -4,9 +4,6 @@
 -- time at the limit of frames says nothing; the time spent in our bodies is always right.
 
 require "ThoseWhoRemain/SelfTest"
-require "ThoseWhoRemain/Scene"
-require "ThoseWhoRemain/Eyes"
-require "ThoseWhoRemain/Zombies"
 
 local T = ThoseWhoRemain
 local B = {

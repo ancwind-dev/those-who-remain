@@ -1,6 +1,7 @@
 -- Quiet for a test: no zombies but its own, and the player is no prey ("ghost mode" of the game's debug menu). Zombies that
 -- are around when it begins, and any that turn up while it lasts, are taken out of the world for good: only for saves made
 -- for testing. seen: the test is about the player being seen, no ghost mode then. The ghost mode is put back afterwards, and before every save, so that it never stays in one.
+-- Below that: what the scenes have in common.
 
 require "ThoseWhoRemain/Journal"
 
@@ -72,6 +73,71 @@ function Q.tick()
     on.nextSweep = now + Q.SWEEP_MS
     getSpecificPlayer(0):setGhostMode(not on.seen)
     sweep(on)
+end
+
+----- what the scenes share -----
+
+-- scene: "Sweep", say: into the journal, and the player says it
+function Q.say(scene, key, ...)
+    T.log(scene:lower() .. ": " .. key)
+    getSpecificPlayer(0):Say(getText("IGUI_TWR_" .. scene .. key, ...))
+end
+
+-- The same, but once in this scene
+function Q.once(scene, c, key)
+    if c.seen[key] then return end
+    c.seen[key] = true
+    Q.say(scene, key)
+end
+
+-- The nearest front door around. rooms: the fewest and the most the house should have, and how many tiles each one more is
+-- worth; fits: it must be one of those
+function Q.front(player, radius, locked, rooms, fits)
+    local best, bestCost
+    for _, d in ipairs(RemainNative.fronts(player, math.min(radius, T.People.FAR_TILES - 15), locked)) do
+        local cost = d.gap
+        if rooms then cost = cost + 100 * math.max(0, rooms[1] - d.rooms) + rooms[3] * math.max(0, d.rooms - rooms[2]) end
+        if (not fits or fits(d)) and (not best or cost < bestCost) then best, bestCost = d, cost end
+    end
+    return best
+end
+
+-- The player to where the door can be seen from, so many tiles from the NPC
+function Q.seat(player, front, tiles)
+    local x, y = front.outside:getX() + 0.5, front.outside:getY() + 0.5
+    local seat = T.SelfTest.squareAround(front.start:getX() + 0.5, front.start:getY() + 0.5, front.start:getZ(), tiles, nil, function(a, b) return -((a - x) ^ 2 + (b - y) ^ 2) end)
+    if seat then player:teleportTo(seat:getX(), seat:getY(), seat:getZ()) end
+end
+
+-- c.seconds goes on with the time of the game. False: it stands still
+function Q.clock(c)
+    local now = getTimestampMs()
+    local passed = math.min(250, now - c.at) / 1000
+    c.at = now
+    if getGameSpeed() == 0 then return false end
+    c.seconds = c.seconds + passed * getGameTime():getTrueMultiplier()
+    return true
+end
+
+-- Too far away it waits outside the world, and is in nobody's list
+function Q.here(npc)
+    for _, other in ipairs(T.people) do if other == npc then return true end end
+    return false
+end
+
+-- Why there is nothing more to be seen of it, or nil; and whether it died
+function Q.lost(npc)
+    if npc.removed or not Q.here(npc) then return "the NPC is gone", false end
+    if npc.dead or npc.body:isDead() then return "it died", true end
+    return nil
+end
+
+-- The NPC of a scene is gone, wherever it is
+function Q.clear(npc)
+    if not npc.removed and RemainNative.isBody(npc.body) then pcall(T.People.remove, npc, "end of the scene") end
+    for i = #T.Save.stored, 1, -1 do
+        if T.Save.stored[i].test then table.remove(T.Save.stored, i) end
+    end
 end
 
 Events.OnTick.Add(function() if T.running then Q.tick() end end)

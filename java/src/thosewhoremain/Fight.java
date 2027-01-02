@@ -200,12 +200,7 @@ final class Fight {
         turned(dx, dy, bones);
         boolean faces = STEP.y >= (!n.shove && Shot.gun(body) != null ? POINTING : FACING);
         float mx = dx * n.ahead - dy * n.side, my = dy * n.ahead + dx * n.side;
-        boolean steps = mx != 0 || my != 0;
-        if (steps) turned(mx, my, bones);
-        vars.strafeX = steps ? STEP.x : 0;
-        vars.strafeY = steps ? STEP.y : 0;
-        vars.justMoved = steps;
-        n.moved = steps ? 0.5f : 0;
+        step(n, vars, mx, my, bones);
         if (n.wish != 0) {
             if (Clock.nanos() > n.wish || !(foe instanceof IsoZombie) && Down.posture(foe) != Down.STANDS) n.wish = 0;
             else if (faces && comes(n, body, far) && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
@@ -278,15 +273,20 @@ final class Fight {
         }
         float dx = n.gazeX - body.getX(), dy = n.gazeY - body.getY(), far = (float) Math.hypot(dx, dy);
         if (far > 0.1f) body.setForwardDirection(dx / far, dy / far);
-        boolean steps = mx != 0 || my != 0;
-        if (steps) turned(mx, my, bones);
         vars.aiming = true;
         vars.running = false;
+        step(n, vars, mx, my, bones);
+        return true;
+    }
+
+    /** In the stance it steps into this direction of the world; 0, 0: it stands. */
+    private static void step(Npc n, AIBrainPlayerControlVars vars, float x, float y, AnimationPlayer bones) {
+        boolean steps = x != 0 || y != 0;
+        if (steps) turned(x, y, bones);
         vars.strafeX = steps ? STEP.x : 0;
         vars.strafeY = steps ? STEP.y : 0;
         vars.justMoved = steps;
         n.moved = steps ? 0.5f : 0;
-        return true;
     }
 
     /** A direction in the world as the game's animations want it, x to the right and y ahead: IsoPlayer.updateMovementFromInput. */

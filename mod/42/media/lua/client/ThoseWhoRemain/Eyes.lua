@@ -32,10 +32,7 @@ local met = 0
 
 local WORDS = { glimpse = "Glimpse", heard = "Heard", sees = "Sees", lost = "Lost", calm = "Calm" }
 
-local function say(key)
-    T.log("eyes: " .. key)
-    getSpecificPlayer(0):Say(getText("IGUI_TWR_Eyes" .. key))
-end
+local function say(key) T.Quiet.say("Eyes", key) end
 
 -- What it has decided, and why, in words
 function E.decision(npc)
@@ -49,9 +46,9 @@ local function finish(c, why)
     E.running = nil
     -- The wounded one stays, as anybody else would: what it remembers is to be seen later, after a load too
     if c.stays then
-        if T.Scene.here(c.npc) and not c.npc.body:isDead() then T.log("stays in the world after the scene", c.npc) end
+        if not T.Quiet.lost(c.npc) then T.log("stays in the world after the scene", c.npc) end
     else
-        T.Scene.clear(c.npc)
+        T.Quiet.clear(c.npc)
     end
     T.Quiet.stop()
     local n = c.times
@@ -63,7 +60,7 @@ local function finish(c, why)
         if c.npc.bound then table.insert(all, "bandaged " .. c.npc.bound) end
         E.last = c.nature .. ": " .. table.concat(all, ", ") .. "; " .. E.last
     end
-    say(c.stays and T.Scene.here(c.npc) and not c.npc.body:isDead() and "Stays" or "End")
+    say(c.stays and not T.Quiet.lost(c.npc) and "Stays" or "End")
     T.log("=== EYES done, " .. why .. ": " .. E.last .. " ===")
     T.Journal.flush()
 end
@@ -114,19 +111,12 @@ end
 
 function E.tick()
     local c = E.running
-    if not c then return end
-    local now = getTimestampMs()
-    local passed = math.min(250, now - c.at) / 1000
-    c.at = now
-    if getGameSpeed() == 0 then return end
+    if not c or not T.Quiet.clock(c) then return end
     T.Quiet.atMost(1)
-    c.seconds = c.seconds + passed
     local npc = c.npc
-    if npc.removed or not T.Scene.here(npc) then return finish(c, "the NPC is gone") end
-    if npc.dead or npc.body:isDead() then
-        say("Dead")
-        return finish(c, "it died")
-    end
+    local lost, died = T.Quiet.lost(npc)
+    if died then say("Dead") end
+    if lost then return finish(c, lost) end
     T.Senses.show(npc)
     local stage = T.Senses.stage(T.Senses.trace(npc, getSpecificPlayer(0)), T.People.now())
     if stage and stage ~= c.stage then

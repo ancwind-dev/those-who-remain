@@ -12,7 +12,6 @@
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Arms"
 require "ThoseWhoRemain/Wounds"
-require "ThoseWhoRemain/Windows"
 require "ThoseWhoRemain/Loot"
 require "TimedActions/ISOpenCloseDoor"
 
@@ -43,14 +42,7 @@ local C = {
 }
 T.Clear = C
 
-local function building(body)
-    local square = body:getCurrentSquare()
-    return square and square:getBuilding() or nil
-end
-
-local function gapTo(body, square) return T.People.distance(body, square:getX() + 0.5, square:getY() + 0.5) end
-
-local function where(square) return string.format("%d,%d", square:getX(), square:getY()) end
+local building, gapTo, where = T.building, T.gapTo, T.where
 
 local function at(body, square) return body:getCurrentSquare() == square and gapTo(body, square) < 0.9 end
 

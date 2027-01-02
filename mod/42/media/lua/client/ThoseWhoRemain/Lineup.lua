@@ -4,8 +4,6 @@
 require "ThoseWhoRemain/People"
 require "ThoseWhoRemain/Quiet"
 require "ThoseWhoRemain/SelfTest"
-require "ThoseWhoRemain/Scene"
-require "ThoseWhoRemain/Eyes"
 
 local T = ThoseWhoRemain
 local U = {
@@ -19,7 +17,7 @@ local U = {
 T.Lineup = U
 
 local function clear(c)
-    for _, npc in ipairs(c.people) do T.Scene.clear(npc) end
+    for _, npc in ipairs(c.people) do T.Quiet.clear(npc) end
     c.people, c.used = {}, {}
 end
 
@@ -100,7 +98,7 @@ function U.tick()
     elseif now >= c.tellAt then
         c.tellAt = now + U.TELLS
         for _, npc in ipairs(c.people) do
-            if npc.past and T.Scene.here(npc) and not npc.body:isDead() then tell(npc) end
+            if npc.past and T.Quiet.here(npc) and not npc.body:isDead() then tell(npc) end
         end
     end
     if now - c.since > U.LONGEST then finish(c, "time is up") end

@@ -8,7 +8,6 @@
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Windows"
 require "ThoseWhoRemain/Arms"
-require "ThoseWhoRemain/Guns"
 require "ThoseWhoRemain/Look"
 require "ThoseWhoRemain/Save"
 require "ThoseWhoRemain/Fight"
@@ -115,6 +114,13 @@ end
 
 P.busy = busy
 
+-- No weapon raised at nobody any more: that is for going through a house
+local function lower(npc)
+    if not npc.guards then return end
+    npc.guards = nil
+    RemainNative.atEase(npc.body)
+end
+
 -- Stop what the hands and feet do. Only our own action is cancelled, and only when there is one.
 local function halt(npc)
     if busy(npc) or npc.loading then ISTimedActionQueue.clear(npc.body) end
@@ -123,10 +129,7 @@ local function halt(npc)
         npc.order.stance = false
         RemainNative.stance(npc.body, nil)
     end
-    if npc.guards then
-        npc.guards = nil
-        RemainNative.atEase(npc.body)
-    end
+    lower(npc)
     T.Windows.letGo(npc.body)
 end
 P.halt = halt
@@ -185,10 +188,7 @@ P.start = start
 -- Something for the hands alone: the stance stays as it is
 function P.act(npc, action)
     if busy(npc) then ISTimedActionQueue.clear(npc.body) end
-    if npc.guards then
-        npc.guards = nil
-        RemainNative.atEase(npc.body)       -- the game's own actions end when the weapon is raised
-    end
+    lower(npc)      -- the game's own actions end when the weapon is raised
     npc.action = action
     ISTimedActionQueue.add(action)
 end

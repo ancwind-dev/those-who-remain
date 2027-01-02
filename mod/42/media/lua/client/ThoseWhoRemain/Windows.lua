@@ -43,9 +43,7 @@ local function distance(square, x, y)
     return math.sqrt(dx * dx + dy * dy)
 end
 
-local function where(square)
-    return string.format("%d,%d", square:getX(), square:getY())
-end
+local where = T.where
 
 -- A window stands on the north or the west edge of its square
 local function otherSide(window)

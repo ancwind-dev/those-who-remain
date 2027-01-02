@@ -12,7 +12,7 @@ require "ThoseWhoRemain/Loot"
 local T = ThoseWhoRemain
 local R = {
     HOUSES = 60,            -- tiles around the player
-    ROOMS = { 3, 7 },       -- a small house will do, if there is one
+    ROOMS = { 3, 7, 15 },   -- a small house will do, if there is one: see Quiet.front
     HIDES = { { kind = "bandage", item = "Base.Bandage", many = 3 }, { kind = "food", item = "Base.Crisps", many = 3 }, { kind = "weapon", item = "Base.Axe", many = 1 },
         { kind = "bag", item = "Base.Bag_Schoolbag", many = 1 } },
     KNIFE = "Base.KitchenKnife",
@@ -22,10 +22,7 @@ local R = {
 }
 T.Rummage = R
 
-local function say(key, ...)
-    T.log("rummage: " .. key)
-    getSpecificPlayer(0):Say(getText("IGUI_TWR_Rummage" .. key, ...))
-end
+local function say(key, ...) T.Quiet.say("Rummage", key, ...) end
 
 -- Of what was hidden, what it lacks no more: so it did not have to find it
 local function found(c)
@@ -55,21 +52,12 @@ local function finish(c, why)
         for _, item in ipairs(h.items) do if item:getContainer() then item:getContainer():Remove(item) end end
         h.box:setDrawDirty(true)
     end
-    T.Scene.clear(npc)
+    T.Quiet.clear(npc)
     T.Quiet.stop()
     R.brief = getText("IGUI_TWR_RummageBrief", string.format("%d", n), string.format("%d", #c.hidden), string.format("%d", r and r.opens or 0))
     say("End", string.format("%d", n), string.format("%d", #c.hidden))
     T.log("=== RUMMAGE done, " .. why .. ": " .. R.last .. (good and string.format("; %d things put back", back) or "") .. " ===")
     T.Journal.flush()
-end
-
-local function choose(player)
-    local best, bestCost
-    for _, d in ipairs(RemainNative.fronts(player, math.min(R.HOUSES, T.People.FAR_TILES - 15), false)) do
-        local cost = d.gap + (d.rooms < R.ROOMS[1] and 100 * (R.ROOMS[1] - d.rooms) or d.rooms > R.ROOMS[2] and 15 * (d.rooms - R.ROOMS[2]) or 0)
-        if not best or cost < bestCost then best, bestCost = d, cost end
-    end
-    return best
 end
 
 -- Nothing of use on it but a poor knife
@@ -125,7 +113,7 @@ function R.start(manner)
     if not player:getCurrentSquare() then return false end
     T.log("=== RUMMAGE begins: what is there to take, " .. manner .. " ===")
     T.Quiet.start()
-    local front = choose(player)
+    local front = T.Quiet.front(player, R.HOUSES, false, R.ROOMS)
     local npc = front and T.People.spawn(front.start)
     if not npc then
         player:Say(getText("IGUI_TWR_SceneNoHouse"))
@@ -135,10 +123,7 @@ function R.start(manner)
     end
     npc.test, npc.wits, npc.loots, npc.nerve, npc.manner = true, true, true, 1, manner
     strip(npc)
-    local sx, sy = front.start:getX() + 0.5, front.start:getY() + 0.5
-    local x, y = front.outside:getX() + 0.5, front.outside:getY() + 0.5
-    local seat = T.SelfTest.squareAround(sx, sy, front.start:getZ(), R.WATCH, nil, function(a, b) return -((a - x) ^ 2 + (b - y) ^ 2) end)
-    if seat then player:teleportTo(seat:getX(), seat:getY(), seat:getZ()) end
+    T.Quiet.seat(player, front, R.WATCH)
     R.running = { npc = npc, front = front, manner = manner, hidden = {}, seconds = 0, rooms = -1, at = getTimestampMs() }
     T.log(string.format("rummage: the door at %d,%d, %d rooms", front.outside:getX(), front.outside:getY(), front.rooms), npc)
     say("Go")
@@ -151,16 +136,11 @@ end
 
 function R.tick()
     local c = R.running
-    if not c then return end
-    local now = getTimestampMs()
-    local passed = math.min(250, now - c.at) / 1000
-    c.at = now
-    if getGameSpeed() == 0 then return end
-    c.seconds = c.seconds + passed * getGameTime():getTrueMultiplier()
+    if not c or not T.Quiet.clock(c) then return end
     T.Quiet.atMost(2)
     local npc = c.npc
-    if npc.removed or not T.Scene.here(npc) then return finish(c, "the NPC is gone") end
-    if npc.dead or npc.body:isDead() then return finish(c, "it died") end
+    local lost = T.Quiet.lost(npc)
+    if lost then return finish(c, lost) end
     if not c.sent then
         if c.seconds < R.READY then return end
         c.sent = true

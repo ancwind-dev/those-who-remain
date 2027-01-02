@@ -322,7 +322,7 @@ local STEPS = {
             t.gun = T.Look.giveGun(t.npc, "Base.Pistol")
             if not t.gun then return "fail", "there is no Base.Pistol" end
             t.gun:setCurrentAmmoCount(t.gun:getMaxAmmo())
-            t.rounds, t.whole = T.Guns.rounds(t.gun), t.mark:getHealth()
+            t.rounds = T.Guns.rounds(t.gun)
             T.People.fight(t.npc, t.mark, "told to")
             return nil
         end

@@ -13,3 +13,14 @@ function T.problem()
     if RemainNative.apiVersion() ~= T.NATIVE_API or not RemainNative.isReady() then return "IGUI_TWR_BadJava" end
     return nil
 end
+
+-- Small things everybody needs
+function T.where(square) return string.format("%d,%d", square:getX(), square:getY()) end
+
+function T.gapTo(body, square) return T.People.distance(body, square:getX() + 0.5, square:getY() + 0.5) end
+
+-- The house it is in, or nil
+function T.building(body)
+    local square = body:getCurrentSquare()
+    return square and square:getBuilding() or nil
+end

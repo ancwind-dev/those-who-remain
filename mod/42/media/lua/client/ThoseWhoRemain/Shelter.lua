@@ -45,14 +45,7 @@ function S.describe(npc)
     return s and WORDS[s.stage]
 end
 
-local function distance(body, square) return T.People.distance(body, square:getX() + 0.5, square:getY() + 0.5) end
-
-local function where(square) return string.format("%d,%d", square:getX(), square:getY()) end
-
-local function building(body)
-    local square = body:getCurrentSquare()
-    return square and square:getBuilding() or nil
-end
+local building, distance, where = T.building, T.gapTo, T.where
 
 local function tired(npc) return npc.body:getMoodles():getMoodleLevel(MoodleType.ENDURANCE) end
 
