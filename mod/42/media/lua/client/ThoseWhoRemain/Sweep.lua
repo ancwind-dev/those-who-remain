@@ -11,10 +11,11 @@ require "ThoseWhoRemain/Scene"
 
 local T = ThoseWhoRemain
 local W = {
-    HOUSES = 45,            -- tiles around the player
+    HOUSES = 45,            -- tiles around the player; as far as it goes for a kind of house that is rare
     ROOMS = { 4, 12 },      -- a house with so many rooms, if there is one
     ZOMBIES = 3,
     CROWD = 6,
+    UNHURT = 90,            -- health: it has come through those without trouble
     DOORS = 3,              -- tiles between two doors at least
     APART = 5,              -- tiles from the door at least
     WATCH = { 4, 8 },
@@ -31,7 +32,8 @@ end
 -- Did it do what this kind is about? "ok", or "look": something to look at. (To come through is not always possible)
 local function judge(c, r, left)
     if c.seen.Dead then return "look" end
-    if c.variant == "crowd" then return (c.fled > 0 or r and r.left) and "ok" or "look" end
+    -- It got out in time, or had no need to
+    if c.variant == "crowd" then return (c.fled > 0 or r and r.left or left == 0 and not c.hurt) and "ok" or "look" end
     local all = r and r.seen == r.rooms
     if c.variant == "locked" then return all and not c.window and "ok" or "look" end
     return all and left == 0 and "ok" or "look"
@@ -46,9 +48,11 @@ end
 local function finish(c, why)
     W.running = nil
     if c.front.lock then pcall(lock, c.front.door, false) end
+    if c.front.opened then pcall(lock, c.front.opened, true) end
     local left = 0
     for i = 1, #c.zombies do if not c.killed[i] and not c.zombies[i]:isDead() then left = left + 1 end end
-    local r = c.npc.lastHouse
+    local r, body = c.npc.lastHouse, c.npc.body
+    c.hurt = body:isDead() or body:getBodyDamage():getOverallBodyHealth() < W.UNHURT or body:getBodyDamage():getNumPartsBitten() > 0
     W.verdict = why ~= "stopped" and judge(c, r, left) or nil
     W.last = string.format("%s%s; rooms seen %s, missed: %s; zombies %d, %d left alive; driven away %d times, %.0f s",
         c.variant and c.variant .. ": " or "", r and r.why or "did not finish", r and string.format("%d of %d", r.seen, r.rooms) or "-", r and r.missed ~= "" and r.missed or "none", #c.zombies, left, c.fled, c.seconds)
@@ -62,19 +66,21 @@ local function finish(c, why)
     T.Journal.flush()
 end
 
-local function another(all, d)
-    for _, other in ipairs(all) do
-        if other.building == d.building and T.People.distance(other.outside, d.outside:getX(), d.outside:getY()) >= W.DOORS then return true end
+-- Another way in, locked or not: the scene opens it
+local function another(player, d)
+    for _, other in ipairs(RemainNative.entrances(player, d.building)) do
+        if other.door ~= d.door and T.People.distance(other.outside, d.outside:getX(), d.outside:getY()) >= W.DOORS then return other.door end
     end
-    return false
+    return nil
 end
 
 -- The nearest of those with the right number of rooms, or the nearest of all
 local function choose(player, variant)
     local best, bestCost
-    local all = RemainNative.fronts(player, math.min(W.HOUSES, T.People.FAR_TILES - 15))
+    local most = T.People.FAR_TILES - 15
+    local all = RemainNative.fronts(player, variant and variant ~= "crowd" and most or math.min(W.HOUSES, most))
     for _, d in ipairs(all) do
-        local fits = variant ~= "locked" or another(all, d)
+        local fits = variant ~= "locked" or another(player, d) ~= nil
         if variant == "floors" then fits = d.building:getDef():getMaxLevel() > 0 end
         local cost = d.gap + (d.rooms < W.ROOMS[1] and 100 * (W.ROOMS[1] - d.rooms) or d.rooms > W.ROOMS[2] and 50 * (d.rooms - W.ROOMS[2]) or 0)
         if fits and (not best or cost < bestCost) then best, bestCost = d, cost end
@@ -85,7 +91,11 @@ end
 -- Where they wait: each in another room, or all in one
 local function places(front, variant)
     if variant ~= "crowd" then return RemainNative.roomPlaces(front.building, front.inside, W.APART, W.ZOMBIES) end
-    local first, used, list = RemainNative.roomPlaces(front.building, front.inside, W.APART, 1)[1], {}, {}
+    -- The largest room that is not right behind the door
+    local first, used, list = nil, {}, {}
+    for _, square in ipairs(RemainNative.roomPlaces(front.building, front.inside, W.APART, front.rooms)) do
+        if not first or square:getRoom():getSquares():size() > first:getRoom():getSquares():size() then first = square end
+    end
     for _ = 1, first and W.CROWD or 0 do
         local square = T.SelfTest.squareAround(first:getX() + 0.5, first:getY() + 0.5, first:getZ(), { 0, 4 }, first:getRoom(), function(x, y, s)
             return not used[s] and -T.People.distance(first, x - 0.5, y - 0.5) or nil
@@ -117,6 +127,11 @@ function W.start(variant)
     if variant == "locked" then
         front.lock = true
         lock(front.door, true)
+        local other = another(player, front)
+        if other:isLocked() or other:isLockedByKey() then
+            front.opened = other
+            lock(other, false)
+        end
     end
     local c = { npc = npc, front = front, variant = variant, zombies = {}, killed = {}, seen = {}, seconds = 0, fled = 0, rooms = -1, at = getTimestampMs() }
     for _, square in ipairs(places(front, variant)) do

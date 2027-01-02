@@ -14,7 +14,8 @@ local B = {
     SETTLE_MS = 5500,       -- models are loaded, all are on the way; the game keeps the sounds of the removed for 5 s
     MEASURE_MS = 6000,
     LEAVE_MS = 8000,        -- at the end: until the game has let the last ones go (their sounds 5 s, our Java 3 s),
-    COLLECT_MS = 5000,      -- then the memory is cleaned, and no removed body may be left in it
+    COLLECT_MS = 5000,      -- then the memory is cleaned, and no removed body may be left in it. Before the beginning too:
+                            -- what other scenes have left behind is not ours
     KEPT = 6,               -- but for so many: scratch lists of the game name the last few until it writes over them
     ROOM = { 2, 9 },        -- they stay so many tiles about the player
 }
@@ -75,10 +76,10 @@ function B.start()
         player:Say(getText("IGUI_TWR_BenchCrowd"))
         return false
     end
-    B.running = { stage = 1, people = {}, table = {}, removed = 0, x = player:getX(), y = player:getY(), z = math.floor(player:getZ()), room = here:getRoom() }
+    B.running = { stage = 1, before = true, next = getTimestampMs() + B.COLLECT_MS, people = {}, table = {}, removed = 0, x = player:getX(), y = player:getY(), z = math.floor(player:getZ()), room = here:getRoom() }
     T.log(string.format("=== MEASUREMENT begins: PZ_Optimization %s, limit %d fps, %d NPCs and %d zombies here already ===", RemainNative.pzopt(),
         getPerformance():getFramerate(), #T.people, getCell():getZombieList():size()))
-    stage(B.running, getTimestampMs())
+    RemainNative.collect()
     return true
 end
 
@@ -93,13 +94,18 @@ function B.tick()
     local now = getTimestampMs()
     wander(b)
     if now < b.next then return end
+    if b.before == true then
+        b.before = RemainNative.kept()
+        T.log(string.format("memory: %d bodies removed earlier are still in it", b.before))
+        return stage(b, now)
+    end
     if b.leaving then
         RemainNative.collect()
         b.leaving, b.collecting, b.next = nil, true, now + B.COLLECT_MS
         return
     end
     if b.collecting then
-        local kept = RemainNative.kept()
+        local kept = math.max(0, RemainNative.kept() - b.before)
         b.kept = kept
         T.log(string.format("%s: %d of %d removed bodies stay in the memory after cleaning it", kept > B.KEPT and "WARN memory" or "memory", kept, b.removed))
         return finish()

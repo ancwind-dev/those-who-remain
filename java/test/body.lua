@@ -808,6 +808,32 @@ do
     check(until_(function() return n.order.loud end, 200) and body.hand == pistol and journal("no time to change weapons"), "shoots with what it has")
     until_(function() return z:isDead() end, 2000) home()
     body:getInventory():Remove(pistol) body.hand, n.guns, n.arms = hammer, nil, nil
+    -- It runs round in circles and never comes near: no waiting for that
+    home()
+    z = zombie(3, 0) z.stuck, z.target = true, body
+    z.leans, z.round, z.circles = 0.1, (T.Arms.inHand(body) or hammer):getMaxRange() + 0.05, body
+    P.fight(n, z, "told to")
+    check(until_(function() return z:isDead() end, 1500) and journal("it gets no nearer than"), "strikes at one that runs round it") z.circles = nil
+    -- Somebody looks on and stands between the two: round them, and the blow comes
+    home()
+    z = zombie(3, 0) z.stuck, z.target = true, body
+    barred = true
+    player.x, player.y = body.x + 2, body.y
+    check(P.fight(n, z, "told to") and until_(function() return n.order.stall and n.order.stall.told end, 200) and journal("the player stands between us: I go round"), "sees who is in the way")
+    check(until_(function() return body.side ~= 0 and body.ahead == 0 end, 20), "steps to the side")
+    local first = body.side
+    check(until_(function() return body.side == -first and body.ahead == 0 end, 400), "then to the other")
+    barred = nil check(until_(function() return z:isDead() end, 2000), "and makes an end of it")
+    -- Nobody there, and its blow does not end
+    home() player.x, player.y = 0.5, 0.5
+    z = zombie(3, 0) z.stuck, z.target = true, body
+    barred = true
+    local was = J.odd
+    P.fight(n, z, "told to")
+    check(until_(function() return J.odd == was + 1 end, 300) and journal("ODD I do not get at it, and nobody is in the way"), "that is strange")
+    body.stuck, body.swing = true, 1e9 n.order.stall = nil
+    check(until_(function() return not body.stuck end, 400) and journal("WARN my blow does not end"), "lets go of a blow that never comes") body.swing = nil
+    barred = nil until_(function() return z:isDead() end, 2000)
     -- Nowhere to go: neither
     home()
     fenced = true
@@ -918,6 +944,15 @@ do
     for i = 1, 7 do zombie(-6, i - 4) end
     check(until_(function() return not stage() end, 100) and n.order.kind == "flee" and n.breached, "too many: away from there")
     tick(100) check(not stage(), "and not back into that house")
+    -- They beat on the door: the gun into the hand. They are in, run, and are that near: nobody gets away from those
+    clear() outside() body:getInventory():AddItem(pistol) n.guns = nil runners(9.5)
+    check(until_(function() return stage() == "hide" end, 2500) and body.hand == hammer, "hides, the weapon in its hand")
+    clear() other = zombie(-9.5, -3.5) other.stuck, other.thumps, other.target = true, true, body
+    check(until_(function() return body.hand == pistol end, 200) and journal("my gun is ready for them") and stage() == "hide", "the gun, as long as it hears them")
+    other.thumps = nil
+    for i = 1, 5 do z = zombie(-3, i - 3, 1) z.stuck = true end
+    check(until_(function() return n.order.kind == "fight" end, 20) and journal("they have broken in and are too near"), "stands its ground")
+    clear() body:getInventory():Remove(pistol) body.hand, n.guns, n.arms = hammer, nil, nil
     -- Locked: it finds out at the door, and does not try again
     outside() door.locked = true runners(9.5)
     check(until_(function() return stage() == "run" end, 100), "it cannot see that")
@@ -1278,9 +1313,10 @@ check(until_(function() return RemainNative.count() == 10 end, 9000), "ten bodie
 check(until_(function() return not T.Bench.running end, 9000) and begun == 7 and journal("MEASURED 10 bodies"), "seven stages")
 check(RemainNative.count() == 0 and #T.people == 0, "cleans up too")
 check(collected and journal("memory: 0 of 16 removed"), "nothing stays in the memory")
-hoards = true
+T.Bench.start() tick(400) hoards = true
+check(until_(function() return not T.Bench.running end, 9000) and journal("memory: 0 bodies removed earlier") and journal("WARN memory: 9 of 16"), "says so when something does")
 T.Bench.start()
-check(until_(function() return not T.Bench.running end, 9000) and journal("WARN memory: 9 of 16"), "says so when something does")
+check(until_(function() return not T.Bench.running end, 9000) and journal("memory: 9 bodies removed earlier") and T.Bench.verdict == "ok", "but not for what others have left")
 hoards = nil
 check(files["zombies_" .. J.slot .. ".txt"]:find("z1 - | idle", 1, true), "the zombies have their own log")
 T.Bench.start() tick(300)
@@ -1448,7 +1484,8 @@ player.x, player.y = 0.5, 0.5
 
 ----- through a house, room by room -----
 local C = T.Clear
-local function inner() return { IsOpen = function(d) return d.open == true end } end
+local function inner() return { IsOpen = function(d) return d.open == true end, isLocked = function(d) return d.locked == true end, isLockedByKey = function(d) return d.locked == true end,
+    setLocked = function(d, on) d.locked = on end, setLockedByKey = function() end } end
 local function plan()
     rooms = { { name = "hall", x = 102, y = 20, corner = 101 }, { name = "kitchen", x = 106, y = 20, door = inner(), near = 104 }, { name = "bedroom", x = 102, y = 26, corner = 120 } }
     for _, d in ipairs({ "open", "locked", "broken" }) do door[d] = nil end
@@ -1565,17 +1602,17 @@ check(T.Sweep.verdict == nil and not T.Quiet.busy(), "nothing to say about it")
 -- Its kinds: a locked door, two floors, too many
 plan() blind = true
 check(not T.Sweep.start("locked") and not T.Quiet.on and journal("no house with two doors"), "two doors are needed")
-rear = inner() rear.isLocked = function() return false end
-check(T.Sweep.start("locked") and door.locked, "locked for the scene")
+rear = inner() rear.locked = true
+check(T.Sweep.start("locked") and door.locked and not rear.locked, "locked for the scene, and the other one not")
 check(until_(function() return not T.Sweep.running end, 15000) and T.Sweep.verdict == "ok" and not door.locked and rear.open and not door.open and journal("SWEEP done, it is through: locked: the house is clear"), "in by the other one: " .. tostring(T.Sweep.last))
-plan() T.Sweep.start("locked") T.Sweep.stop() check(not door.locked and not T.Sweep.verdict, "and open again when it is stopped") rear = nil
+plan() T.Sweep.start("locked") T.Sweep.stop() check(not door.locked and not T.Sweep.verdict, "and open again when it is stopped") check(rear.locked, "the other one locked again") rear = nil
 plan() check(not T.Sweep.start("floors") and journal("no house with a floor above"), "a floor above is needed")
 upstairs = true check(T.Sweep.start("floors"), "two floors") T.Sweep.stop() upstairs = nil
 plan() blind = nil check(T.Sweep.start("crowd") and #zombies == T.Sweep.CROWD, "a crowd: " .. #zombies)
 check(until_(function() return not T.Sweep.running end, 20000) and T.Sweep.verdict, "ends: " .. tostring(T.Sweep.last))
 check(#T.people == 0 and #zombies == 0 and not T.Quiet.on, "and leaves nothing behind")
 -- All of them, one after the other, and nobody sits by
-plan() blind, wits, upstairs, rear, corpses = true, true, true, inner(), true rear.isLocked = function() return false end
+plan() blind, wits, upstairs, rear, corpses = true, true, true, inner(), true
 player.x, player.y, P.FAR_TILES = 60.5, 20.5, 68
 check(T.Checks.all() and not T.Checks.click("Eyes"), "all of them")
 tick(600) check(T.Quiet.busy() == "SelfTest" and not T.Checks.click("Scene"), "the first one")
@@ -1609,6 +1646,8 @@ found = odd() c.odd, c.watch = nil, nil
 for i = 1, 20 do c.order = { kind = i % 2 == 0 and "hold" or "flee" } O.look(c, clock + i * 500) end check(found() == 1 and journal("ODD it cannot make up its mind"), "cannot make up its mind")
 found = odd() c.odd, c.watch, c.state = nil, nil, "fighting" c.order = { kind = "fight", name = "one", foe = newBody(22, 20, 0) }
 for i = 1, 30 do O.look(c, clock + i * 500) end check(found() == 1 and journal("ODD neither of them strikes or moves"), "a fight without blows")
+found = odd() c.odd, c.watch, c.wits = nil, nil, nil
+for i = 1, 30 do O.look(c, clock + i * 500) end check(found() == 1, "in the self-test too") c.wits = true
 found = odd() c.odd, c.watch = nil, nil c.order = { kind = "clear", stage = "rooms", look = { rooms = 2 } }
 for i = 1, 200 do c.body.x = 20 + i % 5 * 2 O.look(c, clock + i * 500) end check(found() == 1 and journal("ODD no room more for"), "goes round in a house for nothing")
 found = odd() c.odd, c.watch, c.wits = nil, nil, nil c.order = { kind = "flee" }

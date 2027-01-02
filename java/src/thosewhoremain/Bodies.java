@@ -653,15 +653,22 @@ public final class Bodies {
             if (Math.hypot(z.getX() - player.getX(), z.getY() - player.getY()) < 20) near++;
         }
         int left = 0;
+        StringBuilder who = new StringBuilder();
         GONE.removeIf(r -> r.get() == null);
         for (WeakReference<IsoPlayer> r : GONE) {
             IsoPlayer body = r.get();
-            if (body != null && (body.hasActiveModel() || inWorld(cell, body))) left++;
+            if (body == null) continue;
+            boolean model = body.hasActiveModel(), world = inWorld(cell, body);
+            if (!model && !world) continue;
+            left++;
+            SurvivorDesc desc = body.getDescriptor();
+            if (left <= 3) who.append(left == 1 ? " (" : ", ").append(desc == null ? "?" : desc.getForename() + " " + desc.getSurname())
+                .append(model ? ", drawn" : "").append(world ? ", updated" : "").append(body.isDead() ? ", dead" : "");
         }
         Runtime vm = Runtime.getRuntime();
         return String.format(Locale.ROOT,
-            "player at %.0f,%.0f; zombies %d, within 20 tiles %d, with a model %d, after somebody %d; objects %d; removed bodies still at work %d, in memory %d; memory %d MB",
-            player.getX(), player.getY(), cell.getZombieList().size(), near, drawn, after, cell.getObjectList().size(), left, GONE.size(),
+            "player at %.0f,%.0f; zombies %d, within 20 tiles %d, with a model %d, after somebody %d; objects %d; removed bodies still at work %d%s, in memory %d; memory %d MB",
+            player.getX(), player.getY(), cell.getZombieList().size(), near, drawn, after, cell.getObjectList().size(), left, left > 0 ? who + ")" : "", GONE.size(),
             (vm.totalMemory() - vm.freeMemory()) >> 20);
     }
 

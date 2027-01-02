@@ -278,11 +278,17 @@ end
 
 ----- or get away -----
 
+-- One that runs is too near to get away from. Also: has it no breath left
+function H.close(npc, t)
+    local tired = npc.body:getMoodles():getMoodleLevel(MoodleType.ENDURANCE) >= H.TIRED
+    return t.fast ~= nil and t.fast < (tired and H.OUTRUN_TIRED or H.OUTRUN), tired
+end
+
 local function scared(npc, now, t)
     if t.danger <= t.courage or now < (npc.standUntil or 0) then return false end
-    local tired = npc.body:getMoodles():getMoodleLevel(MoodleType.ENDURANCE) >= H.TIRED
+    local close, tired = H.close(npc, t)
     -- Too near to run far, but there may be a door nearer still
-    if t.fast and t.fast < (tired and H.OUTRUN_TIRED or H.OUTRUN) and not T.Shelter.find(npc, now, t, true) then
+    if close and not T.Shelter.find(npc, now, t, true) then
         npc.standUntil, npc.standsFor = now + H.STAND_MS, "too near"
         T.log((tired and "too many of them, and I have no breath left to run: " or "too many of them, and too close to run: ") .. outline(t), npc)
         return false

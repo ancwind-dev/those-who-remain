@@ -35,7 +35,7 @@ function list(t) return { size = function() return #t end, get = function(_, i) 
 
 ----- squares: everything with x >= 100 is the inside of a house, its west wall has one window at y 10 -----
 unloaded = function() return false end
-house = { getBuilding = function() return "house" end, getName = function() return "hall" end }
+house = { getBuilding = function() return "house" end, getName = function() return "hall" end, getSquares = function() return list({ 1, 2, 3 }) end }
 squares, zombies = {}, {}
 function square(x, y, z)
     local key = x .. "," .. y .. "," .. z
@@ -228,7 +228,9 @@ function newBody(x, y, z)
         getSecondaryHandItem = function(s) return s.other end, setSecondaryHandItem = function(s, i) s.other = i end,
         getPerkLevel = function(_, perk) assert(perk) return skills[perk] or 0 end, setPerkLevelDebug = function(_, perk, level) assert(perk) skills[perk] = level end,
         getXp = function() return { setXPToLevel = function(_, perk, level) assert(skills[perk] == level) end } end, skills = skills,
-        isOnFloor = function(s) return s.down == true end, isGodMod = function(s) return s.god == true end, getMeleeDelay = function(s) return s.delay or 0 end, getAimingDelay = function(s) return s.blur or 25 end,
+        isOnFloor = function(s) return s.down == true end, isGodMod = function(s) return s.god == true end, getMeleeDelay = function(s) return s.delay or 0 end, getRecoilDelay = function() return 0 end,
+        isAttackStarted = function(s) return s.stuck == true end, setAttackStarted = function(s, on) assert(on == false) s.stuck = nil end,
+        isPerformingAttackAnimation = function() return false end, setPerformingAttackAnimation = function(_, on) assert(on == false) end, getAimingDelay = function(s) return s.blur or 25 end,
         getMoodles = function(s) return { getMoodleLevel = function(_, m) assert(m == "breath") return s.tired or 0 end } end,
         Kill = function(s) s.health = 0 end, isGhostMode = function(s) return s.ghost == true end, setGhostMode = function(s, on) assert(type(on) == "boolean") s.ghost = on end,
         teleportTo = function(s, x, y) s.x, s.y = x + 0.5, y + 0.5 end, getClimbingFailChanceInt = function() return 5 end,
@@ -575,7 +577,7 @@ local function fight(b)
                 if b.hand.kind == "Pistol" then rack(b.hand) else pumps = b end
                 b.blur = 15
             end
-            if (shot or gap <= math.max(1.25, not b.shove and b.hand and b.hand:getMaxRange() or 0)) and not harmless then
+            if (shot or gap <= math.max(1.25, not b.shove and b.hand and b.hand:getMaxRange() or 0) + (foe.leans or 0)) and not harmless then
                 local prey = foe.class == "IsoZombie"
                 if not b.shove or foe.down and not painless then foe.health = foe.health - 20 end
                 if b.shove and not foe.down and (b.pushes or prey and b.landed % 3 == 0) then foe.down = true end
@@ -604,7 +606,7 @@ local function fight(b)
         b.plain, b.wish = (b.plain or 0) + 1, nil
         return
     end
-    if not (walled and b.ahead < 0) and (far > 0.4 or b.ahead < 0) then
+    if not (walled and b.ahead < 0) and not (barred and far < 1.9 and b.ahead > 0) and (far > 0.4 or b.ahead < 0) then
         b.x, b.y = b.x + (dx * b.ahead - dy * b.side) / far * 0.03, b.y + (dy * b.ahead + dx * b.side) / far * 0.03
     end
     if b.wish then
@@ -639,6 +641,10 @@ function tick(times)
                     end
                 end
                 local at = z.target
+                if z.circles then
+                    z.turned = (z.turned or 0) + 0.02
+                    z.x, z.y = z.circles.x + math.cos(z.turned) * z.round, z.circles.y + math.sin(z.turned) * z.round
+                end
                 if wits and at and not z.down and not z.stuck and (z.x >= 100) == (at.x >= 100) then
                     local dx, dy = at.x - z.x, at.y - z.y
                     local far, step = math.sqrt(dx * dx + dy * dy), z.speed == 1 and 0.1 or 0.02

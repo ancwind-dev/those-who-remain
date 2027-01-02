@@ -127,7 +127,8 @@ function G.wants(npc, now, gap)
     if not gun then return nil end
     local body, o = npc.body, npc.order
     local held = body:getPrimaryHandItem() == gun
-    if o.kind ~= "fight" then return held and gun or nil end
+    -- Hidden, and they beat on the door: those it has run from, and they may be in at any moment
+    if o.kind ~= "fight" then return (held or o.shelter and o.shelter.heard) and gun or nil end
     if not worthIt(npc, o, gun, held, gap) then return nil end
     local other = #T.Arms.carried(body) > 0
     if held then

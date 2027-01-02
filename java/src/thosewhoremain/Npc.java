@@ -30,6 +30,10 @@ final class Npc {
     float side;
     /** Strike as soon as possible, until this time (System.nanoTime); 0: no wish to. */
     long wish;
+    /** Since when it has wanted to strike and has not, 0: it does not want to; what kept it from it, in updates: for the journal. */
+    long wants;
+    long wantedAt;
+    int sideways, tooFar, unready;
     boolean shove;
     /** The next shot is for the head: Shot. */
     boolean head;

@@ -1,7 +1,8 @@
 -- Hiding in a house. One that runs from zombies looks out for a front door it can reach before they do; it goes in, shuts the
 -- door behind it, keeps away from doors and windows, gets its breath back and waits until nothing is to be heard or seen
 -- of them for a while. It cannot see whether a shut door is locked: it finds out when it gets there, and remembers.
--- A shut door only wins time, they beat it down. When they are in, Head.lua decides again: fight or run.
+-- A shut door only wins time, they beat it down: as long as it hears them it has its gun in the hand. When they are in, Head.lua
+-- decides again: fight or run. From those that run and are that near already nobody gets away: it stands and fights.
 -- The order stays "flee"; its "shelter" says how far this has got: run, shut, listen, deep, hide.
 
 require "ThoseWhoRemain/Journal"
@@ -57,16 +58,17 @@ local function tired(npc) return npc.body:getMoodles():getMoodleLevel(MoodleType
 
 -- How dangerous those are that it sees now in this house, the nearest, and whether one of them is after it; nil: nobody
 local function within(t, house, now)
-    local danger, first, after
+    local danger, first, after, fast
     for _, k in ipairs(t.list) do
         local square = k.at == now and k.z:getCurrentSquare()
         if square and square:getBuilding() == house then
             danger = (danger or 0) + T.Head.weight(k)
             if not first or k.gap < first.gap then first = k end
             after = after or k.me and not k.awayAt
+            if k.stands and k.speed == 1 and (not fast or k.gap < fast) then fast = k.gap end
         end
     end
-    return danger, first, after
+    return danger, first, after, fast
 end
 
 local function shunned(npc, d, now)
@@ -188,6 +190,10 @@ end
 function STEPS.hide(npc, s, now)
     if T.Wounds.step(npc, now) then return end
     T.Arms.rest(npc, now)
+    if s.heard and not s.armed and T.Guns.armed(npc.body) then
+        s.armed = true
+        T.note(npc, "my gun is ready for them")
+    end
     if now - s.quietAt > S.QUIET_MS then
         T.log("nothing to be heard of them any more", npc)
         T.People.calm(npc, now)
@@ -210,7 +216,7 @@ function S.step(npc, now, t)
         P.halt(npc)
         behind(npc, s)
     end
-    local danger, first, after = within(t, s.building, now)
+    local danger, first, after, fast = within(t, s.building, now)
     -- Too many of them, but none has noticed it: it keeps still
     local still = home and danger and danger > t.courage and not after
     if still and not s.still then T.note(npc, string.format("%d of them in the house, they have not seen me: I keep still", #t.list)) end
@@ -221,8 +227,9 @@ function S.step(npc, now, t)
         P.halt(npc)
         T.log(home and "they are in the house" or "I am out of the house again", npc)
         -- Those left behind the door do not count now
-        if home and danger <= t.courage then
-            T.Head.stand(npc, now, t, "I can take these on", first)
+        local dares = home and danger <= t.courage
+        if dares or home and T.Head.close(npc, { fast = fast }) then
+            T.Head.stand(npc, now, t, dares and "I can take these on" or "they have broken in and are too near", first)
             return true
         end
         return false

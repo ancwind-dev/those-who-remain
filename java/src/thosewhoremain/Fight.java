@@ -53,6 +53,7 @@ final class Fight {
     private static final float AHEAD = 1.8f;
     /** The game was told to strike and has not begun after this: something came in between. */
     private static final long STUCK = 1_500_000_000L;
+    private static final long LONG_WISH = 3_000_000_000L, BREAK = 1_000_000_000L;
 
     /** The game's own mark that a blow has been heard. */
     private static final String HEARD = "PlayedSwingSound";
@@ -66,6 +67,7 @@ final class Fight {
             n.tracked = 0;
             n.far = -1;
             n.closing = 0;
+            n.wants = 0;
         }
         n.beside = 0;
         n.walks = false;
@@ -120,6 +122,24 @@ final class Fight {
         float took = (Clock.nanos() - n.struck) / 1e9f;
         if (Clock.times() > 1 || took <= 0 || took > LONGEST) return;
         LANDING.merge(weapon.getType(), took, (old, now) -> old + (now - old) * 0.3f);
+    }
+
+    /** Why does nothing come of a wish to strike? Said once, when that has gone on for some time. */
+    private static void held(Npc n, IsoPlayer body, boolean faces, float far) {
+        long now = Clock.nanos();
+        boolean anew = now - n.wantedAt > BREAK;    // it has done something else in between
+        n.wantedAt = now;
+        if (n.wants == 0 || anew && n.wants > 0) {
+            n.wants = now;
+            n.sideways = n.tooFar = n.unready = 0;
+        }
+        if (!faces) n.sideways++;
+        else if (!comes(n, body, far)) n.tooFar++;
+        else n.unready++;
+        if (n.wants < 0 || now - n.wants < LONG_WISH) return;
+        n.note(String.format(Locale.ROOT, "I have wanted to strike for %.0f s: not turned to it %d updates, too far %d, arms not ready %d; it is at %.2f tiles, I strike from %.2f",
+            LONG_WISH / 1e9, n.sideways, n.tooFar, n.unready, far, n.reach));
+        n.wants = -1;
     }
 
     /** One update. True: in the stance, and the controls are filled in. Must run while the game takes the body for number INSIDE. */
@@ -186,6 +206,7 @@ final class Fight {
         if (n.wish != 0) {
             if (Clock.nanos() > n.wish || !(foe instanceof IsoZombie) && Down.posture(foe) != Down.STANDS) n.wish = 0;
             else if (faces && comes(n, body, far) && ready(body) && (n.shove || Shot.gun(body) == null || Shot.tracks(n))) strike(n, body, vars, far);
+            else held(n, body, faces, far);
         }
         return true;
     }
@@ -225,6 +246,7 @@ final class Fight {
             return;
         }
         n.strikes++;
+        n.wants = 0;
         n.swings = true;
         // SwipeStatePlayer.enter plays these for a real player only
         if (body.isDoShove()) body.playSound(body.isAimAtFloor() ? "AttackStomp" : "AttackShove");

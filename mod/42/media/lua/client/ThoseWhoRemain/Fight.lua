@@ -64,6 +64,15 @@ local F = {
     LETS_ROOM = 0.9,        -- ... and so much further than both can reach it stays away until then
     CHASE_MS = 300,         -- the way to a running foe is looked for this often, at most
     LOST_MS = 3000,
+    SWING = 900,            -- a zombie that gets no nearer for so long may run round it in circles: the game lets them turn only so fast
+                            -- (26 s in 0.9.2, 1.1 tiles away). No waiting for its best distance then, but a blow ...
+    LIMB = 0.15,            -- ... from so much further than the weapon's reach: the game measures to the head, and that leans forward
+    STALL_TILES = 2.5,      -- the weapon raised, a foe on its feet this near ...
+    STALL_SAME = 0.4,       -- ... and neither nearer nor further by so much, no blow ...
+    STALL = 2500,           -- ... for so long: something is in between that is no wall. Round it ...
+    ROUND_MS = 1500,        -- ... for so long, and then the other way
+    LINE = 0.6,             -- tiles: one who stands this close to the line between the two is in the way
+    HELD = 6000,            -- a blow that takes this long will never come
 }
 T.Fight = F
 
@@ -142,7 +151,7 @@ function F.turn(npc, foe, new)
     o.foe, o.name = foe, F.nameOf(foe)
     o.low, o.tight, o.fallAt, o.backAt, o.sightAt, o.trigger, o.waitAt = nil, nil, nil, nil, nil, nil, nil
     o.x, o.tried, o.nextLook, o.waitUntil = nil, nil, nil, nil
-    o.let, o.letsUntil = nil, nil
+    o.let, o.letsUntil, o.stall, o.circles = nil, nil, nil, nil
     o.gapWas, o.comesAt, o.walked = nil, nil, nil
     if o.stance then RemainNative.stance(npc.body, foe) end
 end
@@ -295,10 +304,58 @@ local function makeRoom(npc, o, now)
     local _, mine = rangeOf(inHand(body))
     local _, his = rangeOf(inHand(o.foe))
     local room = math.max(mine, his, T.Guns.inHand(body) and T.Guns.KEEP or 0) + F.LETS_ROOM
-    o.struck, o.hurt, o.low, o.tight, o.trigger, o.reel = nil, nil, nil, nil, nil, 0
+    o.struck, o.hurt, o.low, o.tight, o.trigger, o.reel, o.stall = nil, nil, nil, nil, nil, 0, nil
     local ahead, side = T.People.distance(body, o.foe:getX(), o.foe:getY()) < room and -1 or 0, 0
     if ahead == 0 then o.backAt = nil elseif cornered(npc, o, now) then ahead, side = 0, o.side ~= 0 and o.side or 1 end
     RemainNative.step(body, ahead, side)
+end
+
+-- Somebody who looks on stands between the two: another NPC, or the player
+local function inLine(body, foe)
+    local x, y = foe:getX(), foe:getY()
+    local function there(other)
+        return other ~= body and other ~= foe and not other:isDead() and math.floor(other:getZ()) == math.floor(body:getZ())
+            and T.People.distance(other, x, y) < T.People.distance(body, x, y)
+            and T.Head.passes(body, x, y, { x = other:getX(), y = other:getY() }) < F.LINE
+    end
+    for _, other in ipairs(T.people) do if there(other.body) then return other.name end end
+    local player = getSpecificPlayer(0)
+    return player and there(player) and "the player" or nil
+end
+
+-- A blow that began and never ends: as long as it lasts there is no other
+local function letGo(npc, o, now)
+    local body = npc.body
+    local strikes = RemainNative.strikes(body)
+    if not RemainNative.striking(body) or o.heldBlow ~= strikes then
+        o.heldBlow, o.heldAt = strikes, now
+    elseif now - o.heldAt > F.HELD then
+        T.log("WARN my blow does not end: I let go of it. State " .. tostring(body:getCurrentStateName()), npc)
+        body:setAttackStarted(false)
+        body:setPerformingAttackAnimation(false)
+        o.heldAt = now
+    end
+end
+
+-- Face to face, and nothing comes of it: to which side to go round, 1 or -1, or 0
+local function stalled(npc, o, now, gap, stands)
+    local body, s = npc.body, o.stall
+    local strikes, striking = RemainNative.strikes(body), RemainNative.striking(body)
+    if s and stands and s.strikes == strikes and now < s.round then return s.side end
+    if not s or not stands or now < o.rest or gap > F.STALL_TILES or s.strikes ~= strikes or math.abs(s.gap - gap) > F.STALL_SAME then
+        o.stall = { strikes = strikes, gap = gap, at = now, round = 0, side = s and s.side or ZombRand(2) * 2 - 1 }
+        return 0
+    end
+    if now - s.at < F.STALL then return 0 end
+    if not s.told then
+        s.told = true
+        local who = inLine(body, o.foe)
+        T.log(string.format("%s: I go round. %.2f tiles, striking %s, attack %s, its animation %s, arms %.1f, recoil %.1f, state %s", who and who .. " stands between us" or "ODD I do not get at it, and nobody is in the way",
+            gap, tostring(striking), tostring(body:isAttackStarted()), tostring(body:isPerformingAttackAnimation()), body:getMeleeDelay(), body:getRecoilDelay(), tostring(body:getCurrentStateName())), npc)
+    end
+    s.side, s.round = -s.side, now + F.ROUND_MS
+    s.at = s.round
+    return s.side
 end
 
 -- In the stance: where to step, and whether to strike. room: it wants to draw another weapon, so the foe is to be got off
@@ -358,7 +415,19 @@ local function exchange(npc, o, now, gap, room, coming)
     else
         ahead = coming and 0 or 1
         -- The blow begins before it is here, or it will be too close for the weapon by then
-        if instanceof(foe, "IsoZombie") then RemainNative.meet(body, bare, reach) end
+        if instanceof(foe, "IsoZombie") then
+            local s, longest = o.stall, reach / F.REACH + F.LIMB
+            if s and now - s.at > F.SWING and gap <= longest then
+                ahead = 0
+                RemainNative.meet(body, bare, longest)
+                if not o.circles then
+                    o.circles = true
+                    T.note(npc, string.format("it gets no nearer than %.2f tiles: I strike from here", gap))
+                end
+            else
+                RemainNative.meet(body, bare, reach)
+            end
+        end
     end
     if ahead == -1 then
         if cornered(npc, o, now) then
@@ -368,6 +437,9 @@ local function exchange(npc, o, now, gap, room, coming)
     else
         o.backAt = nil
     end
+    letGo(npc, o, now)
+    local round = stalled(npc, o, now, gap, posture == "stands")
+    if round ~= 0 then ahead, side = 0, round end
     RemainNative.step(body, ahead, side)
 end
 

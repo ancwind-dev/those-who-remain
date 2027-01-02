@@ -86,9 +86,14 @@ end
 
 function O.look(npc, now)
     local body, o = npc.body, npc.order
-    if npc.dead or body:isDead() or npc.test and not npc.wits or body:getVehicle() then return end
+    if npc.dead or body:isDead() or body:getVehicle() then return end
     npc.watch = npc.watch or {}
     local w = npc.watch
+    -- The self-test decides for its bodies, but how they fight is their own affair
+    if npc.test and not npc.wits then
+        if o.kind == "fight" then fights(npc, w, o, now) end
+        return
+    end
     changes(npc, w, o, now)
     -- These take as long as they take
     if npc.loading or npc.entry or npc.fetch or npc.action and (npc.action.binds or npc.action.draws) or tostring(npc.bodyState):find("^climb") then
