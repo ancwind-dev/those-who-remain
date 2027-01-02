@@ -162,7 +162,7 @@ ModData = { getOrCreate = function(name) modData[name] = modData[name] or {} ret
 -- What is in a cupboard is decided when somebody opens it
 ItemPicker = { fillContainer = function(b, c) assert(c.class == "IsoPlayer" and not b.explored, "filled twice") for _, name in ipairs(b.holds or {}) do b:AddItem(name) end end,
     updateOverlaySprite = function(o) assert(o) overlays = (overlays or 0) + 1 end }
-meals = { Crisps = 0.15, Apple = 0.1, BeefJerky = 0.2, Rotten = 0.2, TinnedBeans = 0.3 }
+meals = { Salt = 0.1, Crisps = 0.15, Apple = 0.1, BeefJerky = 0.2, Rotten = 0.2, TinnedBeans = 0.3 }
 sizes = { Bag_Schoolbag = 15, Bag_Big = 25, Bag_Small = 5 }
 CharacterActionAnims = { Bandage = "bandage", Eat = "eat" }
 ISHealthPanel = { getBandageType = function(part) return assert(part.kind) end }
@@ -182,7 +182,7 @@ function instanceItem(name)
     local gun, cloth = kind == "Pistol" or kind == "Shotgun", damages[kind] == nil
     local clip = kind == "Pistol"
     local inside = sizes[kind] and box({})
-    return { IsFood = function() return meals[kind] ~= nil end, isRotten = function() return kind == "Rotten" end, getHungerChange = function() return -meals[kind] end, isbDangerousUncooked = function() return false end,
+    return { IsFood = function() return meals[kind] ~= nil end, isRotten = function() return kind == "Rotten" end, getHungerChange = function() return -meals[kind] end, isbDangerousUncooked = function() return false end, isSpice = function() return kind == "Salt" end,
         getDisplayCategory = function() return kind == "Pills" and "FirstAid" or "Junk" end, canBeEquipped = function() return sizes[kind] and "back" or nil end, getCapacity = function() return sizes[kind] end,
         getInventory = function() return inside end, getAmmoBox = function() return clip and "Base.Bullets9mmBox" or "Base.ShotgunShellsBox" end, getCustomEatSound = function() return nil end, getEatType = function() return "eatbox" end, getDisplayName = function() return kind end, isCanBandage = function() return rag ~= nil and rag ~= false end, getBandagePower = function() return kind == "Bandage" and 4 or 2 end, isAlcoholic = function() return false end, isInfected = function() return false end,
         getFullType = function() return name end, isAimedFirearm = function() return gun end, getAmmoType = function() return { getItemKey = function() return clip and "Base.Bullets9mm" or "Base.Shells" end } end,
@@ -588,7 +588,7 @@ function addZombiesInOutfit(x, y, z)
     local zombie = { class = "IsoZombie", x = x, y = y, health = 100, getHealth = function(s) return s.health end, getX = function(s) return s.x end, getY = function(s) return s.y end, getZ = function() return z end,
         isOnFloor = function(s) return s.down == true end, isGodMod = function() return false end, getVehicle = function() return nil end,
         getCurrentSquare = function(s) return square(math.floor(s.x), math.floor(s.y), z) end,
-        getTarget = function(s) return s.target end, isUseless = function() return asleep == true end, isDead = function(s) return s.health <= 0 end,
+        getTarget = function(s) return s.target end, isUseless = function(s) return asleep == true or s.useless == true end, setUseless = function(s, on) s.useless = on end, isDead = function(s) return s.health <= 0 end,
         removeFromWorld = function(s) for i = #zombies, 1, -1 do if zombies[i] == s then table.remove(zombies, i) end end end, removeFromSquare = function() end,
         faceThisObject = function(s) s.faces = true end, doSprinter = function(s) s.speed = 1 end, doShambler = function(s) s.speed = 3 end }
     table.insert(zombies, zombie)

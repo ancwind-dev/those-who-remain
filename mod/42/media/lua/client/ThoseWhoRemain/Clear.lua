@@ -266,6 +266,10 @@ function STAGES.approach(npc, o, now)
         over(npc, o, "there is no way in", true)
         return nil
     end
+    if not T.Loot.breaksIn(npc, o) then
+        over(npc, o, "locked, and I do not need it so badly", true)
+        return nil
+    end
     o.breaks = true
     T.log("no door lets me in: by a window then", npc)
     aim(npc, o, inside)

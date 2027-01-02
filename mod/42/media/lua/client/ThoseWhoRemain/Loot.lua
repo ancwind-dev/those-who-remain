@@ -39,6 +39,8 @@ local L = {
     MESS = 20,              -- so many of a hundred cupboards: something is thrown out on the floor
     GOES = 1,               -- a need like this, and it goes to look for a house
     GOES_MS = { 20000, 45000 },
+    RESTS_MS = { 60000, 120000 },   -- between two houses
+    BREAKS = 1.3,           -- a need like this, and it breaks a window for it: nothing to eat, yes; a second weapon, no
     GOES_TILES = 35,
     GOES_ROOMS = 25,
     HOME = 18,              -- where the player has been for so many times ten minutes they live: it leaves that alone
@@ -93,10 +95,10 @@ local function off(npc) return L.off or npc.dead or npc.test and not npc.loots e
 
 local function rag(item) return item:isCanBandage() and not item:getType():find("Dirty") and not item:isInfected() end
 
--- Ready to eat as it is
+-- Ready to eat as it is; nobody lives on salt
 local function meal(item)
     return item:IsFood() and not item:isRotten() and item:getHungerChange() < 0 and item:getScriptItem():isCantEat() ~= true
-        and not item:isbDangerousUncooked()
+        and not item:isbDangerousUncooked() and not item:isSpice()
 end
 
 local function aid(item) return item:getDisplayCategory() == "FirstAid" and not item:isCanBandage() end
@@ -620,12 +622,20 @@ end
 function L.ends(npc, o)
     if not o.loot then return end
     npc.looted = npc.looted or {}
-    npc.looted[o.key] = true
+    npc.looted[o.key] = o.leftShut and "shut" or true
+    npc.goesAt = T.People.now() + ZombRand(L.RESTS_MS[1], L.RESTS_MS[2])
     npc.lastLoot = { opens = o.opens, took = o.took, manner = o.manner, crept = o.crept }
     T.log(string.format("searched the house %s: %d cupboards, took %s", WORDS[o.manner], o.opens, #o.took > 0 and table.concat(o.took, ", ") or "nothing"), npc)
 end
 
 ----- of its own accord -----
+
+-- All doors are locked: is it worth a window?
+function L.breaksIn(npc, o)
+    if not o.own or L.most(npc) >= L.BREAKS then return true end
+    o.leftShut = true
+    return false
+end
 
 local homes
 
@@ -667,12 +677,18 @@ function L.rest(npc, now)
     local need, kind = L.most(npc)
     if need < L.GOES then return nil end
     local best
+    local function done(house)
+        local was = npc.looted and npc.looted[key(house)]
+        return was and (was ~= "shut" or need < L.BREAKS)
+    end
     for _, house in ipairs(RemainNative.houses(npc.body, L.GOES_TILES)) do
-        if house.rooms <= L.GOES_ROOMS and not (npc.looted and npc.looted[key(house)]) and not home(house) and (not best or house.gap < best.gap) then best = house end
+        if house.rooms <= L.GOES_ROOMS and not done(house) and not home(house) and (not best or house.gap < best.gap) then best = house end
     end
     if not best then return nil end
     T.log(string.format("I need something: %s. There is a house, %.0f tiles away", kind, best.gap), npc)
-    if not T.Clear.begin(npc, best.inside, "for " .. kind) then
+    if T.Clear.begin(npc, best.inside, "for " .. kind) then
+        npc.order.own = true
+    else
         npc.looted = npc.looted or {}
         npc.looted[key(best)] = true
     end

@@ -1697,10 +1697,13 @@ check(T.Sweep.start("locked") and door.locked and not door.open and not rear.loc
 check(until_(function() return not T.Sweep.running end, 15000) and T.Sweep.verdict == "ok" and not door.locked and rear.open and not door.open and journal("SWEEP done, it is through: locked: the house is clear"), "in by the other one: " .. tostring(T.Sweep.last))
 plan() T.Sweep.start("locked") T.Sweep.stop() check(not door.locked and not T.Sweep.verdict, "and open again when it is stopped") check(rear.locked, "the other one locked again") rear = nil
 plan() check(not T.Sweep.start("floors") and journal("no house with a floor above"), "a floor above is needed")
-upstairs = true check(T.Sweep.start("floors"), "two floors") T.Sweep.stop()
+upstairs = true check(T.Sweep.start("floors"), "two floors") local slept = { zombies[1], zombies[2] } T.Sweep.stop()
+check(slept[1].useless == false and slept[2].useless == false, "never left asleep: the game uses them again")
 plan() door.locked = true check(T.Sweep.start("floors") and not door.locked, "a locked one: the scene unlocks it") T.Sweep.stop() check(door.locked, "and locks it again")
 door.locked, upstairs = nil, nil
 plan() blind = nil check(T.Sweep.start("crowd") and #zombies == T.Sweep.CROWD, "a crowd: " .. #zombies)
+local wakes = {} for i, z in ipairs(zombies) do wakes[i] = z check(z.useless, "asleep until it comes") end
+check(until_(function() return not wakes[1].useless end, 4000) and T.gapTo(T.people[1].body, T.Sweep.running.front.outside) <= T.Sweep.WAKES and not door.open, "awake when it is at the door")
 check(until_(function() return not T.Sweep.running end, 20000) and T.Sweep.verdict, "ends: " .. tostring(T.Sweep.last))
 check(#T.people == 0 and #zombies == 0 and not T.Quiet.on, "and leaves nothing behind")
 -- What it takes along: only what it lacks, from where such things are, and it is put to use
@@ -1813,11 +1816,22 @@ tick(400) check(c.order.kind == "hold", "told to stay") c.told = nil
 check(until_(function() return c.order.kind == "clear" end, 600) and journal("I need something: weapon. There is a house, 20 tiles away"), "goes by itself")
 check(ends(c, 15000) and c.order.kind == "hold", "through it") c.lastHouse = nil
 for i = #c.body.things, 1, -1 do c.body:getInventory():Remove(c.body.things[i]) end c.body.hand = nil
-tick(600) check(c.order.kind == "hold" and L.most(c) >= 1, "but not twice")
+c.goesAt = 0 tick(600) check(c.order.kind == "hold" and L.most(c) >= 1, "but not twice")
 c.looted = nil player.x, player.y = 105.5, 20.5 for _ = 1, L.HOME do fire("EveryTenMinutes") end player.x = 90.5
 tick(600) check(c.order.kind == "hold" and modData.ThoseWhoRemain["100,10"] == L.HOME, "nor where the player lives")
 modData.ThoseWhoRemain["100,10"] = nil check(until_(function() return c.order.kind == "clear" end, 600), "otherwise it would") lonely = nil
 P.remove(c, "test") wits = true
+-- Every door locked: no window is broken for a second weapon, but for something to eat it is, and there it comes back to the same house
+furnish() lonely, wits = true, nil c = looter("calm") door.open, door.locked = false, true
+local most, lacks = L.most, 1 L.most = function() return lacks, "weapon" end
+check(until_(function() return c.order.kind == "clear" end, 600) and ends(c, 4000) and journal("locked, and I do not need it so badly") and not window.open and not window.smashed and c.looted["100,10"] == "shut", "leaves it: " .. tostring(c.lastHouse and c.lastHouse.why))
+local wait = c.goesAt - P.now() check(wait > L.GOES_MS[2] and wait <= L.RESTS_MS[2], "a rest before the next one: " .. wait)
+c.goesAt = 0 tick(50) check(c.order.kind == "hold", "not again for that")
+lacks, c.goesAt, c.lastHouse = L.BREAKS, 0, nil
+check(until_(function() return c.order.kind == "clear" end, 600) and until_(function() return window.open or window.smashed end, 6000), "in by the window for what it needs")
+L.most, door.locked, lonely = most, nil, nil P.remove(c, "test") wits = true
+-- Nobody lives on salt
+c = looter("calm") check(not L.pick(c, box({ instanceItem("Base.Salt") })), "no spices") P.remove(c, "test")
 -- The scene in its three kinds, and all is as before
 for _, manner in ipairs(L.MANNERS) do
     counter, fridge, wardrobe, medicine, tools = furnish() medicine.room = "hall"

@@ -19,6 +19,7 @@ local W = {
     APART = 5,              -- tiles from the door at least
     WATCH = { 4, 8 },
     READY = 3,              -- s
+    WAKES = 3,              -- tiles from the door: until then those in the house stay where they are
     LONGEST = 480,
 }
 T.Sweep = W
@@ -26,10 +27,13 @@ T.Sweep = W
 local function say(key, ...) T.Quiet.say("Sweep", key, ...) end
 
 -- Did it do what this kind is about? "ok", or "look": something to look at. (To come through is not always possible)
-local function judge(c, r, left)
+local function judge(c, r, left, out)
     if c.seen.Dead then return "look" end
     -- It got out in time, or had no need to
-    if c.variant == "crowd" then return (c.fled > 0 or r and r.left or left == 0 and not c.hurt) and "ok" or "look" end
+    if c.variant == "crowd" then
+        if c.fled > 0 or r and r.left or left == 0 and not c.hurt then return "ok" end
+        return left > 0 and out == left and "skip" or "look"        -- they had gone out before it came
+    end
     local all = r and r.seen == r.rooms
     if c.variant == "locked" then return all and c.turned and "ok" or "look" end
     return all and left == 0 and "ok" or "look"
@@ -41,17 +45,30 @@ local function lock(door, on)
     door:setLockedByKey(on)
 end
 
+-- A noise outside draws them out by a window before the NPC is there (0.10.2: all six). So they sleep until it is at the door. Only those
+-- of the scene; and always woken, for the game uses them again as they are
+local function sleep(c, on)
+    c.asleep = on
+    for _, zombie in ipairs(c.zombies) do zombie:setUseless(on) end
+end
+
 local function finish(c, why)
     W.running = nil
+    sleep(c, false)
     if c.front.lock then pcall(lock, c.front.door, false) end
     if c.front.opened then pcall(lock, c.front.opened, true) end
-    local left = 0
-    for i = 1, #c.zombies do if not c.killed[i] and not c.zombies[i]:isDead() then left = left + 1 end end
+    local left, out = 0, 0
+    for i, zombie in ipairs(c.zombies) do
+        if not c.killed[i] and not zombie:isDead() then
+            left = left + 1
+            if T.building(zombie) ~= c.front.building then out = out + 1 end
+        end
+    end
     local r, body = c.npc.lastHouse, c.npc.body
     c.hurt = body:isDead() or body:getBodyDamage():getOverallBodyHealth() < W.UNHURT or body:getBodyDamage():getNumPartsBitten() > 0
-    W.verdict = why ~= "stopped" and judge(c, r, left) or nil
-    W.last = string.format("%s%s; rooms seen %s, missed: %s; zombies %d, %d left alive; driven away %d times, %.0f s",
-        c.variant and c.variant .. ": " or "", r and r.why or "did not finish", r and string.format("%d of %d", r.seen, r.rooms) or "-", r and r.missed ~= "" and r.missed or "none", #c.zombies, left, c.fled, c.seconds)
+    W.verdict = why ~= "stopped" and judge(c, r, left, out) or nil
+    W.last = string.format("%s%s; rooms seen %s, missed: %s; zombies %d, %d left alive, %d of them out of the house; driven away %d times, %.0f s",
+        c.variant and c.variant .. ": " or "", r and r.why or "did not finish", r and string.format("%d of %d", r.seen, r.rooms) or "-", r and r.missed ~= "" and r.missed or "none", #c.zombies, left, out, c.fled, c.seconds)
     T.Quiet.clear(c.npc)
     for i, zombie in ipairs(c.zombies) do if not c.killed[i] then T.Quiet.takeAway(zombie) end end
     T.Quiet.stop()
@@ -141,6 +158,7 @@ function W.start(variant)
             T.note(nil, string.format("sweep: one waits at %d,%d,%d, %s", square:getX(), square:getY(), square:getZ(), tostring(square:getRoom() and square:getRoom():getName())))
         end
     end
+    sleep(c, true)
     T.Quiet.seat(player, front, W.WATCH)
     W.running = c
     T.log(string.format("sweep: the door at %d,%d, %d rooms, %d zombies in them", front.outside:getX(), front.outside:getY(), front.rooms, #c.zombies), npc)
@@ -170,6 +188,7 @@ function W.tick()
         if not T.Clear.begin(npc, c.front.inside, "for the scene") then return finish(c, "it does not want to") end
     end
     local o = npc.order
+    if c.asleep and (o.kind ~= "clear" or o.stage ~= "approach" or o.breaks or T.gapTo(npc.body, c.front.outside) < W.WAKES) then sleep(c, false) end
     if o.kind == "flee" and c.kind ~= "flee" then
         c.fled = c.fled + 1
         say("Flees")
