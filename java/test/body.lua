@@ -20,7 +20,7 @@ T.Wardrobe.only = "wanderer"          -- until it is about the others
 T.Look.SIDEARM, T.Look.GUN = 0, 0      -- one weapon each, until it is about the second
 -- All that NPCs are ever doing here is to have words in the window
 local states = {}
-Events.OnTick.Add(function() for _, one in ipairs(T.people) do if one.state then states[one.state] = true end end end)
+Events.OnTick.Add(function() player.stale = nil for _, one in ipairs(T.people) do if one.state then states[one.state] = true end end end)
 fire("OnGameStart")
 check(T.running and J.file == "journal_1.txt", "starts")
 check(journal("no NPCs in this save"), "an empty save")
@@ -714,11 +714,33 @@ do
     check(until_(function() return n.order.kind == "hold" end, 600) and journal("is no longer after me"), "lets it go")
     -- One that cannot get to it: not for ever, and not again at once
     home()
-    z = zombie(4.5, 0) z.stuck = true
+    z = zombie(4.5, 0) z.stuck, between = true, true
     check(until_(function() return n.order.kind == "fight" end, 100), "waits for it")
     check(until_(function() return n.order.kind == "hold" end, 900) and journal("does not come any nearer"), "waits no longer")
     tick(300)
     check(n.order.kind == "hold", "and does not begin again at once")
+    -- ... but it does when nothing is in between any more: a single slow one that does not come is gone up to
+    between = nil
+    check(until_(function() return n.order.kind == "fight" end, 20), "now the way is free")
+    check(until_(function() return z:isDead() end, 1500) and journal("it takes its time, and I can take it on: up to it"), "up to it")
+    -- Two of them, or one that is too much for it: it stays where it is
+    home()
+    z, other = zombie(4.5, 0), zombie(4.5, 1) z.stuck, other.stuck = true, true
+    check(until_(function() return n.order.kind == "fight" end, 100) and not until_(function() return n.order.upTo end, 400), "not up to two")
+    -- It beats its way through to it: nothing else to do, so it waits, and longer than for others
+    home()
+    z = zombie(2, 0) z.stuck, z.thumps, z.target, between = true, true, body, true
+    P.fight(n, z, "self-defence")
+    tick(900)
+    check(n.order.kind == "fight" and journal("it beats its way through to me: I wait for it here"), "waits for the one at the window")
+    between = nil
+    check(until_(function() return z:isDead() end, 1000), "and is there when it is through")
+    -- In the middle of it the zombie is behind a corner for a moment: the weapon stays up
+    home()
+    z = zombie(1.3, 0) z.stuck, z.target, z.health = true, body, 1000
+    P.fight(n, z, "self-defence")
+    check(until_(function() return n.order.stance end, 100), "at it") between = true tick(30)
+    check(n.order.stance, "a corner is no reason to lower the weapon") between = nil
     -- Too many: away, wait, back
     home()
     local crowd = {}
@@ -830,6 +852,7 @@ do
     barred = true
     local was = J.odd
     P.fight(n, z, "told to")
+    body.state = "getup" tick(200) check(J.odd == was, "somebody getting up strikes at nobody") body.state = nil
     check(until_(function() return J.odd == was + 1 end, 300) and journal("ODD I do not get at it, and nobody is in the way"), "that is strange")
     body.stuck, body.swing = true, 1e9 n.order.stall = nil
     check(until_(function() return not body.stuck end, 400) and journal("WARN my blow does not end"), "lets go of a blow that never comes") body.swing = nil
@@ -1488,6 +1511,7 @@ local function inner() return { IsOpen = function(d) return d.open == true end, 
     setLocked = function(d, on) d.locked = on end, setLockedByKey = function() end } end
 local function plan()
     rooms = { { name = "hall", x = 102, y = 20, corner = 101 }, { name = "kitchen", x = 106, y = 20, door = inner(), near = 104 }, { name = "bedroom", x = 102, y = 26, corner = 120 } }
+    player.stale = nil
     for _, d in ipairs({ "open", "locked", "broken" }) do door[d] = nil end
     window.open, window.smashed, jammed, noise, wits, blind, beaten, wedged, zombies, doors = nil, nil, nil, nil, true, true, nil, nil, {}, true
     return rooms
@@ -1557,9 +1581,23 @@ plan()
 for _, busy in ipairs({ true, false }) do
     c = sent(106, 20) z = addZombiesInOutfit(110, 20, 0):get(0) z.stuck, z.thumps, z.target = true, busy, c.body
     tick(6) P.fight(c, z, "self-defence")
-    check(until_(function() return z:isDead() end, 500) == busy and journal("it is busy beating on something: up to it"), busy and "up to the busy one" or "but it lets the other one come")
+    local first = until_(function() return c.order.upTo == z end, busy and 20 or 400)
+    check(first and until_(function() return z:isDead() end, 500) and journal("it is busy beating on something: up to it"), busy and "up to the busy one" or "up to a slow one as well, a little later")
     zombies = {}
 end
+-- At a window, the zombie behind it: it does not stand there for ever, but goes on with the house, and deals with it where it can
+plan()
+c = sent() C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return rooms[1].seen end, 3000), "in the hall, one behind a window")
+z = addZombiesInOutfit(c.body.x + 2, c.body.y, 0):get(0) z.stuck, z.target, between = true, c.body, true
+check(until_(function() return c.order.kind == "fight" end, 100), "sees it")
+fenced = true
+local seen = J.odd
+check(until_(function() return c.order.kind == "clear" end, 800) and journal("I do not get at it from here"), "goes on with the house") fenced = false
+tick(100) check(c.order.kind == "clear" and not journal("the next one, 2"), "without beginning again at once")
+between = nil
+check(until_(function() return z:isDead() end, 1500), "the way is free: an end of it")
+check(ends(c) and c.lastHouse.seen == 3 and J.odd == seen, "and the house as well")
 -- Too many: out the way it came in by, and back later
 plan()
 c = sent() C.begin(c, square(105, 20, 0), "test")
@@ -1602,8 +1640,8 @@ check(T.Sweep.verdict == nil and not T.Quiet.busy(), "nothing to say about it")
 -- Its kinds: a locked door, two floors, too many
 plan() blind = true
 check(not T.Sweep.start("locked") and not T.Quiet.on and journal("no house with two doors"), "two doors are needed")
-rear = inner() rear.locked = true
-check(T.Sweep.start("locked") and door.locked and not rear.locked, "locked for the scene, and the other one not")
+rear = inner() rear.locked, door.open = true, true
+check(T.Sweep.start("locked") and door.locked and not door.open and not rear.locked, "locked for the scene, and the other one not")
 check(until_(function() return not T.Sweep.running end, 15000) and T.Sweep.verdict == "ok" and not door.locked and rear.open and not door.open and journal("SWEEP done, it is through: locked: the house is clear"), "in by the other one: " .. tostring(T.Sweep.last))
 plan() T.Sweep.start("locked") T.Sweep.stop() check(not door.locked and not T.Sweep.verdict, "and open again when it is stopped") check(rear.locked, "the other one locked again") rear = nil
 plan() check(not T.Sweep.start("floors") and journal("no house with a floor above"), "a floor above is needed")

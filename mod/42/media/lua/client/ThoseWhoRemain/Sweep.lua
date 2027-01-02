@@ -35,7 +35,7 @@ local function judge(c, r, left)
     -- It got out in time, or had no need to
     if c.variant == "crowd" then return (c.fled > 0 or r and r.left or left == 0 and not c.hurt) and "ok" or "look" end
     local all = r and r.seen == r.rooms
-    if c.variant == "locked" then return all and not c.window and "ok" or "look" end
+    if c.variant == "locked" then return all and c.turned and not c.window and "ok" or "look" end
     return all and left == 0 and "ok" or "look"
 end
 
@@ -126,6 +126,8 @@ function W.start(variant)
     npc.test, npc.wits, npc.nerve = true, true, 1
     if variant == "locked" then
         front.lock = true
+        -- Left open by the one before it, a lock keeps nobody out
+        if front.door:IsOpen() then front.door:ToggleDoorSilent() end
         lock(front.door, true)
         local other = another(player, front)
         if other:isLocked() or other:isLockedByKey() then
@@ -193,6 +195,7 @@ function W.tick()
     c.kind = o.kind
     if o.kind == "clear" then
         c.window = c.window or o.breaks
+        for _ in pairs(o.tried) do c.turned = true end      -- it has stood before a locked one
         if o.gate and o.gate.front then first(c, "Door") end
         if o.stage == "rooms" and o.look then
             local done = o.rooms - o.look.rooms

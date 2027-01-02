@@ -67,6 +67,7 @@ window = { getSquare = function() return square(100, 10, 0) end, isNorth = funct
 square(100, 10, 0).window = window
 -- ... and one door, at y 20
 door = { IsOpen = function(d) return d.open == true end, getObjectIndex = function(d) return d.broken and -1 or 1 end, isBarricaded = function() return false end,
+    ToggleDoorSilent = function(d) d.open = not d.open end,
     isLockedByKey = function(d) return d.locked == true end, isLocked = function(d) return d.locked == true end, isObstructed = function() return false end,
     setLocked = function(d, on) assert(type(on) == "boolean") d.bolted = on d.locked = on or nil end, setLockedByKey = function(d, on) assert(type(on) == "boolean") d.locked = on or nil end }
 -- A building is its name here; how many floors it has
@@ -233,7 +234,7 @@ function newBody(x, y, z)
         isPerformingAttackAnimation = function() return false end, setPerformingAttackAnimation = function(_, on) assert(on == false) end, getAimingDelay = function(s) return s.blur or 25 end,
         getMoodles = function(s) return { getMoodleLevel = function(_, m) assert(m == "breath") return s.tired or 0 end } end,
         Kill = function(s) s.health = 0 end, isGhostMode = function(s) return s.ghost == true end, setGhostMode = function(s, on) assert(type(on) == "boolean") s.ghost = on end,
-        teleportTo = function(s, x, y) s.x, s.y = x + 0.5, y + 0.5 end, getClimbingFailChanceInt = function() return 5 end,
+        teleportTo = function(s, x, y) s.x, s.y, s.stale = x + 0.5, y + 0.5, true end, getClimbingFailChanceInt = function() return 5 end,
         getDescriptor = function() return { getForename = function() return "Ann" end, getSurname = function() return "Lee" end,
             getVoicePrefix = function() return "VoiceFemale" end, getVoiceType = function() return 1 end } end,
         getBodyDamage = function(s) return { RestoreToFullHealth = function() s.health = 100 for _, p in ipairs(parts) do p:setCut(nil) end end, getBodyParts = function() return list(parts) end,
@@ -398,7 +399,7 @@ RemainNative = {
         return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), open = door.open == true, gap = gap, rooms = 4, beaten = beaten == true } }
     end,
     fronts = function(b, radius)
-        if not doors or door.locked or beaten then return {} end
+        if not doors or door.locked or beaten or b.stale then return {} end
         local all = { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), gap = 10, rooms = 4, start = square(92, 20, 0) } }
         if rear then all[2] = { door = rear, building = "house", inside = square(100, 30, 0), outside = square(99, 30, 0), gap = 20, rooms = 4, start = square(92, 30, 0) } end
         return all
@@ -515,7 +516,7 @@ RemainNative = {
         return math.max(5, math.min(95, 90 - gap * 5 - (b.blur or 25)))
     end,
     putOn = function(b, cloth) table.insert(b.worn, cloth) if cloth.box ~= b:getInventory() then b:getInventory():AddItem(cloth) end end,
-    clearWay = function(b, foe) return (b.x >= 100) == (foe.x >= 100) end,
+    clearWay = function(b, foe) return not between and (b.x >= 100) == (foe.x >= 100) end,
     equip = function(b, item, both)
         assert(not item or item.box == b:getInventory(), "holds what it does not have")
         if b.other and (both or b.other == b.hand or b.other == item) then b.other = nil end

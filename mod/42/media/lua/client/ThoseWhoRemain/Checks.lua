@@ -12,6 +12,7 @@ require "ThoseWhoRemain/Bench"
 local T = ThoseWhoRemain
 local C = {
     REST_MS = 4000,         -- between two of them: the game lets go of what is gone
+    BACK_MS = 500,
     results = {},           -- key -> { verdict: "ok", "look" or "skip", nil when stopped; brief }
 }
 T.Checks = C
@@ -113,11 +114,16 @@ function C.tick()
         return
     end
     if now < all.nextAt then return end
-    all.nextAt = now + C.REST_MS
-    local player, check = getSpecificPlayer(0), table.remove(all.left, 1)
+    local player = getSpecificPlayer(0)
     if player:isDead() then return ended(all, "broken off, the player is dead") end
-    -- The scenes put the player somewhere else
-    player:teleportTo(math.floor(all.x), math.floor(all.y), math.floor(all.z))
+    -- The scenes put the player somewhere else. Until the next moment the game takes them to be there still, on another floor maybe
+    if not all.back then
+        player:teleportTo(math.floor(all.x), math.floor(all.y), math.floor(all.z))
+        all.back, all.nextAt = true, now + C.BACK_MS
+        return
+    end
+    all.back, all.nextAt = nil, now + C.REST_MS
+    local check = table.remove(all.left, 1)
     if not check then return ended(all, "done") end
     table.insert(all.done, check.key)
     begin(check)

@@ -71,6 +71,7 @@ local F = {
     STALL_SAME = 0.4,       -- ... and neither nearer nor further by so much, no blow ...
     STALL = 2500,           -- ... for so long: something is in between that is no wall. Round it ...
     ROUND_MS = 1500,        -- ... for so long, and then the other way
+    BLINK = 1000,           -- ms: a zombie it is fighting is behind a corner for so long: no reason to lower the weapon
     LINE = 0.6,             -- tiles: one who stands this close to the line between the two is in the way
     HELD = 6000,            -- a blow that takes this long will never come
 }
@@ -152,6 +153,7 @@ function F.turn(npc, foe, new)
     o.low, o.tight, o.fallAt, o.backAt, o.sightAt, o.trigger, o.waitAt = nil, nil, nil, nil, nil, nil, nil
     o.x, o.tried, o.nextLook, o.waitUntil = nil, nil, nil, nil
     o.let, o.letsUntil, o.stall, o.circles = nil, nil, nil, nil
+    o.awaitsAt, o.still, o.upTo, o.through, o.clearAt = nil, nil, nil, nil, nil
     o.gapWas, o.comesAt, o.walked = nil, nil, nil
     if o.stance then RemainNative.stance(npc.body, foe) end
 end
@@ -342,7 +344,8 @@ local function stalled(npc, o, now, gap, stands)
     local body, s = npc.body, o.stall
     local strikes, striking = RemainNative.strikes(body), RemainNative.striking(body)
     if s and stands and s.strikes == strikes and now < s.round then return s.side end
-    if not s or not stands or now < o.rest or gap > F.STALL_TILES or s.strikes ~= strikes or math.abs(s.gap - gap) > F.STALL_SAME then
+    -- Somebody thrown to the ground or reeling strikes at nobody, and that is not strange
+    if not s or not stands or T.Arms.helpless(npc) or now < o.rest or gap > F.STALL_TILES or s.strikes ~= strikes or math.abs(s.gap - gap) > F.STALL_SAME then
         o.stall = { strikes = strikes, gap = gap, at = now, round = 0, side = s and s.side or ZombRand(2) * 2 - 1 }
         return 0
     end
@@ -450,7 +453,7 @@ local function breath(npc, o, now)
     T.note(npc, "out of breath: keeping away for " .. F.REST / 1000 .. " s")
 end
 
--- In self-defence nobody runs up to a zombie: it comes by itself. "near", "over", or nil: it lies there, on to it
+-- In self-defence nobody runs up to a zombie: it comes by itself. "near", "over", or nil: on to it (Head.lua says when)
 local function await(npc, o, now, gap, stands, halt)
     local waits, why = T.Head.awaits(npc, now, gap, stands)
     if not waits then return nil end
@@ -484,7 +487,7 @@ function F.step(npc, now, halt)
     end
     if there and not T.Senses.knows(npc, foe) then
         setStance(npc, o, false)
-        o.trigger, o.sightAt, o.waitAt = nil, nil, nil
+        o.trigger, o.sightAt, o.waitAt, o.awaitsAt = nil, nil, nil, nil
         local result = T.Senses.search(npc, o, now, halt)
         if result == "far" and npc.pace ~= "run" then T.People.setPace(npc, "run") end
         return result == "near" and "search" or result
@@ -526,13 +529,16 @@ function F.step(npc, now, halt)
         setStance(npc, o, false)
         local waits = o.wary and await(npc, o, now, gap, stands, halt)
         if waits then return waits end
-        if npc.pace ~= "run" then T.People.setPace(npc, "run") end
+        local pace = o.upTo == foe and "walk" or "run"
+        if npc.pace ~= pace then T.People.setPace(npc, pace) end
         return "far"
     end
     local rush = stands and short(body, foe)
     local coming = comes(o, now, gap, stands)
     local most = coming and (o.stance and F.RUNNER_FAR or F.RUNNER) or now < o.rest and F.FAR * 2 or o.stance and (rush and F.RUSH_FAR or F.FAR) or rush and F.RUSH or F.NEAR
-    if gap <= most and RemainNative.clearWay(body, foe) then
+    local clear = gap <= most and RemainNative.clearWay(body, foe)
+    if clear then o.clearAt = now end
+    if clear or gap <= most and o.stance and o.wary and now - (o.clearAt or 0) < F.BLINK then
         if not o.stance then
             halt(npc)
             npc.entry, npc.detour, npc.fails = nil, nil, 0
@@ -544,7 +550,7 @@ function F.step(npc, now, halt)
     setStance(npc, o, false)
     local waits = o.wary and await(npc, o, now, gap, stands, halt)
     if waits then return waits end
-    local pace = now < o.rest and "walk" or "run"
+    local pace = (now < o.rest or o.upTo == foe) and "walk" or "run"
     if npc.pace ~= pace then T.People.setPace(npc, pace) end
     return "far"
 end

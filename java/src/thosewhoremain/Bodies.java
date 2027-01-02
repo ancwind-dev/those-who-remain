@@ -691,6 +691,8 @@ public final class Bodies {
                 emptyHands(body);
                 Sight.forget(body);
             }
+            // Nobody else does it: its model would be kept, and with it the body, until the game is left. The corpse has its own
+            body.setSceneCulled(true);
             letGo(body);
             gone++;
         }
