@@ -65,7 +65,7 @@ end
 
 local function choose(player)
     local best, bestCost
-    for _, d in ipairs(RemainNative.fronts(player, math.min(R.HOUSES, T.People.FAR_TILES - 15))) do
+    for _, d in ipairs(RemainNative.fronts(player, math.min(R.HOUSES, T.People.FAR_TILES - 15), false)) do
         local cost = d.gap + (d.rooms < R.ROOMS[1] and 100 * (R.ROOMS[1] - d.rooms) or d.rooms > R.ROOMS[2] and 15 * (d.rooms - R.ROOMS[2]) or 0)
         if not best or cost < bestCost then best, bestCost = d, cost end
     end

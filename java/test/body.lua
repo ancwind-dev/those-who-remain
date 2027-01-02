@@ -956,15 +956,23 @@ do
     -- More of them at the door: it does not walk out to them
     clear() outside() runners(9.5)
     check(until_(function() return stage() == "hide" end, 2500), "in there again")
-    clear() other = zombie(-9.5, -3.5) other.stuck, other.thumps, other.target = true, true, player
+    local others = {}
+    clear() for i = 1, 4 do other = zombie(-9.5, -3.5 - i / 10) other.stuck, other.thumps, other.target = true, true, player others[i] = other end
     z = zombie(-4, 0)
     check(until_(function() return z:isDead() end, 1500) and until_(function() return n.order.kind == "hold" and n.order.lingers end, 50), "waits after the fight")
     tick(2500)
     check(n.order.kind == "hold" and body.x > 100, "as long as it hears them")
     z = zombie(-3, 0)
     check(until_(function() return z:isDead() end, 1500) and until_(function() return n.order.lingers end, 50), "one more, and it waits on")
-    other.thumps = nil
+    for _, one in ipairs(others) do one.thumps = nil end
     check(until_(function() return n.order.kind == "go" and body.x < 100 end, 3000), "then back out after all")
+    -- A single one out there it does not hide from (0.10.0 stood there for a minute)
+    clear() outside() runners(9.5)
+    check(until_(function() return stage() == "hide" end, 2500), "in there again")
+    clear() other = zombie(-9.5, -3.5) other.stuck, other.thumps, other.target = true, true, player
+    z = zombie(-4, 0)
+    check(until_(function() return z:isDead() end, 1500) and until_(function() return n.order.lingers end, 50), "a breather")
+    check(until_(function() return n.order.kind ~= "hold" end, 900), "and on, though it still hears that one")
     -- Too many of them, but they have not noticed it either
     clear() outside() runners(9.5)
     check(until_(function() return stage() == "hide" end, 2500), "and once more")
@@ -1020,6 +1028,17 @@ do
     through = true
     for i = 1, 4 do z = zombie(-14, i - 2, 1) z.stuck = true end
     check(until_(function() return not door.open and stage() end, 600) and journal("I am in a house: I hide here, and shut the door"), "shuts its own door")
+    -- Turned away from those in the same room: that house is no place to hide (0.10.0)
+    do
+        local before, room = n.breached, body:getCurrentSquare():getBuilding()
+        n.breached = nil
+        local t = { list = { { z = z, at = P.now() - 900, x = 104, y = 20, house = room, stands = true, speed = 3, gap = 2 } } }
+        check(room and not T.Shelter.find(n, P.now(), t, true) and not n.breached, "only asks")
+        check(not T.Shelter.find(n, P.now(), t) and n.breached.building == room, "not in the house they are in")
+        t.list[1].house, n.breached = nil, nil
+        check(T.Shelter.find(n, P.now(), t, true), "but when they are outside it is")
+        n.breached = before
+    end
     -- Struck by a human in there
     check(until_(function() return stage() == "hide" end, 1500), "hides at home")
     through = nil clear() player.x, player.y, player.health = 109, 24, 100
@@ -1678,7 +1697,9 @@ check(T.Sweep.start("locked") and door.locked and not door.open and not rear.loc
 check(until_(function() return not T.Sweep.running end, 15000) and T.Sweep.verdict == "ok" and not door.locked and rear.open and not door.open and journal("SWEEP done, it is through: locked: the house is clear"), "in by the other one: " .. tostring(T.Sweep.last))
 plan() T.Sweep.start("locked") T.Sweep.stop() check(not door.locked and not T.Sweep.verdict, "and open again when it is stopped") check(rear.locked, "the other one locked again") rear = nil
 plan() check(not T.Sweep.start("floors") and journal("no house with a floor above"), "a floor above is needed")
-upstairs = true check(T.Sweep.start("floors"), "two floors") T.Sweep.stop() upstairs = nil
+upstairs = true check(T.Sweep.start("floors"), "two floors") T.Sweep.stop()
+plan() door.locked = true check(T.Sweep.start("floors") and not door.locked, "a locked one: the scene unlocks it") T.Sweep.stop() check(door.locked, "and locks it again")
+door.locked, upstairs = nil, nil
 plan() blind = nil check(T.Sweep.start("crowd") and #zombies == T.Sweep.CROWD, "a crowd: " .. #zombies)
 check(until_(function() return not T.Sweep.running end, 20000) and T.Sweep.verdict, "ends: " .. tostring(T.Sweep.last))
 check(#T.people == 0 and #zombies == 0 and not T.Quiet.on, "and leaves nothing behind")

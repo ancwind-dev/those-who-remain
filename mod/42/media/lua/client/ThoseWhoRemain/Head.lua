@@ -27,6 +27,9 @@ local H = {
     FAR_FAST = 14,          -- ... one that runs is here in no time
     COMPANY = 0.35,         -- others around that are not after it yet: so much of what they would count for ...
     COMPANY_TILES = 10,     -- ... up to so far away
+    ROUND_ME = 3,           -- more of them on their feet and near than this get round it: for each one more ...
+    SURROUNDS = 0.1,        -- ... all of them count for so much more
+    RUNNERS_MS = 120000,    -- it has seen one run: for so long it takes those it only hears for the same
     -- How much it dares
     BARE = 1.1,             -- with nothing in its hands: one that walks
     ARMED = 2.6,            -- three that walk, or one that runs
@@ -116,6 +119,9 @@ local function notice(npc, now)
         end
         k.at, k.x, k.y, k.speed, k.stands, k.thumps = now, seen.z:getX(), seen.z:getY(), seen.speed, seen.stands, seen.thumps
         k.inside = seen.inside and seen.stands and seen.gap < H.INTRUDER
+        local square = seen.z:getCurrentSquare()
+        k.house = square and square:getBuilding()
+        if seen.speed == 1 then npc.runnersAt = now end
         if seen.me then k.me, k.awayAt = true, nil else k.awayAt = k.awayAt or now end
     end
 end
@@ -180,19 +186,21 @@ end
 
 -- Those after it, all together
 local function judge(npc, now)
-    local t = { list = {}, danger = 0, courage = 0, blows = 0 }
+    local t, near = { list = {}, danger = 0, courage = 0, blows = 0 }, 0
     for _, k in ipairs(npc.known) do
         k.gap = distance(npc.body, k.x, k.y)
         if npc.order.kind == "flee" and k.at < now then k.gap = math.max(1, k.gap - (H.CHASE[k.speed] or H.CHASE[3]) * (now - k.at) / 1000) end
         if wants(k, now) and not ignores(npc, k, now) then
             t.danger = t.danger + H.weight(k) * (k.gap > (k.speed == 1 and H.FAR_FAST or H.FAR) and 0.5 or 1)
             table.insert(t.list, k)
+            if k.stands and k.gap <= H.FAR then near = near + 1 end
             k.behind = k.thumps and now - k.at < H.WANTS and not RemainNative.clearWay(npc.body, k.z)
             if k.stands and not k.behind and (not t.near or k.gap < t.near.gap) then t.near = k end
             if k.stands and not k.behind and k.speed == 1 and (not t.fast or k.gap < t.fast) then t.fast = k.gap end
         end
     end
     if #t.list > 0 then
+        t.danger = t.danger * (1 + H.SURROUNDS * math.max(0, near - H.ROUND_ME))
         for _, k in ipairs(npc.known) do
             if k.at == now and k.stands and not wants(k, now) and k.gap < H.COMPANY_TILES then
                 t.danger = t.danger + (H.WEIGHT[k.speed] or H.WEIGHT[3]) * H.COMPANY
@@ -279,6 +287,12 @@ end
 local function easy(npc, times)
     local t = npc.threat or NOBODY
     return not t.fast and t.danger * times <= t.courage
+end
+
+-- So many it only hears: would it take them on without much trouble?
+function H.takes(npc, heard, now)
+    local fast = npc.runnersAt ~= nil and now - npc.runnersAt < H.RUNNERS_MS
+    return heard * (fast and H.WEIGHT[1] or H.WEIGHT[3]) * H.EASY <= H.courage(npc, fast)
 end
 
 -- Why it goes up to this one by itself, or nil

@@ -22,7 +22,7 @@ import zombie.iso.areas.IsoBuilding;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 24;
+    public static final int API_VERSION = 25;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -239,9 +239,14 @@ public final class RemainNative {
         return Houses.doors(body, radius);
     }
 
-    /** For the self-test: front doors that open, and where to start before them, see Houses.fronts. */
-    public static KahluaTable fronts(IsoPlayer from, double radius) {
-        return Houses.fronts(from, radius);
+    /** For the self-test: front doors, and where to start before them, see Houses.fronts. */
+    public static KahluaTable fronts(IsoPlayer from, double radius, boolean locked) {
+        return Houses.fronts(from, radius, locked);
+    }
+
+    /** For the journal: the houses with a floor above, and why a scene cannot begin at their doors. */
+    public static String tall(IsoPlayer from, double radius) {
+        return Houses.tall(from, radius);
     }
 
     /** What it hears and does not see: { x, y, gap, what, inside }, or nil, see Sight.sound. */

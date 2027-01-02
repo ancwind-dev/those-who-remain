@@ -71,6 +71,12 @@ local function within(t, house, now)
     return danger, first, after, fast
 end
 
+-- It has run from those in this house, and has only turned its back on them
+local function haunted(t, house)
+    for _, k in ipairs(t.list) do if k.house == house then return true end end
+    return false
+end
+
 local function shunned(npc, d, now)
     if d.beaten and not d.open then return true end      -- there is one behind it, or before it
     local way, breached = npc.noWay and npc.noWay[where(d.outside)], npc.breached
@@ -99,6 +105,10 @@ end
 function S.find(npc, now, t, quiet)
     local house, best, bestCost, gaping = building(npc.body), nil, nil, false
     if house then
+        if haunted(t, house) then
+            if not quiet then npc.breached = { building = house, at = now } end
+            return nil
+        end
         if within(t, house, now) or npc.breached and npc.breached.building == house and now - npc.breached.at < S.BREACHED_MS then return nil end
     elseif not wanted(npc, t) then
         return nil
@@ -200,9 +210,12 @@ function STEPS.hide(npc, s, now)
     end
 end
 
--- A fight in a house is over, and there are more of them at the doors
+-- A fight in a house is over, and there are more of them at the doors. After a breather it waits only for those it had better
+-- not meet: one or two it goes out to
 function S.lingers(npc, now, since)
-    return now - since < S.LINGER_MS and building(npc.body) ~= nil and RemainNative.heard(npc.body, S.HEAR_TILES) > 0
+    if now - since >= S.LINGER_MS or building(npc.body) == nil then return false end
+    local heard = RemainNative.heard(npc.body, S.HEAR_TILES)
+    return heard > 0 and (now == since or not T.Head.takes(npc, heard, now))
 end
 
 -- One thought of one that hides, or is on its way there. True: that was all; otherwise Head.run goes on

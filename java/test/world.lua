@@ -372,7 +372,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 24 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 25 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -435,8 +435,10 @@ RemainNative = {
         if gap > radius or door.broken or not doors then return {} end
         return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), open = door.open == true, gap = gap, rooms = 4, beaten = beaten == true } }
     end,
-    fronts = function(b, radius)
-        if not doors or door.locked or beaten or b.stale then return {} end
+    tall = function() return "0 of them" end,
+    fronts = function(b, radius, locked)
+        assert(type(locked) == "boolean")
+        if not doors or door.locked and not locked or beaten or b.stale then return {} end
         local all = { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), gap = 10, rooms = 4, start = square(92, 20, 0) } }
         if rear then all[2] = { door = rear, building = "house", inside = square(100, 30, 0), outside = square(99, 30, 0), gap = 20, rooms = 4, start = square(92, 30, 0) } end
         return all

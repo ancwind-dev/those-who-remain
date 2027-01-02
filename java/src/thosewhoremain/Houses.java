@@ -43,19 +43,37 @@ final class Houses {
     static KahluaTable doors(IsoPlayer body, double radius) {
         KahluaTable list = LuaManager.platform.newTable();
         IsoGridSquare here = body.getCurrentSquare();
-        if (here != null) scan(here, body, radius, true, list);
+        if (here != null) scan(here, body, radius, true, false, list, null);
         return list;
     }
 
     /**
-     * For the self-test: as doors, in sight or not, but only those that open and lead to nobody, each with "start": a
-     * square some tiles before it, out in the open and with the door in sight.
+     * For the self-test: as doors, in sight or not, but only those that lead to nobody, each with "start": a
+     * square some tiles before it, out in the open and with the door in sight. locked: also those that do not open, and
+     * that is most of them; the scene unlocks the one it takes.
      */
-    static KahluaTable fronts(IsoPlayer from, double radius) {
+    static KahluaTable fronts(IsoPlayer from, double radius, boolean locked) {
         KahluaTable list = LuaManager.platform.newTable();
         IsoGridSquare here = from.getCurrentSquare();
-        if (here != null) scan(here, from, radius, false, list);
+        if (here != null) scan(here, from, radius, false, locked, list, null);
         return list;
+    }
+
+    static String tall(IsoPlayer from, double radius) {
+        IsoGridSquare here = from.getCurrentSquare();
+        Map<IsoBuilding, String> why = new IdentityHashMap<>();
+        if (here != null) scan(here, from, radius, false, true, LuaManager.platform.newTable(), why);
+        why.keySet().removeIf(b -> b.getDef() == null || b.getDef().getMaxLevel() < 1);
+        return why.size() + " of them with a door in " + (int) radius + " tiles" + (why.isEmpty() ? "" : ": " + String.join("; ", why.values()));
+    }
+
+    /** What is wrong with this door for a scene, or null. */
+    private static String unfit(IsoCell cell, IsoBuilding building, IsoDoor door, boolean locked, boolean beaten, IsoGridSquare start) {
+        if (beaten) return "beaten on";
+        if (!locked && (door.isLocked() || door.isLockedByKey())) return "locked";
+        if (Sight.inhabited(cell, building)) return "zombies in there";
+        if (start == null) return "no open place before it";
+        return Sight.quiet(cell, start, 6) ? null : "zombies before it";
     }
 
     private static final double START_NEAR = 5, START_FAR = 8;
@@ -78,13 +96,14 @@ final class Houses {
         return best;
     }
 
-    private static void scan(IsoGridSquare here, IsoPlayer body, double radius, boolean seen, KahluaTable list) {
+    private static void scan(IsoGridSquare here, IsoPlayer body, double radius, boolean seen, boolean locked, KahluaTable list, Map<IsoBuilding, String> why) {
         IsoCell cell = IsoWorld.instance.currentCell;
         if (cell == null) return;
-        int count = 0, r = (int) radius;
+        // A scene begins on the ground, wherever the player stands
+        int count = 0, r = (int) radius, level = seen ? here.getZ() : 0;
         for (int x = here.getX() - r; x <= here.getX() + r; x++) {
             for (int y = here.getY() - r; y <= here.getY() + r; y++) {
-                IsoGridSquare square = cell.getGridSquare(x, y, here.getZ());
+                IsoGridSquare square = cell.getGridSquare(x, y, level);
                 IsoDoor door = square == null ? null : square.getIsoDoor();
                 if (door == null || !usable(door)) continue;
                 IsoGridSquare other = door.getOppositeSquare();
@@ -100,9 +119,10 @@ final class Houses {
                 if (seen) {
                     if (building != here.getBuilding() && !Sight.sees(cell, body, outside)) continue;
                 } else {
-                    if (beaten || door.isLocked() || door.isLockedByKey() || Sight.inhabited(cell, building)) continue;
                     start = start(cell, inside, outside);
-                    if (start == null || !Sight.quiet(cell, start, 6)) continue;
+                    String unfit = unfit(cell, building, door, locked, beaten, start);
+                    if (why != null) why.merge(building, outside.getX() + "," + outside.getY() + " " + (unfit == null ? "fits" : unfit), (a, b) -> a + ", " + b);
+                    if (unfit != null) continue;
                 }
                 KahluaTable one = LuaManager.platform.newTable();
                 one.rawset("door", door);

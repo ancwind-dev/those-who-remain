@@ -439,7 +439,7 @@ local STEPS = {
         if not t.guest then
             -- Not where it would be taken out of the world for being too far away
             local front, radius = nil, math.min(S.HOUSES, T.People.FAR_TILES - 15)
-            for _, d in ipairs(RemainNative.fronts(getSpecificPlayer(0), radius)) do
+            for _, d in ipairs(RemainNative.fronts(getSpecificPlayer(0), radius, false)) do
                 if not front or d.gap < front.gap then front = d end
             end
             if not front then return "skip", "no empty house with an open or unlocked front door within " .. radius .. " tiles" end

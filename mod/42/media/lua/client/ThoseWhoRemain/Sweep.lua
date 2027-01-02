@@ -78,7 +78,8 @@ end
 local function choose(player, variant)
     local best, bestCost
     local most = T.People.FAR_TILES - 15
-    local all = RemainNative.fronts(player, variant and variant ~= "crowd" and most or math.min(W.HOUSES, most))
+    -- Those with a floor above are few, and nearly every front door is locked (0.10.0 found none): the scene unlocks it
+    local all = RemainNative.fronts(player, variant and variant ~= "crowd" and most or math.min(W.HOUSES, most), variant == "floors")
     for _, d in ipairs(all) do
         local fits = variant ~= "locked" or another(player, d) ~= nil
         if variant == "floors" then fits = d.building:getDef():getMaxLevel() > 0 end
@@ -120,6 +121,7 @@ function W.start(variant)
     if not npc then
         player:Say(getText(variant == "locked" and "IGUI_TWR_SweepNoDoors" or variant == "floors" and "IGUI_TWR_SweepNoFloors" or "IGUI_TWR_SceneNoHouse"))
         T.log("sweep: no house with " .. (variant == "locked" and "two doors that open" or variant == "floors" and "a floor above" or "a door that opens"))
+        if variant == "floors" then T.log("sweep: " .. RemainNative.tall(player, T.People.FAR_TILES - 15)) end
         T.Quiet.stop()
         return false
     end
@@ -134,6 +136,10 @@ function W.start(variant)
             front.opened = other
             lock(other, false)
         end
+    end
+    if variant == "floors" and (front.door:isLocked() or front.door:isLockedByKey()) then
+        front.opened = front.door
+        lock(front.door, false)
     end
     local c = { npc = npc, front = front, variant = variant, zombies = {}, killed = {}, seen = {}, seconds = 0, fled = 0, rooms = -1, at = getTimestampMs() }
     for _, square in ipairs(places(front, variant)) do

@@ -51,7 +51,7 @@ function C.start()
     T.log("=== SCENE begins: a house and " .. C.RUNNERS .. " that run ===")
     T.Quiet.start()
     local front
-    for _, d in ipairs(RemainNative.fronts(player, math.min(C.HOUSES, T.People.FAR_TILES - 15))) do
+    for _, d in ipairs(RemainNative.fronts(player, math.min(C.HOUSES, T.People.FAR_TILES - 15), false)) do
         if not front or d.gap < front.gap then front = d end
     end
     local npc = front and T.People.spawn(front.start)
