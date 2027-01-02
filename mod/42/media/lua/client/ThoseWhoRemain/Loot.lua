@@ -5,7 +5,7 @@
 -- It leaves traces: open doors, empty shelves, its old things on the floor.
 -- How it goes about it is its manner: "calm", strolling through and looking into things as it goes; "ready", the weapon raised
 -- from room to room, and only then the cupboards; "sneak", crouched all the way. Its nature, its past, its state and what it
--- hears decide that; a noise ends the calm.
+-- hears decide that; a noise ends the calm. An alarm puts it in a hurry (Siren.lua).
 -- The game's own action for taking things is no good for us: it works on the loot window of the real player. So these are ours, with
 -- the game's animations, sounds and times (ISInventoryTransferAction, ISWearClothing, ISEatFoodAction).
 
@@ -36,7 +36,7 @@ local L = {
     TRIES = 3,              -- disturbed so often at one cupboard: never mind
     WALK_MS = 20000,
     GLANCE_MS = 900,        -- a look round between two of them ...
-    GLANCE = { calm = 20, ready = 60, sneak = 50 },     -- ... after so many of a hundred
+    GLANCE = { calm = 20, ready = 60, sneak = 50, hurry = 0 },     -- ... after so many of a hundred
     MESS = 20,              -- so many of a hundred cupboards: something is thrown out on the floor
     GOES = 1,               -- a need like this, and it goes to look for a house
     GOES_MS = { 20000, 45000 },
@@ -96,10 +96,13 @@ local function off(npc) return L.off or npc.dead or npc.test and not npc.loots e
 
 local function rag(item) return item:isCanBandage() and not item:getType():find("Dirty") and not item:isInfected() end
 
+-- To the game some of it is food like any other. (0.11.0: cat treats for supper)
+local PETS = { CatTreats = true, CatFoodBag = true, DogFoodBag = true, Dogfood = true, DogfoodOpen = true }
+
 -- Ready to eat as it is; nobody lives on salt
 local function meal(item)
     return item:IsFood() and not item:isRotten() and item:getHungerChange() < 0 and item:getScriptItem():isCantEat() ~= true
-        and not item:isbDangerousUncooked() and not item:isSpice()
+        and not item:isbDangerousUncooked() and not item:isSpice() and not PETS[item:getType()]
 end
 
 local function aid(item) return item:getDisplayCategory() == "FirstAid" and not item:isCanBandage() end
@@ -644,7 +647,7 @@ function L.manner(npc)
     return "sneak", why
 end
 
-local WORDS = { calm = "at ease", ready = "the weapon raised", sneak = "crouched" }
+local WORDS = { calm = "at ease", ready = "the weapon raised", sneak = "crouched", hurry = "in haste" }
 
 -- Together with the order to go through a house
 function L.begin(npc, o)
@@ -732,7 +735,7 @@ function L.rest(npc, now)
         return was and (was ~= "shut" or need < L.BREAKS)
     end
     for _, house in ipairs(RemainNative.houses(npc.body, L.GOES_TILES)) do
-        if house.rooms <= L.GOES_ROOMS and not done(house) and not home(house) and (not best or house.gap < best.gap) then best = house end
+        if house.rooms <= L.GOES_ROOMS and not done(house) and not home(house) and not T.Siren.shuns(house.building, house.x, house.y) and (not best or house.gap < best.gap) then best = house end
     end
     if not best then return nil end
     T.log(string.format("I need something: %s. There is a house, %.0f tiles away", kind, best.gap), npc)

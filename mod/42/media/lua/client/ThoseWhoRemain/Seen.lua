@@ -67,6 +67,10 @@ local S = {
         { key = "Drops", says = "^put down .*I have better" },
         { key = "Unpacks", says = "^unpacked " },
         { key = "Eats", says = "^ate " },
+        { key = "Alarm", says = "^the alarm: out of here" },
+        { key = "LastLook", says = "^the alarm, but I need something" },
+        { key = "Nearby", says = "^the alarm will call them all here" },
+        { key = "Forsakes", says = "^there are still .* too many for me" },
     },
     serial = 0,             -- grows with every change: tells the window
     seen = {},              -- key -> { times, version: of the first time }

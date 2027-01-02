@@ -30,7 +30,8 @@ function ZombRand(a, b)
     if b then return a + n % math.max(1, b - a) end
     return n % a
 end
-function instanceof(o, class) return o ~= nil and o.class == class end
+OBJECTS = { IsoPlayer = true, IsoZombie = true, BaseVehicle = true }
+function instanceof(o, class) return o ~= nil and (o.class == class or class == "IsoObject" and OBJECTS[o.class] == true) end
 function list(t) return { size = function() return #t end, get = function(_, i) return t[i + 1] end } end
 
 ----- squares: everything with x >= 100 is the inside of a house, its west wall has one window at y 10 -----
@@ -43,7 +44,7 @@ function square(x, y, z)
     if not squares[key] then
         local room = x >= 100 and (y == 30 and x == 100 and huts and hut or house) or nil
         squares[key] = { getX = function() return x end, getY = function() return y end, getZ = function() return z end,
-            isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end, getIsoDoor = function(s) return s.door end,
+            hasGridPower = function() return not powerless end, isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end, getIsoDoor = function(s) return s.door end,
             getBuilding = function() return room and (z < 0 and "cellar" or "house") or nil end, getDeadBody = function(s) return s.corpse end,
             removeCorpse = function(s) s.corpse = nil end, lying = {}, getWorldObjects = function(s) return list(s.lying) end,
             getDeadBodys = function(s) return list(s.corpse and { s.corpse } or {}) end, isBlockedTo = function(_, other) return (other:getX() >= 100) ~= (x >= 100) end,
@@ -72,7 +73,8 @@ door = { IsOpen = function(d) return d.open == true end, getObjectIndex = functi
     isLockedByKey = function(d) return d.locked == true end, isLocked = function(d) return d.locked == true end, isObstructed = function() return false end,
     setLocked = function(d, on) assert(type(on) == "boolean") d.bolted = on d.locked = on or nil end, setLockedByKey = function(d, on) assert(type(on) == "boolean") d.locked = on or nil end }
 -- A building is its name here; how many floors it has
-function string.getDef() return { getX = function() return 100 end, getY = function() return 10 end, getMaxLevel = function() return upstairs and 1 or 0 end } end
+function string.getDef() return { getX = function() return 100 end, getY = function() return 10 end, getMaxLevel = function() return upstairs and 1 or 0 end,
+    isAlarmed = function() return alarmed == true end, setAlarmed = function(_, on) alarmed = on or nil end } end
 square(100, 20, 0).door = door
 local function atDoor(y) return y > 19.8 and y < 21.2 end
 
@@ -720,6 +722,12 @@ function tick(times)
                     if far > 0.7 then z.x, z.y = z.x + dx / far * step, z.y + dy / far * step end
                 end
             end
+        end
+        -- The alarm of the house: whoever goes in sets it off, and it is said again in every frame
+        for b in pairs(live) do if alarmed and b.x >= 100 then alarmed, ringing = nil, 1500 end end
+        if ringing then
+            ringing = ringing > 1 and ringing - 1 or nil
+            fire("OnWorldSound", 105, 20, 0, 600, 600, { class = "Alarm" })
         end
         fire("OnTick")
     end

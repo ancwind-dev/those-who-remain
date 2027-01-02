@@ -47,7 +47,7 @@ local function record(npc)
     end
     npc.packTold = nil
     npc.lastRecord = { body = packed, id = npc.id, name = npc.name, outfit = npc.outfit, past = npc.past, x = body:getX(), y = body:getY(),
-        z = math.floor(body:getZ()), hours = hoursNow(), outline = S.outline(body), losses = npc.losses, knows = npc.knows, nerve = npc.nerve, nature = npc.nature, looted = npc.looted, pace = npc.pace == "sneak" and "walk" or npc.pace, test = npc.test,
+        z = math.floor(body:getZ()), hours = hoursNow(), outline = S.outline(body), losses = npc.losses, knows = npc.knows, nerve = npc.nerve, nature = npc.nature, looted = npc.looted, pace = (o.pace or npc.pace) == "sneak" and "walk" or o.pace or npc.pace, test = npc.test,
         order = o.kind == "go" and { kind = "go", x = o.x, y = o.y, z = o.z } or { kind = "hold" } }
     return npc.lastRecord
 end

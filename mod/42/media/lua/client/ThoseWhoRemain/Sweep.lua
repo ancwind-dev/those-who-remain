@@ -39,7 +39,8 @@ local function judge(c, r, left, out)
     end
     local all = r and r.seen == r.rooms
     if c.variant == "locked" then return all and c.turned and "ok" or "look" end
-    return all and left == 0 and (c.variant ~= "cellar" or c.seen.Down) and "ok" or "look"
+    -- Who has wandered out of the house is no concern of its
+    return all and left == out and (c.variant ~= "cellar" or c.seen.Down) and "ok" or "look"
 end
 
 -- The lock of the scene, not of the house

@@ -54,6 +54,7 @@ end
 function Q.start(seen)
     if Q.on then return end
     local player = getSpecificPlayer(0)
+    T.Siren.all = {}        -- what rang in the scene before is over
     Q.on = { ours = {}, removed = 0, ghost = player:isGhostMode(), seen = seen, nextSweep = 0 }
     Q.tick()
     T.log(string.format("quiet: %d zombies around taken away, %s", Q.on.removed, seen and "the player can be seen" or "none sees the player"))
@@ -63,6 +64,7 @@ function Q.stop()
     local on = Q.on
     if not on then return end
     Q.on = nil
+    if on.alarm then on.alarm:setAlarmed(true) end
     getSpecificPlayer(0):setGhostMode(on.ghost)
     T.log(string.format("quiet no more, %d zombies were taken away", on.removed))
 end
@@ -91,13 +93,18 @@ function Q.once(scene, c, key)
 end
 
 -- The nearest front door around. rooms: the fewest and the most the house should have, and how many tiles each one more is
--- worth; fits: it must be one of those
+-- worth; fits: it must be one of those. While the scene lasts its alarm is off
 function Q.front(player, radius, locked, rooms, fits)
     local best, bestCost
     for _, d in ipairs(RemainNative.fronts(player, math.min(radius, T.People.FAR_TILES - 15), locked)) do
         local cost = d.gap
         if rooms then cost = cost + 100 * math.max(0, rooms[1] - d.rooms) + rooms[3] * math.max(0, d.rooms - rooms[2]) end
         if (not fits or fits(d)) and (not best or cost < bestCost) then best, bestCost = d, cost end
+    end
+    local def = best and best.building:getDef()
+    if def and def:isAlarmed() and Q.on then
+        def:setAlarmed(false)
+        Q.on.alarm = def
     end
     return best
 end

@@ -1640,6 +1640,7 @@ check(until_(function() return rooms[1].seen end, 3000), "in the hall again")
 for i = 1, 6 do local one = addZombiesInOutfit(c.body.x + 6, 18 + i, 0):get(0) one.target, one.stuck = c.body, true end
 check(until_(function() return c.order.kind == "flee" end, 200) and C.exit(c) == square(99, 20, 0), "too many: it runs, and knows the way out")
 check(until_(function() return c.body.x < 100 end, 900), "out of the house")
+for _, one in ipairs(zombies) do one.health = 0 end     -- somebody has dealt with them
 zombies, player.x = {}, 62.5
 check(until_(function() return c.order.kind == "clear" end, 6000) and journal("back to the house: in again"), "goes back when it is quiet")
 check(ends(c, 9000) and c.lastHouse.seen == 3, "and finishes")
@@ -1854,6 +1855,44 @@ c.leftLying = { [mine_] = true } c.test = true
 C.begin(c, square(105, 20, 0), "test") check(ends(c, 9000) and has(c, "Bandage") == 1 and not rag:getWorldItem() and journal("took Bandage from the floor in the kitchen, bandage"), "takes the bandage")
 check(fork:getWorldItem() and mine_:getWorldItem() and has(c, "Fork") == 0 and has(c, "Apple") == 0, "and nothing else")
 check(L.putBack(c) == 1 and rag:getWorldItem() and #square(107, 21, 0).lying == 1 and has(c, "Bandage") == 0, "a scene puts it back where it lay") P.remove(c, "test")
+-- To the game cat treats are food
+c = looter("calm") meals.CatTreats = 0.05 check(not L.pick(c, box({ instanceItem("Base.CatTreats") })), "no cat food") P.remove(c, "test")
+-- The alarm goes off: out, and far away from there
+local function gapOff(one) return P.distance(one.body, 105.5, 20.5) end
+furnish() cupboards = {} T.Siren.all = {} alarmed = true c = looter("calm") c.nerve = 0.9 spoken = nil P.setPace(c, "walk")
+C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return ringing end, 4000) and until_(function() return c.lastHouse end, 60) and c.lastHouse.why == "the alarm: out of here" and spoken == "IGUI_TWR_Say_Alarm", "out at once, and says why: " .. tostring(c.lastHouse and c.lastHouse.why))
+check(c.order.kind == "go" and c.pace == "run", "at a run") c.test = nil fire("OnSave") check(disk[1].pace == "walk", "but that is not its pace for ever") c.test = true
+check(until_(function() return c.order.kind == "hold" end, 4000) and gapOff(c) > T.Siren.NEAR and c.pace == "walk", "far away: " .. gapOff(c))
+check(c.looted["100,10"] and #T.Siren.all == 1 and T.Siren.rings("house") and T.Siren.shuns("house") and T.Siren.shuns(nil, 110, 10) and not T.Siren.shuns(nil, 20, 20), "and knows the house")
+-- Somebody else set it off: away from there as well, but not one that was told to stay, nor one further off
+c.lastHouse = nil P.hold(c) c.body.x, c.body.y, c.told = 95.5, 20.5, true T.Siren.all, ringing = {}, 400
+tick(100) check(c.order.kind == "hold" and journal("I hear the alarm of a house, 10 tiles away"), "told to stay") c.told = nil
+tick(10) check(c.order.kind == "go" and journal("the alarm will call them all here: away"), "goes away")
+check(until_(function() return c.order.kind == "hold" end, 4000) and gapOff(c) > T.Siren.NEAR, "far enough: " .. gapOff(c)) ringing = nil
+c.body.x, c.body.y, T.Siren.all, ringing = 60.5, 20.5, {}, 20 tick(40) check(c.order.kind == "hold" and #T.Siren.all == 1, "only hears it") ringing = nil
+-- Steps, shots and cars are no alarm
+T.Siren.all = {} fire("OnWorldSound", 60, 20, 0, 600, 600, player) fire("OnWorldSound", 60, 20, 0, 150, 150, { class = "BaseVehicle" }) fire("OnWorldSound", 60, 20, 0, 600, 600, nil) check(#T.Siren.all == 0, "no alarm")
+-- Good nerves, and something lacking: a last look
+counter, fridge, wardrobe, medicine, tools = furnish() T.Siren.all = {} alarmed = true c = looter("calm") c.nerve = 1.15 C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return ringing end, 4000) and until_(function() return spoken == "IGUI_TWR_Say_AlarmLast" end, 30) and c.order.manner == "hurry", "one more look")
+check(ends(c, 800) and c.lastHouse.why == "the alarm: out of here" and journal("searched the house in haste"), "and then out: " .. tostring(c.lastHouse and c.lastHouse.why))
+check(until_(function() return c.order.kind == "hold" and gapOff(c) > T.Siren.NEAR end, 6000) and journal("gave up: no way there") and journal("order: run to 99,20,0"), "no way from in there: by the door, and then away") ringing = nil
+-- It does not go to look for things where one has rung
+furnish() lonely, wits = true, nil c = looter("calm") c.goesAt = 0 tick(300) check(c.order.kind == "hold", "keeps away from there")
+T.Siren.all = {} c.goesAt = 0 check(until_(function() return c.order.kind == "clear" end, 600), "otherwise it would go") lonely, wits = nil, true P.remove(c, "test")
+-- Driven out by more than it dares to take on: it does not go back in to them
+plan() c = sent() C.begin(c, square(105, 20, 0), "test") tick(5) local was_ = c.order
+local five = {} for i = 1, 5 do five[i] = addZombiesInOutfit(150, 150 + i, 0):get(0) end
+c.threat = { list = {}, danger = 5, courage = 3 } for i, z_ in ipairs(five) do c.threat.list[i] = { z = z_, stands = true, speed = 3 } end
+P.flee(c, P.now(), "test") check(T.Head.outnumbered(c) == 5, "five are too many") for i = 1, 3 do five[i].health = 0 end check(not T.Head.outnumbered(c), "two are not") for i = 1, 3 do five[i].health = 100 end
+c.threat = nil P.calm(c, P.now()) check(c.order.after == was_, "waits for things to calm down")
+check(until_(function() return c.lastHouse end, 900) and c.lastHouse.why:find("^there are still 5 of them") and c.order.kind == "hold" and not c.order.after, "does not go back: " .. tostring(c.lastHouse and c.lastHouse.why)) zombies = {} P.remove(c, "test")
+-- The scene with the alarm; without electricity there is none
+furnish() T.Siren.all = {} check(T.Rummage.start("alarm") and not alarmed, "the scene with the alarm")
+check(until_(function() return not T.Rummage.running end, 25000) and T.Rummage.verdict == "ok" and journal("rummage: Rings"), "gets away: " .. tostring(T.Rummage.last)) check(not alarmed and not ringing, "silent")
+powerless = true check(not T.Rummage.start("alarm") and not T.Quiet.on and journal("no electricity, so no alarm"), "no power") powerless = nil
+furnish() alarmed = true T.Rummage.start("calm") check(not alarmed, "no alarm in the other scenes") T.Rummage.stop() check(alarmed, "but afterwards") alarmed = nil T.Siren.all = {}
 -- The scene in its three kinds, and all is as before
 for _, manner in ipairs(L.MANNERS) do
     counter, fridge, wardrobe, medicine, tools = furnish() medicine.room = "hall"

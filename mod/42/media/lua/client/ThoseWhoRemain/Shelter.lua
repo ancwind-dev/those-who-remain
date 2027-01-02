@@ -72,6 +72,7 @@ end
 
 local function shunned(npc, d, now)
     if d.beaten and not d.open then return true end      -- there is one behind it, or before it
+    if T.Siren.shuns(d.building) then return true end
     local way, breached = npc.noWay and npc.noWay[where(d.outside)], npc.breached
     return way and now - way < S.LOCKED_MS or breached and breached.building == d.building and now - breached.at < S.BREACHED_MS
 end

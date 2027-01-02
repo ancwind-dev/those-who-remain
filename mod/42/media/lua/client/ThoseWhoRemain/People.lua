@@ -14,6 +14,7 @@ require "ThoseWhoRemain/Fight"
 require "ThoseWhoRemain/Senses"
 require "ThoseWhoRemain/Shelter"
 require "ThoseWhoRemain/Clear"
+require "ThoseWhoRemain/Siren"
 require "ThoseWhoRemain/Head"
 require "ThoseWhoRemain/Will"
 require "TimedActions/ISTimedActionQueue"
@@ -321,6 +322,7 @@ function P.flee(npc, now, why)
     local before, pace, r = interrupted(npc), usual(npc), npc.retreat
     if not r or now - r.at > T.Head.RETREATS_MS then r = { times = 0, at = now } end
     npc.retreat = r
+    T.Head.counts(npc, r)
     setOrder(npc, { kind = "flee", before = before, pace = pace, since = now, bad = {} })
     T.log("I get away from here: " .. why, npc)
 end
@@ -412,6 +414,7 @@ local function giveUp(npc, now, why)
             return
         end
     end
+    if order.pace then P.setPace(npc, order.pace) end
     setOrder(npc, { kind = "hold", gaveUp = true })
     T.log("gave up: " .. why, npc)
 end
@@ -514,6 +517,8 @@ local function obey(npc, now)
         end
         if order.backAt and now >= order.backAt and not (npc.threat and #npc.threat.list > 0) then
             order.backAt = nil
+            local many = order.after and order.after.kind == "clear" and T.Head.outnumbered(npc)
+            if many then return T.Clear.forsake(npc, order.after, string.format("there are still %d of them, too many for me: I do not go back in there", many)) end
             if order.after then
                 T.log("all quiet, back to what I was doing", npc)
                 if npc.retreat then npc.retreat.times = npc.retreat.times + 1 end
@@ -529,6 +534,7 @@ local function obey(npc, now)
     local here, goal = body:getCurrentSquare(), getCell():getGridSquare(order.x, order.y, order.z)
     if order.kind == "go" and distance(body, order.x + 0.5, order.y + 0.5) < 0.9 and math.floor(body:getZ()) == order.z
             and here and goal and here:getRoom() == goal:getRoom() then    -- not yet there on the other side of the wall
+        if order.pace then P.setPace(npc, order.pace) end
         setOrder(npc, { kind = "hold" })
         T.log("arrived", npc)
         return
@@ -718,6 +724,7 @@ local function think(npc, player, now)
     T.Senses.step(npc, now)
     T.Head.step(npc, now)
     T.Will.step(npc, now)
+    T.Siren.step(npc, now)
     obey(npc, now)
 end
 

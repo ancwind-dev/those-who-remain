@@ -21,6 +21,8 @@ T.Checks = C
 C.LIST = {
     { key = "Test", of = "SelfTest", alone = true },
     { key = "Scene", of = "Scene", alone = true },
+    -- Early: those the alarm has called are taken away by the scenes after it
+    { key = "RummageAlarm", of = "Rummage", alone = true, with = "alarm" },
     { key = "Sweep", of = "Sweep", alone = true },
     { key = "SweepLocked", of = "Sweep", alone = true, with = "locked" },
     { key = "SweepFloors", of = "Sweep", alone = true, with = "floors" },

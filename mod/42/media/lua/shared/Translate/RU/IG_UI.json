@@ -199,7 +199,7 @@
     "IGUI_TWR_SweepBrief": "Комнаты: %1 из %2, убито зомби: %3 из %4",
     "IGUI_TWR_ChecksAlone": "Идут сами, можно отойти",
     "IGUI_TWR_ChecksWatch": "Здесь нужен ты",
-    "IGUI_TWR_About_All": "Первые десять подряд, сводка будет в журнале",
+    "IGUI_TWR_About_All": "Первые двенадцать подряд, сводка будет в журнале",
     "IGUI_TWR_About_Test": "Тело, оружие, стрельба, голова и укрытие по шагам",
     "IGUI_TWR_About_Scene": "За ним бегут четверо, он должен спрятаться и закрыть дверь",
     "IGUI_TWR_About_Sweep": "Обходит дом с тремя зомби, комнату за комнатой",
@@ -386,5 +386,16 @@
     "IGUI_TWR_Seen_Wears": "надел найденный рюкзак",
     "IGUI_TWR_Seen_Drops": "бросил оружие похуже",
     "IGUI_TWR_Seen_Unpacks": "распаковал коробку патронов",
-    "IGUI_TWR_Seen_Eats": "поел"
+    "IGUI_TWR_Seen_Eats": "поел",
+    "IGUI_TWR_Say_Alarm": "Чёрт, сигнализация!",
+    "IGUI_TWR_Say_AlarmLast": "Сигнализация... Ещё минуту!",
+    "IGUI_TWR_Manner_hurry": "второпях",
+    "IGUI_TWR_RummageAlarm": "Сцена: сигнализация",
+    "IGUI_TWR_About_RummageAlarm": "В доме сработает сирена: NPC уходит сразу или хватает ещё что-нибудь и убегает",
+    "IGUI_TWR_RummageRings": "Сирена! Смотри, что он сделает",
+    "IGUI_TWR_RummageNoPower": "Здесь нет электричества, сирена не сработает",
+    "IGUI_TWR_Seen_Alarm": "убежал из дома от сигнализации",
+    "IGUI_TWR_Seen_LastLook": "при сигнализации успел пошарить ещё",
+    "IGUI_TWR_Seen_Nearby": "ушёл подальше от чужой сигнализации",
+    "IGUI_TWR_Seen_Forsakes": "не вернулся в дом, где их слишком много"
 }

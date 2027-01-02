@@ -47,6 +47,7 @@ local building, gapTo, where = T.building, T.gapTo, T.where
 
 -- In the house of this order, or under it
 local function within(o, house) return house ~= nil and (house == o.building or o.cellars ~= nil and o.cellars[house] == true) end
+C.within = within
 
 local function at(body, square) return body:getCurrentSquare() == square and gapTo(body, square) < 0.9 end
 
@@ -94,12 +95,17 @@ function C.resume(npc, o)
     T.log("back to the house: " .. (o.stage == "rooms" and "on with the rooms" or "in again"), npc)
 end
 
-local function over(npc, o, why, leaves)
+-- to: at a run to there, whatever was before
+local function over(npc, o, why, leaves, to)
     local P, r = T.People, RemainNative.surveyEnd(npc.body) or { rooms = o.rooms, seen = 0, missed = "all" }
     npc.lastHouse = { building = o.building, rooms = r.rooms, seen = r.seen, missed = r.missed, why = why, left = leaves == true }
     T.Loot.ends(npc, o)
     T.log(string.format("%s: %d of %d rooms, %.0f s%s", why, r.seen, r.rooms, (P.now() - o.since) / 1000, r.missed ~= "" and ", not seen: " .. r.missed or ""), npc)
     P.setPace(npc, o.pace)
+    if to and P.go(npc, to, "run") then
+        npc.order.pace = o.pace
+        return
+    end
     if o.before then return P.resume(npc, o.before) end
     local here = within(o, building(npc.body))
     if leaves and o.exit and here and P.go(npc, o.exit) then return end
@@ -107,6 +113,12 @@ local function over(npc, o, why, leaves)
     if here and o.came and math.floor(npc.body:getZ()) ~= o.came:getZ() and P.go(npc, o.came) then return end
     P.order(npc, { kind = "hold" })
 end
+
+-- Out of the house, now, and to that square
+function C.leave(npc, why, to) over(npc, npc.order, why, true, to) end
+
+-- It has been driven out, and does not go in again
+function C.forsake(npc, o, why) over(npc, o, why, true) end
 
 -- No way to where it was going; People.lua asks
 function C.blocked(npc, why)

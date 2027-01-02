@@ -1,6 +1,7 @@
 -- One click, and it can be watched: an NPC with empty pockets and a poor knife before an empty house. In four cupboards, where such
 -- things are kept, there is something it lacks: bandages, food, a good axe, a backpack; and a bandage lies on a floor. It knows nothing of that: it has to look where
--- anybody would look (Loot.lua). Kinds: "calm", "ready" and "sneak", its manner. Nobody else about. Ends by itself; afterwards
+-- anybody would look (Loot.lua). Kinds: "calm", "ready" and "sneak", its manner; "alarm", the house has one
+-- that works, and the NPC has to get away (Siren.lua). Nobody else about. Ends by itself; afterwards
 -- everything is back where it was, but for the doors.
 
 require "ThoseWhoRemain/People"
@@ -20,6 +21,8 @@ local R = {
     WATCH = { 4, 8 },
     READY = 3,              -- s
     LONGEST = 480,
+    AWAY = 15,              -- tiles from the door: that is away from an alarm
+    NERVES = { 0.9, 1.15 }, -- out at once, or a last look: one of them
 }
 T.Rummage = R
 
@@ -47,6 +50,12 @@ local function finish(c, why)
         #names > 0 and table.concat(names, ", ") or "none", r and r.opens or 0, r and #r.took > 0 and table.concat(r.took, ", ") or "nothing",
         c.manner == "ready" and string.format(", %.0f tiles with the weapon raised", r and r.crept or 0) or "", c.seconds)
     if why ~= "stopped" then R.verdict = r and #c.hidden > 0 and n == #c.hidden and crept and "ok" or "look" else R.verdict = nil end
+    if c.manner == "alarm" then
+        c.front.building:getDef():setAlarmed(false)     -- it may not have rung
+        local away = T.gapTo(npc.body, c.front.outside)
+        R.last = string.format("%s. The alarm: %s, nerve %.2f, %.0f tiles away from the door", R.last, c.rang and "rang" or "did not ring", npc.nerve, away)
+        if R.verdict then R.verdict = not c.rang and "skip" or r and not npc.body:isDead() and away >= R.AWAY and "ok" or "look" end
+    end
     local good, back = pcall(T.Loot.putBack, npc)
     if not good then T.log("ERROR could not put it back: " .. tostring(back)) end
     for _, h in ipairs(c.hidden) do
@@ -119,7 +128,7 @@ local function lay(c)
     T.note(nil, string.format("rummage: %s on the floor, %d,%d,%d", R.LIES.item, square:getX(), square:getY(), square:getZ()))
 end
 
--- manner: "calm", "ready" or "sneak"
+-- manner: "calm", "ready", "sneak" or "alarm"
 function R.start(manner)
     if T.Quiet.busy() then return false end
     local player = getSpecificPlayer(0)
@@ -127,14 +136,16 @@ function R.start(manner)
     T.log("=== RUMMAGE begins: what is there to take, " .. manner .. " ===")
     T.Quiet.start()
     local front = T.Quiet.front(player, R.HOUSES, false, R.ROOMS)
-    local npc = front and T.People.spawn(front.start)
+    local dead = front and manner == "alarm" and not front.inside:hasGridPower()
+    local npc = front and not dead and T.People.spawn(front.start)
     if not npc then
-        player:Say(getText("IGUI_TWR_SceneNoHouse"))
-        T.log("rummage: no house with a door that opens")
+        player:Say(getText(dead and "IGUI_TWR_RummageNoPower" or "IGUI_TWR_SceneNoHouse"))
+        T.log("rummage: " .. (dead and "no electricity, so no alarm" or "no house with a door that opens"))
         T.Quiet.stop()
         return false
     end
     npc.test, npc.wits, npc.loots, npc.nerve, npc.manner = true, true, true, 1, manner
+    if manner == "alarm" then npc.nerve, npc.manner = R.NERVES[ZombRand(#R.NERVES) + 1], "calm" end
     strip(npc)
     T.Quiet.seat(player, front, R.WATCH)
     R.running = { npc = npc, front = front, manner = manner, hidden = {}, seconds = 0, rooms = -1, at = getTimestampMs() }
@@ -161,13 +172,19 @@ function R.tick()
         hide(c)
         if #c.hidden == 0 then return finish(c, "there are no cupboards in this house") end
         lay(c)
+        if c.manner == "alarm" then c.front.building:getDef():setAlarmed(true) end
     end
     local o = npc.order
     if o.kind == "clear" and o.took and #o.took ~= c.took then
         c.took = #o.took
         if c.took > 0 then say("Took", string.format("%d", c.took)) end
     end
-    if npc.lastHouse then return finish(c, "it is through") end
+    if c.manner == "alarm" and T.Siren.rings(c.front.building) then
+        if not c.rang then say("Rings") end
+        c.rang = true
+        if c.seconds < R.LONGEST then return end        -- those it calls are taken away as long as the scene lasts
+    end
+    if npc.lastHouse and (not c.rang or o.kind == "hold") then return finish(c, "it is through") end
     if c.seconds > R.LONGEST then finish(c, "time is up") end
 end
 

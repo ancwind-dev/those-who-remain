@@ -199,7 +199,7 @@
     "IGUI_TWR_SweepBrief": "Rooms %1 of %2, zombies killed %3 of %4",
     "IGUI_TWR_ChecksAlone": "These run by themselves, you may walk away",
     "IGUI_TWR_ChecksWatch": "These need you",
-    "IGUI_TWR_About_All": "The first ten one after the other, with a summary in the journal",
+    "IGUI_TWR_About_All": "The first twelve one after the other, with a summary in the journal",
     "IGUI_TWR_About_Test": "The body, weapons, gun, head and hiding, step by step",
     "IGUI_TWR_About_Scene": "Four sprinters chase it, it should hide and shut the door",
     "IGUI_TWR_About_Sweep": "Goes through a house with three zombies, room by room",
@@ -386,5 +386,16 @@
     "IGUI_TWR_Seen_Wears": "put on a backpack it found",
     "IGUI_TWR_Seen_Drops": "put down a worse weapon for a better one",
     "IGUI_TWR_Seen_Unpacks": "unpacked a box of rounds",
-    "IGUI_TWR_Seen_Eats": "ate"
+    "IGUI_TWR_Seen_Eats": "ate",
+    "IGUI_TWR_Say_Alarm": "Damn, the alarm!",
+    "IGUI_TWR_Say_AlarmLast": "The alarm... One more minute!",
+    "IGUI_TWR_Manner_hurry": "in haste",
+    "IGUI_TWR_RummageAlarm": "Scene: alarm",
+    "IGUI_TWR_About_RummageAlarm": "The alarm of the house goes off: it gets out at once, or grabs something more and runs",
+    "IGUI_TWR_RummageRings": "The alarm! See what it does",
+    "IGUI_TWR_RummageNoPower": "There is no electricity here, the alarm will not ring",
+    "IGUI_TWR_Seen_Alarm": "ran out of a house because of the alarm",
+    "IGUI_TWR_Seen_LastLook": "took a last look in spite of the alarm",
+    "IGUI_TWR_Seen_Nearby": "went away from an alarm near by",
+    "IGUI_TWR_Seen_Forsakes": "did not go back into a house with too many of them"
 }

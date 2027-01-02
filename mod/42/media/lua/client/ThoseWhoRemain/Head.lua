@@ -29,6 +29,9 @@ local H = {
     COMPANY_TILES = 10,     -- ... up to so far away
     ROUND_ME = 3,           -- more of them on their feet and near than this get round it: for each one more ...
     SURROUNDS = 0.1,        -- ... all of them count for so much more
+    GRIP = 1.5,             -- tiles: near enough to take hold of it. For each one more than one ...
+    GRIPS = 0.25,           -- ... so much more
+    BLEEDS = 0.12,          -- for each wound that bleeds, up to three, they count for so much more
     RUNNERS_MS = 120000,    -- it has seen one run: for so long it takes those it only hears for the same
     -- How much it dares
     BARE = 1.1,             -- with nothing in its hands: one that walks
@@ -126,6 +129,14 @@ local function notice(npc, now)
     end
 end
 
+-- Those it runs from now, together with those it ran from just before
+function H.counts(npc, r)
+    r.from = r.from or {}
+    for _, k in ipairs(npc.threat and npc.threat.list or {}) do
+        if k.stands then r.from[k.z] = H.weight(k) end
+    end
+end
+
 -- After it. One that has turned away may look round again at once; one it does not see it takes to be coming still
 local function wants(k, now)
     if k.inside and now - k.at < H.WANTS then return true end
@@ -186,7 +197,7 @@ end
 
 -- Those after it, all together
 local function judge(npc, now)
-    local t, near = { list = {}, danger = 0, courage = 0, blows = 0 }, 0
+    local t, near, grips = { list = {}, danger = 0, courage = 0, blows = 0 }, 0, 0
     for _, k in ipairs(npc.known) do
         k.gap = distance(npc.body, k.x, k.y)
         if npc.order.kind == "flee" and k.at < now then k.gap = math.max(1, k.gap - (H.CHASE[k.speed] or H.CHASE[3]) * (now - k.at) / 1000) end
@@ -196,11 +207,13 @@ local function judge(npc, now)
             if k.stands and k.gap <= H.FAR then near = near + 1 end
             k.behind = k.thumps and now - k.at < H.WANTS and not RemainNative.clearWay(npc.body, k.z)
             if k.stands and not k.behind and (not t.near or k.gap < t.near.gap) then t.near = k end
+            if k.stands and not k.behind and k.gap <= H.GRIP then grips = grips + 1 end
             if k.stands and not k.behind and k.speed == 1 and (not t.fast or k.gap < t.fast) then t.fast = k.gap end
         end
     end
     if #t.list > 0 then
-        t.danger = t.danger * (1 + H.SURROUNDS * math.max(0, near - H.ROUND_ME))
+        -- In 0.11.0 one stood between three of them, was bitten, and fought on until it was half dead
+        t.danger = t.danger * (1 + H.SURROUNDS * math.max(0, near - H.ROUND_ME)) * (1 + H.GRIPS * math.max(0, grips - 1)) * (1 + H.BLEEDS * math.min(3, T.Wounds.bleeding(npc)))
         for _, k in ipairs(npc.known) do
             if k.at == now and k.stands and not wants(k, now) and k.gap < H.COMPANY_TILES then
                 t.danger = t.danger + (H.WEIGHT[k.speed] or H.WEIGHT[3]) * H.COMPANY
@@ -287,6 +300,18 @@ end
 local function easy(npc, times)
     local t = npc.threat or NOBODY
     return not t.fast and t.danger * times <= t.courage
+end
+
+-- Of those it has run from: so many are left that it does not go back to them; nil: it dares to
+function H.outnumbered(npc)
+    local danger, n, fast = 0, 0, false
+    for zombie, weight in pairs(npc.retreat and npc.retreat.from or {}) do
+        if not zombie:isDead() and zombie:getCurrentSquare() then
+            danger, n, fast = danger + weight, n + 1, fast or weight == H.WEIGHT[1]
+        end
+    end
+    danger = danger * (1 + H.SURROUNDS * math.max(0, n - H.ROUND_ME))
+    return danger > H.courage(npc, fast) and n or nil
 end
 
 -- So many it only hears: would it take them on without much trouble?
