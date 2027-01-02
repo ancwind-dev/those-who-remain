@@ -35,15 +35,16 @@ function list(t) return { size = function() return #t end, get = function(_, i) 
 
 ----- squares: everything with x >= 100 is the inside of a house, its west wall has one window at y 10 -----
 unloaded = function() return false end
-house = { getBuilding = function() return "house" end, getName = function() return "hall" end, getSquares = function() return list({ 1, 2, 3 }) end }
+house = { getBuilding = function() return "house" end, getName = function() return "hall" end, getSquares = function() return list({ 1, 2, 3, 4, 5, 6 }) end }
+hut = { getBuilding = function() return "house" end, getName = function() return "hall" end, getSquares = function() return list({ 1, 2, 3, 4 }) end }
 squares, zombies = {}, {}
 function square(x, y, z)
     local key = x .. "," .. y .. "," .. z
     if not squares[key] then
-        local room = x >= 100 and house or nil
+        local room = x >= 100 and (y == 30 and x == 100 and huts and hut or house) or nil
         squares[key] = { getX = function() return x end, getY = function() return y end, getZ = function() return z end,
             isFree = function(s) return not s.taken end, getRoom = function() return room end, getWindow = function(s) return s.window end, getIsoDoor = function(s) return s.door end,
-            getBuilding = function() return room and "house" or nil end, getDeadBody = function(s) return s.corpse end,
+            getBuilding = function() return room and (z < 0 and "cellar" or "house") or nil end, getDeadBody = function(s) return s.corpse end,
             removeCorpse = function(s) s.corpse = nil end, lying = {}, getWorldObjects = function(s) return list(s.lying) end,
             getDeadBodys = function(s) return list(s.corpse and { s.corpse } or {}) end, isBlockedTo = function(_, other) return (other:getX() >= 100) ~= (x >= 100) end,
             AddWorldInventoryItem = function(s, item)
@@ -356,7 +357,7 @@ local function act(c, a)
     local gx, gy = a.location:getX() + 0.5, a.location:getY() + 0.5
     local dx, dy = gx - c.x, gy - c.y
     local far, step = math.sqrt(dx * dx + dy * dy), c.pace == "walk" and 0.05 or c.pace == "sneak" and 0.03 or 0.12
-    if far <= step then c.x, c.y = gx, gy current[c] = nil return end
+    if far <= step then c.x, c.y, c.z = gx, gy, a.location:getZ() current[c] = nil return end
     local nx, ny = c.x + dx / far * step, c.y + dy / far * step
     -- The wall of the house: the pathfinder ends the walk there
     if (nx >= 100) ~= (c.x >= 100) then
@@ -372,7 +373,7 @@ function Action:isValid() return true end
 ----- the Java side -----
 live, disk, leaks = {}, nil, 0
 RemainNative = {
-    apiVersion = function() return 25 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
+    apiVersion = function() return 26 end, version = function() return "test" end, isReady = function() return true end, startError = function() return nil end,
     pzopt = function() return "not installed" end, patchProblems = function() return "" end, lastError = function() return lastError end,
     spawn = function(x, y, z, female)
         assert(type(female) == "boolean")
@@ -406,6 +407,24 @@ RemainNative = {
         end
         return found
     end,
+    -- What lies about in the house, as far as the room next to it is seen
+    lying = function(b)
+        assert(b.survey)
+        local found = {}
+        for _, s in pairs(squares) do
+            if s.getX() >= 100 and #s.lying > 0 then
+                local near, gap
+                for _, r in ipairs(rooms) do
+                    local d = (r.x - s.getX()) ^ 2 + (r.y - s.getY()) ^ 2
+                    if (r.z or 0) == s.getZ() and (not gap or d < gap) then near, gap = r, d end
+                end
+                if near and near.seen then
+                    for _, w in ipairs(s.lying) do table.insert(found, { item = w.getItem(), room = near.name, x = s.getX() + 0.5, y = s.getY() + 0.5, z = s.getZ(), stand = s }) end
+                end
+            end
+        end
+        return found
+    end,
     houses = function(b, radius) assert(radius > 0) return lonely and { { building = "house", inside = square(100, 20, 0), gap = 20, rooms = 4, x = 100, y = 10 } } or {} end,
     stance = function(b, foe) b.guards, b.creeps = nil, nil assert(not foe or not current[b], "raises the weapon while it walks") b.foe, b.ahead, b.side, b.wish, b.hips, b.walks, b.beside = foe, 0, 0, nil, nil, nil, nil end,
     wear = function(b, left)
@@ -435,7 +454,8 @@ RemainNative = {
         if gap > radius or door.broken or not doors then return {} end
         return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), open = door.open == true, gap = gap, rooms = 4, beaten = beaten == true } }
     end,
-    tall = function() return "0 of them" end,
+    rare = function(b, radius, below) assert(type(below) == "boolean") return "0 of them" end,
+    cellars = function(house) assert(house == "house") return basement and { "cellar" } or {} end,
     fronts = function(b, radius, locked)
         assert(type(locked) == "boolean")
         if not doors or door.locked and not locked or beaten or b.stale then return {} end
@@ -456,13 +476,15 @@ RemainNative = {
         if huge then return { rooms = 90, squares = 5000, big = true } end
         for _, r in ipairs(rooms) do r.seen, r.skipped, r.looked, r.told = nil, nil, nil, nil end
         b.survey = { shut = {} }
-        return { rooms = #rooms, squares = #rooms * 9, big = false, near = square(100, 12, 0) }
+        local below = 0
+        for _, r in ipairs(rooms) do if r.z then below = below + 1 end end
+        return { rooms = #rooms, squares = #rooms * 9, big = false, near = square(100, 12, 0), below = below, cellars = below > 0 and { cellar = true } or {} }
     end,
     surveyLook = function(b)
         if not b.survey then return nil end
         local left, done, turn, place = 0, {}, nil, -1
         for i, r in ipairs(rooms) do
-            if (r.x + 0.5 - b.x) ^ 2 + (r.y + 0.5 - b.y) ^ 2 < 1.5 then
+            if b.z == (r.z or 0) and (r.x + 0.5 - b.x) ^ 2 + (r.y + 0.5 - b.y) ^ 2 < 1.5 then
                 place = i
                 if r.corner and not r.looked then
                     if b.fx == r.corner and not current[b] then r.looked = true else turn = { x = r.corner, y = b.y } end
@@ -481,7 +503,7 @@ RemainNative = {
             if not r.seen and not r.skipped and not (r.door and b.survey.shut[r.door]) and not (b.x < 98 or b.x < 100 and not door.open and not (rear and rear.open)) then
                 b.survey.goal = r
                 local shut = r.door and not r.door.open
-                return { x = r.x, y = r.y, z = 0, room = r.name, cost = 5, door = shut and r.door or nil, near = shut and square(r.near, r.y, 0) or nil, far = shut and square(r.near + 1, r.y, 0) or nil }
+                return { x = r.x, y = r.y, z = r.z or 0, room = r.name, cost = 5, door = shut and r.door or nil, near = shut and square(r.near, r.y, 0) or nil, far = shut and square(r.near + 1, r.y, 0) or nil }
             end
         end
         return nil
@@ -495,7 +517,7 @@ RemainNative = {
         b.survey = nil
         return { rooms = #rooms, seen = n, missed = table.concat(missed, ", ") }
     end,
-    roomPlaces = function(house, from, apart, many) assert(house == "house" and from and apart) local found = {} for i = 1, many do found[i] = square(104 + 3 * i, 30, 0) end return found end,
+    roomPlaces = function(house, from, apart, many) assert(from and apart) local found = {} if house == "cellar" then for i = 1, many do found[i] = square(109 + i, 40, -1) end return found end assert(house == "house") for i = 1, many do found[i] = square(104 + 3 * i, 30, 0) end return found end,
     sic = function(z, b) assert(live[b]) if not blind and not asleep then z.target = b end end,
     overlooks = function(b, s) assert(s) return not walled end,
     -- Which way it looks counts only while the eyes are being tested

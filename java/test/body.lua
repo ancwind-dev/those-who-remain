@@ -1701,6 +1701,21 @@ upstairs = true check(T.Sweep.start("floors"), "two floors") local slept = { zom
 check(slept[1].useless == false and slept[2].useless == false, "never left asleep: the game uses them again")
 plan() door.locked = true check(T.Sweep.start("floors") and not door.locked, "a locked one: the scene unlocks it") T.Sweep.stop() check(door.locked, "and locks it again")
 door.locked, upstairs = nil, nil
+-- A basement: it goes down when the rooms above are seen, and does not stay there
+local function dug() plan() rooms[4] = { name = "storage", x = 110, y = 37, z = -1 } end
+dug() c = sent() C.begin(c, square(105, 20, 0), "test") check(journal("4 rooms, 1 of them in the basement"), "knows that there is one")
+check(until_(function() return c.body.z == -1 end, 8000) and rooms[3].seen and not c.lastHouse, "down when all above is seen")
+check(ends(c) and c.lastHouse.seen == 4 and c.lastHouse.why == "the house is clear" and c.order.kind == "go", "that is the house as well")
+check(until_(function() return c.order.kind == "hold" end, 4000) and c.body.z == 0 and c.body.x >= 100, "and up again, it does not stay down there")
+c.order = { kind = "clear", building = "house", cellars = { cellar = true }, exit = square(99, 20, 0) } c.body.z = -1
+check(C.exit(c) == c.order.exit, "from down there the way out is known too") P.remove(c, "test")
+plan() check(not T.Sweep.start("cellar") and journal("no house with a basement"), "a basement is needed")
+dug() blind, basement = true, true check(T.Sweep.start("cellar") and #zombies == T.Sweep.ZOMBIES and zombies[1]:getZ() == -1 and zombies[2]:getZ() == -1 and zombies[3]:getZ() == 0, "two of them down there")
+for _, z in ipairs(zombies) do z.health = 0 end
+check(until_(function() return not T.Sweep.running end, 20000) and T.Sweep.verdict == "ok" and journal("sweep: Down"), "the basement too: " .. tostring(T.Sweep.last))
+squares["100,30,0"], huts, rear = nil, true, inner() rear.locked = true dug()
+check(T.Sweep.start("cellar") and T.Sweep.running.front.door == door and not rear.locked, "the hut over the stairs is unlocked for the scene, and it does not begin there") T.Sweep.stop() check(rear.locked, "and locked again")
+squares["100,30,0"], huts, rear, basement = nil, nil, nil, nil
 plan() blind = nil check(T.Sweep.start("crowd") and #zombies == T.Sweep.CROWD, "a crowd: " .. #zombies)
 local wakes = {} for i, z in ipairs(zombies) do wakes[i] = z check(z.useless, "asleep until it comes") end
 check(until_(function() return not wakes[1].useless end, 4000) and T.gapTo(T.people[1].body, T.Sweep.running.front.outside) <= T.Sweep.WAKES and not door.open, "awake when it is at the door")
@@ -1832,6 +1847,13 @@ check(until_(function() return c.order.kind == "clear" end, 600) and until_(func
 L.most, door.locked, lonely = most, nil, nil P.remove(c, "test") wits = true
 -- Nobody lives on salt
 c = looter("calm") check(not L.pick(c, box({ instanceItem("Base.Salt") })), "no spices") P.remove(c, "test")
+-- What lies about: what it lacks it takes, nothing else, and not what it has thrown away itself
+furnish() cupboards = {} for _, s in pairs(squares) do s.lying = {} end
+c = looter("calm") local rag, fork, mine_ = square(107, 21, 0):AddWorldInventoryItem("Base.Bandage"), square(106, 22, 0):AddWorldInventoryItem("Base.Fork"), square(103, 21, 0):AddWorldInventoryItem("Base.Apple")
+c.leftLying = { [mine_] = true } c.test = true
+C.begin(c, square(105, 20, 0), "test") check(ends(c, 9000) and has(c, "Bandage") == 1 and not rag:getWorldItem() and journal("took Bandage from the floor in the kitchen, bandage"), "takes the bandage")
+check(fork:getWorldItem() and mine_:getWorldItem() and has(c, "Fork") == 0 and has(c, "Apple") == 0, "and nothing else")
+check(L.putBack(c) == 1 and rag:getWorldItem() and #square(107, 21, 0).lying == 1 and has(c, "Bandage") == 0, "a scene puts it back where it lay") P.remove(c, "test")
 -- The scene in its three kinds, and all is as before
 for _, manner in ipairs(L.MANNERS) do
     counter, fridge, wardrobe, medicine, tools = furnish() medicine.room = "hall"
@@ -1839,6 +1861,7 @@ for _, manner in ipairs(L.MANNERS) do
     for i = #T.people, 1, -1 do P.remove(T.people[i], "test") end
     check(T.Rummage.start(manner) and not T.Rummage.start(manner) and not T.Sweep.start(), "the scene, " .. manner)
     check(until_(function() return not T.Rummage.running end, 25000) and T.Rummage.verdict == "ok", "finds what is hidden: " .. tostring(T.Rummage.last))
+    check(T.Rummage.last:find("found 5 of 5"), "and what lies in the open: " .. T.Rummage.last)
     check(#T.people == 0 and not T.Quiet.on and #tools.box.things == 2 and #wardrobe.box.things == 2 and #medicine.box.things == 1 and (#counter.box.things == 5 or not counter.box.explored), "and all is back where it was")
     for _, s in pairs(squares) do check(#s.lying == 0, "nothing lies about") end
 end
@@ -1846,7 +1869,7 @@ furnish() T.Rummage.start("calm") tick(300) T.Rummage.stop() check(not T.Rummage
 cupboards = {} plan() T.Rummage.start("calm") check(until_(function() return not T.Rummage.running end, 1000) and journal("there are no cupboards in this house") and T.Rummage.verdict == "look", "a house without cupboards")
 furnish()
 -- All of them, one after the other, and nobody sits by
-plan() blind, wits, upstairs, rear, corpses = true, true, true, inner(), true
+plan() blind, wits, upstairs, rear, corpses, basement = true, true, true, inner(), true, true
 player.x, player.y, P.FAR_TILES = 60.5, 20.5, 68
 check(T.Checks.all() and not T.Checks.click("Eyes"), "all of them")
 tick(600) check(T.Quiet.busy() == "SelfTest" and not T.Checks.click("Scene"), "the first one")
@@ -1859,7 +1882,7 @@ check(journal("=== ALL CHECKS done: ") and journal("CHECK Sweep: ") and journal(
 for _, check_ in ipairs(T.Checks.LIST) do check(not check_.alone == not T.Checks.results[check_.key], check_.key .. " was held, or is for the player") end
 check(math.floor(player.x) == 60 and #T.people == 0 and #zombies == 0 and not T.Quiet.on, "and the player is back where it began")
 T.Checks.all() tick(600) T.Checks.all() check(not T.Checks.queue and not T.Quiet.busy() and journal("=== ALL CHECKS stopped"), "can be stopped")
-plan() rear, upstairs, corpses, P.FAR_TILES = nil, nil, nil, 45
+plan() rear, upstairs, corpses, basement, P.FAR_TILES = nil, nil, nil, nil, 45
 -- The eye on them: what is strange is said once, and what is not strange is not
 local O = T.Watch
 local function odd() local n = J.odd return function() return J.odd - n end end
@@ -1900,9 +1923,10 @@ for state in pairs(states) do getTextOrNull("IGUI_TWR_State_" .. state:gsub("[^%
 local lacking = {}
 for key in pairs(untranslated) do if not key:find("^IGUI_TWR_Tip_") then table.insert(lacking, key) end end
 check(#lacking == 0, "no text: " .. table.concat(lacking, ", "))
--- There is one floor only in this world
-c = sent() local up = T.Seen.seen.Stairs T.note(c, string.format("to the %s, %d,%d,%d", "bedroom", 105, 20, 0)) check(not T.Seen.seen.Stairs and not up, "the same floor")
-T.note(c, string.format("to the %s, %d,%d,%d", "bedroom", 105, 20, 1)) check(T.Seen.seen.Stairs, "another floor") P.remove(c, "test")
+-- Another floor is one with another number, above or below; the cellar has a line of its own
+check(T.Seen.seen.Stairs and T.Seen.seen.Cellar, "the basement counts") T.Seen.seen.Stairs, T.Seen.seen.Cellar = nil, nil
+c = sent() T.note(c, string.format("to the %s, %d,%d,%d", "bedroom", 105, 20, 0)) check(not T.Seen.seen.Stairs, "the same floor")
+T.note(c, string.format("to the %s, %d,%d,%d", "bedroom", 105, 20, 1)) check(T.Seen.seen.Stairs and not T.Seen.seen.Cellar, "another floor") T.note(c, "to the storage, 105,20,-1") check(T.Seen.seen.Cellar, "a basement") P.remove(c, "test")
 -- The list of what has been seen listens to words of the journal: each of them must still be said somewhere
 local unheard = {}
 for _, item in ipairs(T.Seen.ITEMS) do if not T.Seen.seen[item.key] then table.insert(unheard, item.key) end end

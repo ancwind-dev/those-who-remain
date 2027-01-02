@@ -3,6 +3,7 @@ package thosewhoremain;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import se.krka.kahlua.vm.KahluaTable;
@@ -11,6 +12,7 @@ import zombie.characters.IsoPlayer;
 import zombie.core.random.Rand;
 import zombie.core.textures.ColorInfo;
 import zombie.inventory.ItemContainer;
+import zombie.iso.BuildingDef;
 import zombie.iso.IsoCell;
 import zombie.iso.IsoGridSquare;
 import zombie.iso.IsoObject;
@@ -20,6 +22,7 @@ import zombie.iso.areas.IsoBuilding;
 import zombie.iso.areas.IsoRoom;
 import zombie.iso.objects.IsoDoor;
 import zombie.iso.objects.IsoThumpable;
+import zombie.iso.objects.IsoWorldInventoryObject;
 import zombie.iso.weather.ClimateManager;
 
 /**
@@ -47,6 +50,8 @@ final class Survey implements Search.Grid {
     }
 
     final IsoBuilding building;
+    /** All its rooms, with those under the ground. */
+    private final List<IsoRoom> all;
     private final List<Room> rooms = new ArrayList<>();
     private Search search;
     private byte[] state;
@@ -55,21 +60,69 @@ final class Survey implements Search.Grid {
     /** Doors that stayed shut. */
     private final Set<IsoObject> shut = Collections.newSetFromMap(new IdentityHashMap<>());
 
-    private Survey(IsoBuilding building) {
+    private Survey(IsoBuilding building, List<IsoRoom> all) {
         this.building = building;
+        this.all = all;
     }
 
-    /** { rooms, squares, big: too much for one, near: the nearest square of it on this floor }. Goes on with the one it has of this house already, unless again. */
+    /**
+     * The basements of a house. To the game what lies below the ground is a building of its own, even with the stairs in the middle of
+     * the house (Basements.getBuildingToMergeWith); the small hut over stairs in the garden belongs to the house as a rule. So: where
+     * stairs come up into this one, there its basement is.
+     */
+    static Set<IsoBuilding> cellars(IsoBuilding building) {
+        Set<IsoBuilding> found = new LinkedHashSet<>();
+        BuildingDef def = building.getDef();
+        if (def == null) return found;
+        int z = def.getMinLevel() - 1;
+        for (int x = def.getX() - 1; x <= def.getX2() + 1; x++) {
+            for (int y = def.getY() - 1; y <= def.getY2() + 1; y++) {
+                IsoGridSquare s = get(x, y, z);
+                int part = stairsAt(s);
+                if (part != Search.NORTH + Search.TOP && part != Search.WEST + Search.TOP) continue;
+                IsoGridSquare up = part > Search.WEST ? get(x - 1, y, z + 1) : get(x, y - 1, z + 1);
+                if (up == null || up.getBuilding() != building || s.getBuilding() == null || s.getBuilding() == building) continue;
+                found.add(s.getBuilding());
+            }
+        }
+        return found;
+    }
+
+    /** Squares one can stand on in these rooms; counts the rooms that have any. */
+    private static int gather(List<IsoRoom> from, List<IsoRoom> rooms, List<IsoGridSquare> squares) {
+        int count = 0;
+        for (IsoRoom room : from) {
+            if (room.getRoomDef() != null && room.getRoomDef().isEmptyOutside()) continue;
+            rooms.add(room);
+            int before = squares.size();
+            for (IsoGridSquare s : room.squares) if (s != null && s.isFree(false)) squares.add(s);
+            if (squares.size() > before) count++;
+        }
+        return count;
+    }
+
+    /** { rooms, squares, big: too much for one, near: the nearest square of it on this floor,
+     *  below: rooms under the ground, cellars: building -> true }. Goes on with the one it has of this house already, unless again. */
     static KahluaTable begin(Npc n, IsoPlayer body, IsoBuilding building, boolean again) {
         KahluaTable one = LuaManager.platform.newTable();
         List<IsoGridSquare> squares = new ArrayList<>();
-        int rooms = 0;
-        for (IsoRoom room : building.rooms) {
-            if (room.getRoomDef() != null && room.getRoomDef().isEmptyOutside()) continue;
-            int before = squares.size();
-            for (IsoGridSquare s : room.squares) if (s != null && s.isFree(false)) squares.add(s);
-            if (squares.size() > before) rooms++;
+        List<IsoRoom> all = new ArrayList<>();
+        int rooms = gather(building.rooms, all, squares), below = 0;
+        KahluaTable cellars = LuaManager.platform.newTable();
+        for (IsoBuilding cellar : cellars(building)) {
+            List<IsoGridSquare> more = new ArrayList<>();
+            List<IsoRoom> under = new ArrayList<>();
+            int count = gather(cellar.rooms, under, more);
+            // A whole bunker under a small house: that is not for one, but the house is
+            if (rooms + count > MOST_ROOMS || squares.size() + more.size() > MOST_SQUARES) continue;
+            squares.addAll(more);
+            all.addAll(under);
+            rooms += count;
+            below += count;
+            cellars.rawset(cellar, true);
         }
+        one.rawset("below", (double) below);
+        one.rawset("cellars", cellars);
         boolean big = rooms > MOST_ROOMS || squares.size() > MOST_SQUARES;
         one.rawset("rooms", (double) rooms);
         one.rawset("squares", (double) squares.size());
@@ -79,7 +132,7 @@ final class Survey implements Search.Grid {
         if (near != null) one.rawset("near", near);
         if (big || rooms == 0) return one;
         if (again || n.survey == null || n.survey.building != building) {
-            n.survey = new Survey(building);
+            n.survey = new Survey(building, all);
             n.survey.fill(squares);
         }
         return one;
@@ -155,7 +208,10 @@ final class Survey implements Search.Grid {
 
     @Override
     public int stairs(int x, int y, int z) {
-        IsoGridSquare s = get(x, y, z);
+        return stairsAt(get(x, y, z));
+    }
+
+    private static int stairsAt(IsoGridSquare s) {
         if (s == null || !s.HasStairs()) return 0;
         for (int i = 0; i < 6; i++) if (s.has(STAIRS[i])) return (i < 3 ? Search.NORTH : Search.WEST) + i % 3 + 1;
         return 0;
@@ -264,14 +320,13 @@ final class Survey implements Search.Grid {
     // ----- what things are kept in -----
 
     /**
-     * Cupboards, shelves, fridges in the part of the house it has seen; all: in all of it, for the scene. What is in them nobody
+     * Cupboards, shelves, fridges in the part of the house it has seen; every: in all of it, for the scene. What is in them nobody
      * knows before they are opened. { box, type, room, x, y, z, stand: the square to reach it from }
      */
-    KahluaTable stores(IsoPlayer body, boolean all) {
+    KahluaTable stores(IsoPlayer body, boolean every) {
         KahluaTable list = LuaManager.platform.newTable();
         int count = 0;
-        for (IsoRoom room : building.rooms) {
-            if (room.getRoomDef() != null && room.getRoomDef().isEmptyOutside()) continue;
+        for (IsoRoom room : all) {
             for (IsoGridSquare s : room.squares) {
                 if (s == null) continue;
                 IsoGridSquare stand = null;
@@ -280,7 +335,7 @@ final class Survey implements Search.Grid {
                     for (int k = 0; k < o.getContainerCount(); k++) {
                         ItemContainer box = o.getContainerByIndex(k);
                         if (box == null || box.getType() == null) continue;
-                        if (stand == null) stand = beside(s, body, all);
+                        if (stand == null) stand = beside(s, body, every);
                         if (stand == null) continue;
                         KahluaTable one = LuaManager.platform.newTable();
                         one.rawset("box", box);
@@ -299,12 +354,37 @@ final class Survey implements Search.Grid {
         return list;
     }
 
+    /** What lies about in the part it has seen, on the floor or on a table: { item, room, x, y, z, stand }. */
+    KahluaTable lying(IsoPlayer body) {
+        KahluaTable list = LuaManager.platform.newTable();
+        int count = 0;
+        for (IsoRoom room : all) {
+            for (IsoGridSquare s : room.squares) {
+                if (s == null || s.getWorldObjects().isEmpty()) continue;
+                IsoGridSquare stand = beside(s, body, false);
+                if (stand == null) continue;
+                for (IsoWorldInventoryObject o : s.getWorldObjects()) {
+                    if (o.getItem() == null) continue;
+                    KahluaTable one = LuaManager.platform.newTable();
+                    one.rawset("item", o.getItem());
+                    one.rawset("room", room.getName() == null ? "room" : room.getName());
+                    one.rawset("x", s.getX() + 0.5);
+                    one.rawset("y", s.getY() + 0.5);
+                    one.rawset("z", (double) s.getZ());
+                    one.rawset("stand", stand);
+                    list.rawset((double) ++count, one);
+                }
+            }
+        }
+        return list;
+    }
+
     /** Where to stand to reach what is on this square: on it, or next to it with no wall in between; the nearest to the body. */
-    private IsoGridSquare beside(IsoGridSquare s, IsoPlayer body, boolean all) {
+    private IsoGridSquare beside(IsoGridSquare s, IsoPlayer body, boolean every) {
         IsoGridSquare best = null;
         for (int i = 0; i < 5; i++) {
             int x = s.getX() + (i == 1 ? 1 : i == 2 ? -1 : 0), y = s.getY() + (i == 3 ? 1 : i == 4 ? -1 : 0), at = search.at(x, y, s.getZ());
-            if (at < 0 || state[at] == 0 || !all && state[at] != SEEN || stairs(x, y, s.getZ()) != 0) continue;
+            if (at < 0 || state[at] == 0 || !every && state[at] != SEEN || stairs(x, y, s.getZ()) != 0) continue;
             IsoGridSquare a = get(x, y, s.getZ());
             if (a == null || !a.isFree(false)) continue;
             if (a != s && (a.isWallTo(s) || a.isWindowTo(s) || a.getWindowTo(s) != null || a.getDoorTo(s) != null)) continue;
@@ -330,7 +410,8 @@ final class Survey implements Search.Grid {
         IsoCell cell = IsoWorld.instance.currentCell;
         IsoGridSquare here = body.getCurrentSquare();
         if (cell == null || here == null) return null;
-        double day = ClimateManager.getInstance() == null ? 0 : ClimateManager.getInstance().getDayLightStrength();
+        // No windows below the ground
+        double day = ClimateManager.getInstance() == null || here.getZ() < 0 ? 0 : ClimateManager.getInstance().getDayLightStrength();
         double fx = body.getForwardDirectionX(), fy = body.getForwardDirectionY(), bestTurn = -2;
         int inside = search.at(here.getX(), here.getY(), here.getZ());
         Room mine = inside < 0 ? null : roomOf[inside];

@@ -1,5 +1,5 @@
 -- One click, and it can be watched: an NPC with empty pockets and a poor knife before an empty house. In four cupboards, where such
--- things are kept, there is something it lacks: bandages, food, a good axe, a backpack. It knows nothing of that: it has to look where
+-- things are kept, there is something it lacks: bandages, food, a good axe, a backpack; and a bandage lies on a floor. It knows nothing of that: it has to look where
 -- anybody would look (Loot.lua). Kinds: "calm", "ready" and "sneak", its manner. Nobody else about. Ends by itself; afterwards
 -- everything is back where it was, but for the doors.
 
@@ -15,6 +15,7 @@ local R = {
     ROOMS = { 3, 7, 15 },   -- a small house will do, if there is one: see Quiet.front
     HIDES = { { kind = "bandage", item = "Base.Bandage", many = 3 }, { kind = "food", item = "Base.Crisps", many = 3 }, { kind = "weapon", item = "Base.Axe", many = 1 },
         { kind = "bag", item = "Base.Bag_Schoolbag", many = 1 } },
+    LIES = { kind = "bandage", item = "Base.Bandage" },
     KNIFE = "Base.KitchenKnife",
     WATCH = { 4, 8 },
     READY = 3,              -- s
@@ -28,7 +29,7 @@ local function say(key, ...) T.Quiet.say("Rummage", key, ...) end
 local function found(c)
     local n, lacks = 0, T.Loot.needs(c.npc)
     for _, h in ipairs(c.hidden) do
-        local got = lacks[h.kind] < 1
+        local got = h.box and lacks[h.kind] < 1
         for _, item in ipairs(h.items) do got = got or item:getContainer() ~= h.box end
         h.got = got
         if got then n = n + 1 end
@@ -49,8 +50,11 @@ local function finish(c, why)
     local good, back = pcall(T.Loot.putBack, npc)
     if not good then T.log("ERROR could not put it back: " .. tostring(back)) end
     for _, h in ipairs(c.hidden) do
-        for _, item in ipairs(h.items) do if item:getContainer() then item:getContainer():Remove(item) end end
-        h.box:setDrawDirty(true)
+        for _, item in ipairs(h.items) do
+            T.Loot.pickUp(item)
+            if item:getContainer() then item:getContainer():Remove(item) end
+        end
+        if h.box then h.box:setDrawDirty(true) end
     end
     T.Quiet.clear(npc)
     T.Quiet.stop()
@@ -106,6 +110,15 @@ local function hide(c)
     end
 end
 
+-- ... and one in the open, in some room
+local function lay(c)
+    local square = RemainNative.roomPlaces(c.front.building, c.front.inside, 2, 1)[1]
+    if not square then return end
+    local item = square:AddWorldInventoryItem(R.LIES.item, 0.5, 0.5, 0)
+    table.insert(c.hidden, { kind = R.LIES.kind, type = "open", room = tostring(square:getRoom() and square:getRoom():getName()), items = { item } })
+    T.note(nil, string.format("rummage: %s on the floor, %d,%d,%d", R.LIES.item, square:getX(), square:getY(), square:getZ()))
+end
+
 -- manner: "calm", "ready" or "sneak"
 function R.start(manner)
     if T.Quiet.busy() then return false end
@@ -147,6 +160,7 @@ function R.tick()
         if not T.Clear.begin(npc, c.front.inside, "for the scene") then return finish(c, "it does not want to") end
         hide(c)
         if #c.hidden == 0 then return finish(c, "there are no cupboards in this house") end
+        lay(c)
     end
     local o = npc.order
     if o.kind == "clear" and o.took and #o.took ~= c.took then

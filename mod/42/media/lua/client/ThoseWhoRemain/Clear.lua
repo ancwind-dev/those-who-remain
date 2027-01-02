@@ -6,8 +6,9 @@
 -- came in when that is free, and goes on afterwards. It gives the house up when it is hurt, when it was driven out twice, or when
 -- it hears more behind the door than it dares to take on.
 -- What it takes along, and whether it strolls, goes with the weapon raised or crouches (order.manner): Loot.lua.
--- The order is "clear": building; stage: approach or rooms; gate: the door it stands before; x, y, z: where it walks now;
--- exit: where it stood last outside.
+-- A basement belongs to the house above it, with the stairs inside or under a hut in the garden. To the game it is a building of its own.
+-- The order is "clear": building; cellars; stage: approach or rooms; gate: the door it stands before; x, y, z: where it walks now;
+-- exit: where it stood last outside; came: where it stood first inside.
 
 require "ThoseWhoRemain/Journal"
 require "ThoseWhoRemain/Arms"
@@ -44,6 +45,9 @@ T.Clear = C
 
 local building, gapTo, where = T.building, T.gapTo, T.where
 
+-- In the house of this order, or under it
+local function within(o, house) return house ~= nil and (house == o.building or o.cellars ~= nil and o.cellars[house] == true) end
+
 local function at(body, square) return body:getCurrentSquare() == square and gapTo(body, square) < 0.9 end
 
 -- Where to walk now
@@ -74,8 +78,8 @@ function C.begin(npc, square, why, before)
         return false, s and s.big and "big" or "nohouse"
     end
     npc.retreat, npc.lastHouse = nil, nil
-    P.order(npc, { kind = "clear", building = house, rooms = s.rooms, stage = "approach", tried = {}, since = P.now(), pace = npc.pace, blocked = 0, out = 0, before = before, near = s.near })
-    T.log(string.format("I go through the house at %s, %s: %d rooms", where(square), why, s.rooms), npc)
+    P.order(npc, { kind = "clear", building = house, cellars = s.cellars, rooms = s.rooms, stage = "approach", tried = {}, since = P.now(), pace = npc.pace, blocked = 0, out = 0, before = before, near = s.near })
+    T.log(string.format("I go through the house at %s, %s: %d rooms%s", where(square), why, s.rooms, s.below > 0 and string.format(", %d of them in the basement", s.below) or ""), npc)
     T.Loot.begin(npc, npc.order)
     return true
 end
@@ -85,7 +89,7 @@ function C.resume(npc, o)
     o.gate, o.x, o.turnAt, o.awaitAt, o.room, o.nextLook = nil, nil, nil, nil, nil, 0
     o.noise = nil               -- that was the one it has heard, most likely
     o.allSeen, o.plain, o.creep = nil, nil, nil
-    o.stage = building(npc.body) == o.building and "rooms" or "approach"
+    o.stage = within(o, building(npc.body)) and "rooms" or "approach"
     T.People.order(npc, o)
     T.log("back to the house: " .. (o.stage == "rooms" and "on with the rooms" or "in again"), npc)
 end
@@ -97,7 +101,10 @@ local function over(npc, o, why, leaves)
     T.log(string.format("%s: %d of %d rooms, %.0f s%s", why, r.seen, r.rooms, (P.now() - o.since) / 1000, r.missed ~= "" and ", not seen: " .. r.missed or ""), npc)
     P.setPace(npc, o.pace)
     if o.before then return P.resume(npc, o.before) end
-    if leaves and o.exit and building(npc.body) == o.building and P.go(npc, o.exit) then return end
+    local here = within(o, building(npc.body))
+    if leaves and o.exit and here and P.go(npc, o.exit) then return end
+    -- Nobody stays in a basement for nothing; and from there, as from upstairs, it knows of no other house
+    if here and o.came and math.floor(npc.body:getZ()) ~= o.came:getZ() and P.go(npc, o.came) then return end
     P.order(npc, { kind = "hold" })
 end
 
@@ -230,7 +237,7 @@ end
 
 function STAGES.approach(npc, o, now)
     local body = npc.body
-    if building(body) == o.building then
+    if within(o, building(body)) then
         o.stage, o.gate, o.x, o.room = "rooms", nil, nil, nil
         T.log("I am in", npc)
         return STAGES.rooms(npc, o, now)
@@ -301,7 +308,7 @@ local function checksNoise(npc, o, now)
     if not n then return nil end
     if not n.on then
         local square = now - n.at < C.NOISE_MS and (o.noises or 0) < C.NOISES and getCell():getGridSquare(math.floor(n.x), math.floor(n.y), math.floor(body:getZ()))
-        square = square and square:getBuilding() == o.building and T.People.standable(square)
+        square = square and within(o, square:getBuilding()) and T.People.standable(square)
         if not square then
             o.noise = nil
             return nil
@@ -334,7 +341,7 @@ end
 
 function STAGES.rooms(npc, o, now)
     local P, body = T.People, npc.body
-    if building(body) ~= o.building then o.exit = body:getCurrentSquare() or o.exit end
+    if within(o, building(body)) then o.came = o.came or body:getCurrentSquare() else o.exit = body:getCurrentSquare() or o.exit end
     local look = o.look
     if now >= (o.nextLook or 0) then
         o.nextLook = now + C.LOOK_MS / (P.hurry or 1)
@@ -397,7 +404,7 @@ function STAGES.rooms(npc, o, now)
     if o.allSeen then return finish(npc, o, now, "I have seen what can be reached") end
     if o.x and look.goal then return "far" end
     if plan(npc, o) then return o.gate and door(npc, o, o.gate, now) or "far" end
-    if building(body) ~= o.building and o.out < C.MOST_OUT then
+    if not within(o, building(body)) and o.out < C.MOST_OUT then
         o.out, o.stage, o.x = o.out + 1, "approach", nil
         return "far"
     end
@@ -407,7 +414,7 @@ end
 
 -- On its way in the house with the weapon raised: step by step, and not by the game's walk. What it does, or nil: as usual then
 local function prowls(npc, o, now)
-    if o.manner ~= "ready" or o.stage ~= "rooms" or o.search or building(npc.body) ~= o.building then return nil end
+    if o.manner ~= "ready" or o.stage ~= "rooms" or o.search or not within(o, building(npc.body)) then return nil end
     local P, body, goal = T.People, npc.body, string.format("%d,%d,%d", o.x, o.y, o.z)
     if o.plain == goal then return nil end
     if P.busy(npc) then
@@ -463,7 +470,7 @@ end
 function C.exit(npc)
     local o = npc.order
     while o do
-        if o.kind == "clear" then return building(npc.body) == o.building and o.exit or nil end
+        if o.kind == "clear" then return within(o, building(npc.body)) and o.exit or nil end
         o = o.after or o.before
     end
     return nil

@@ -24,6 +24,7 @@ C.LIST = {
     { key = "Sweep", of = "Sweep", alone = true },
     { key = "SweepLocked", of = "Sweep", alone = true, with = "locked" },
     { key = "SweepFloors", of = "Sweep", alone = true, with = "floors" },
+    { key = "SweepCellar", of = "Sweep", alone = true, with = "cellar" },
     { key = "SweepCrowd", of = "Sweep", alone = true, with = "crowd" },
     { key = "RummageCalm", of = "Rummage", alone = true, with = "calm" },
     { key = "RummageReady", of = "Rummage", alone = true, with = "ready" },

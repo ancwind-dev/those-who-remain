@@ -2,7 +2,7 @@
 -- goes through the house by itself (Clear.lua). No zombie minds the player: they may walk in behind it. They say how
 -- far it has got. Ends by itself; the journal says how many rooms it has seen and whether it missed anybody.
 -- Kinds, for what hardly ever happens by itself: "locked", the door it stands before is locked and there is another one, or a window;
--- "floors", a house with a floor above; "crowd", so many in one room that it had better get out.
+-- "floors", a house with a floor above; "cellar", one with a basement, and somebody down there; "crowd", so many in one room that it had better get out.
 
 require "ThoseWhoRemain/People"
 require "ThoseWhoRemain/Quiet"
@@ -21,6 +21,9 @@ local W = {
     READY = 3,              -- s
     WAKES = 3,              -- tiles from the door: until then those in the house stay where they are
     LONGEST = 480,
+    UNLOCKS = { floors = true, cellar = true },
+    HUT = 4,                -- squares: no more than that is no house, but a roof over the stairs to a basement
+    DEEP = 2,               -- zombies in the basement, of ZOMBIES
 }
 T.Sweep = W
 
@@ -36,7 +39,7 @@ local function judge(c, r, left, out)
     end
     local all = r and r.seen == r.rooms
     if c.variant == "locked" then return all and c.turned and "ok" or "look" end
-    return all and left == 0 and "ok" or "look"
+    return all and left == 0 and (c.variant ~= "cellar" or c.seen.Down) and "ok" or "look"
 end
 
 -- The lock of the scene, not of the house
@@ -57,6 +60,7 @@ local function finish(c, why)
     sleep(c, false)
     if c.front.lock then pcall(lock, c.front.door, false) end
     if c.front.opened then pcall(lock, c.front.opened, true) end
+    for _, door in ipairs(c.front.huts or {}) do pcall(lock, door, true) end
     local left, out = 0, 0
     for i, zombie in ipairs(c.zombies) do
         if not c.killed[i] and not zombie:isDead() then
@@ -87,11 +91,14 @@ local function another(player, d)
     return nil
 end
 
+local function hut(d) return d.inside:getRoom() ~= nil and d.inside:getRoom():getSquares():size() <= W.HUT end
+
 -- The nearest of those with the right number of rooms, or the nearest of all
 local function choose(player, variant)
     -- Those with a floor above are few, and nearly every front door is locked (0.10.0 found none): the scene unlocks it
-    local rare = variant == "locked" or variant == "floors"
-    return T.Quiet.front(player, rare and T.People.FAR_TILES or W.HOUSES, variant == "floors", W.ROOMS, function(d)
+    local unlocks = W.UNLOCKS[variant] == true
+    return T.Quiet.front(player, (unlocks or variant == "locked") and T.People.FAR_TILES or W.HOUSES, unlocks, W.ROOMS, function(d)
+        if variant == "cellar" then return not hut(d) and #RemainNative.cellars(d.building) > 0 end
         if variant == "floors" then return d.building:getDef():getMaxLevel() > 0 end
         return variant ~= "locked" or another(player, d) ~= nil
     end)
@@ -99,6 +106,14 @@ end
 
 -- Where they wait: each in another room, or all in one
 local function places(front, variant)
+    if variant == "cellar" then
+        local list = {}
+        for _, cellar in ipairs(RemainNative.cellars(front.building)) do
+            for _, square in ipairs(RemainNative.roomPlaces(cellar, front.inside, 0, W.DEEP - #list)) do table.insert(list, square) end
+        end
+        for _, square in ipairs(RemainNative.roomPlaces(front.building, front.inside, W.APART, W.ZOMBIES - #list)) do table.insert(list, square) end
+        return list
+    end
     if variant ~= "crowd" then return RemainNative.roomPlaces(front.building, front.inside, W.APART, W.ZOMBIES) end
     -- The largest room that is not right behind the door
     local first, used, list = nil, {}, {}
@@ -117,7 +132,9 @@ local function places(front, variant)
     return list
 end
 
--- variant: nil, "locked", "floors" or "crowd"
+local NONE = { locked = { "IGUI_TWR_SweepNoDoors", "two doors that open" }, floors = { "IGUI_TWR_SweepNoFloors", "a floor above" }, cellar = { "IGUI_TWR_SweepNoCellar", "a basement" } }
+
+-- variant: nil, "locked", "floors", "cellar" or "crowd"
 function W.start(variant)
     if T.Quiet.busy() then return false end
     local player = getSpecificPlayer(0)
@@ -127,9 +144,10 @@ function W.start(variant)
     local front = choose(player, variant)
     local npc = front and T.People.spawn(front.start)
     if not npc then
-        player:Say(getText(variant == "locked" and "IGUI_TWR_SweepNoDoors" or variant == "floors" and "IGUI_TWR_SweepNoFloors" or "IGUI_TWR_SceneNoHouse"))
-        T.log("sweep: no house with " .. (variant == "locked" and "two doors that open" or variant == "floors" and "a floor above" or "a door that opens"))
-        if variant == "floors" then T.log("sweep: " .. RemainNative.tall(player, T.People.FAR_TILES - 15)) end
+        local none = NONE[variant] or { "IGUI_TWR_SceneNoHouse", "a door that opens" }
+        player:Say(getText(none[1]))
+        T.log("sweep: no house with " .. none[2])
+        if W.UNLOCKS[variant] then T.log("sweep: " .. RemainNative.rare(player, T.People.FAR_TILES - 15, variant == "cellar")) end
         T.Quiet.stop()
         return false
     end
@@ -145,9 +163,18 @@ function W.start(variant)
             lock(other, false)
         end
     end
-    if variant == "floors" and (front.door:isLocked() or front.door:isLockedByKey()) then
+    if W.UNLOCKS[variant] and (front.door:isLocked() or front.door:isLockedByKey()) then
         front.opened = front.door
         lock(front.door, false)
+    end
+    if variant == "cellar" then
+        front.huts = {}
+        for _, d in ipairs(RemainNative.entrances(player, front.building)) do
+            if hut(d) and (d.door:isLocked() or d.door:isLockedByKey()) then
+                lock(d.door, false)
+                table.insert(front.huts, d.door)
+            end
+        end
     end
     local c = { npc = npc, front = front, variant = variant, zombies = {}, killed = {}, seen = {}, seconds = 0, fled = 0, rooms = -1, at = getTimestampMs() }
     for _, square in ipairs(places(front, variant)) do
@@ -199,6 +226,7 @@ function W.tick()
         c.window = c.window or o.breaks
         for _ in pairs(o.tried) do c.turned = true end      -- it has stood before a locked one
         if o.gate and o.gate.front then first(c, "Door") end
+        if c.variant == "cellar" and npc.body:getZ() < -0.9 then first(c, "Down") end
         if o.stage == "rooms" and o.look then
             local done = o.rooms - o.look.rooms
             if done ~= c.rooms then

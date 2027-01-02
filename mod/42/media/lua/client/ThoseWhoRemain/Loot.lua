@@ -1,7 +1,7 @@
 -- What it needs, where such things are kept, and taking them: the search of a house (Clear.lua leads it through the rooms).
 -- It does not carry off everything. What it lacks decides which cupboards it opens, and whether it goes into a house at all: food is
 -- in the kitchen, bandages in the bathroom, tools in the garage. What is really in there it knows only once it has opened one. What it
--- was before has a say as well. What is found is used: bandaged, eaten, put on the back, drawn, loaded; what is worse is put down.
+-- was before has a say as well. What lies about in the open it sees as it goes, and takes what it lacks. What is found is used: bandaged, eaten, put on the back, drawn, loaded; what is worse is put down.
 -- It leaves traces: open doors, empty shelves, its old things on the floor.
 -- How it goes about it is its manner: "calm", strolling through and looking into things as it goes; "ready", the weapon raised
 -- from room to room, and only then the cupboards; "sneak", crouched all the way. Its nature, its past, its state and what it
@@ -28,6 +28,7 @@ local L = {
     LEAST = 0.8,            -- a cupboard is worth opening from here on: need times how likely it is in there
     FAR = 0.12,             -- a tile counts so much against it
     FLOOR = 10,             -- tiles for the stairs
+    SURE = 2,               -- what lies about is worth so much more than what may be in a cupboard
     NEAR = 10,              -- while there are rooms left: only what is so near
     BOXES = 16,             -- it opens so many in one house, at most
     OPEN = { 50, 8, 130 },  -- the game's time to look through one: at least, for each thing, at most
@@ -73,7 +74,7 @@ local TYPES = {
 local ROOMS = {
     kitchen = kinds "food 1.5 bandage 0.3 medicine 0.5", bathroom = kinds "bandage 2 medicine 2 food 0 weapon 0.1 gun 0.3 ammo 0.3 bag 0.2",
     bedroom = kinds "food 0.3 gun 1.3 ammo 1.3", garage = kinds "weapon 1.8 food 0.3", garagestorage = kinds "weapon 1.8 food 0.3", shed = kinds "weapon 1.8 food 0.1",
-    laundry = kinds "food 0.1 bandage 0.7", closet = kinds "bag 1.3",
+    storage = kinds "weapon 1.4 food 0.8", basement = kinds "weapon 1.4 food 0.8", laundry = kinds "food 0.1 bandage 0.7", closet = kinds "bag 1.3",
 }
 -- What somebody of that past looks for even when nothing is lacking
 local PASTS = {
@@ -299,11 +300,11 @@ local function refresh(box)
     if box:getParent() then ItemPicker.updateOverlaySprite(box:getParent()) end     -- the shelf looks emptier
 end
 
--- For a scene, which puts everything back
-local function remember(npc, item, box)
+-- For a scene, which puts everything back: into the box, or onto the square
+local function remember(npc, item, box, square)
     if not npc.test then return end
     npc.haul = npc.haul or {}
-    table.insert(npc.haul, { item = item, box = box })
+    table.insert(npc.haul, { item = item, box = box, square = square })
 end
 
 local function lay(npc, item, square)
@@ -463,6 +464,38 @@ local function grab(npc, o, s, item, kind)
         end })
 end
 
+-- Off the ground, so that it can go somewhere else. The square it lay on, or nil
+function L.pickUp(item)
+    local world = item:getWorldItem()
+    local square = world and world:getSquare()
+    if not square then return nil end
+    square:transmitRemoveItemFromSquare(world)
+    world:removeFromWorld()
+    world:removeFromSquare()
+    world:setSquare(nil)
+    item:setWorldItem(nil)
+    return square
+end
+
+-- The same with what lies about; it has seen already what it is
+local function take(npc, o, s, kind)
+    local body, item = npc.body, s.item
+    return begin(npc, { anim = "Loot", vars = low(), event = "EventLootItem", says = "taking something", time = L.GRAB * math.min(3, item:getActualWeight()),
+        valid = function() return item:getWorldItem() ~= nil end,
+        does = function()
+            local to = room(npc, item, kind)
+            local square = to and L.pickUp(item)
+            if not square then return end
+            to:AddItem(item)
+            remember(npc, item, nil, square)
+            table.insert(o.took, item:getType())
+            npc.arms, npc.guns = nil, nil
+            if kind == "bandage" then npc.bindAt = 0 end
+            body:getEmitter():playSound("StoreItemPlayerInventory")
+            T.log(string.format("took %s from the floor in the %s, %s", item:getType(), s.room, kind), npc)
+        end })
+end
+
 -- How good the chances are in this one, for what is needed
 function L.likely(s, kind)
     local room_ = ROOMS[s.room]
@@ -494,12 +527,23 @@ local function choose(npc, o, all)
             end
         end
     end
+    for _, s in ipairs(RemainNative.lying(body) or {}) do
+        local gap, item = gapTo(body, s), s.item
+        if not o.opened[item] and not (npc.leftLying and npc.leftLying[item]) and (all or gap <= L.NEAR) then
+            local kind, good = use(npc, item)
+            local score = kind and room(npc, item, kind) and (needs[kind] + 0.1) * good * L.SURE / (1 + L.FAR * gap)
+            if score and (not best or score > bestScore) then
+                best, bestScore = s, score
+                best.what, best.type = kind, item:getType() .. " on the floor"
+            end
+        end
+    end
     return best
 end
 
 local function leave(npc, o, why)
     local s = o.search
-    o.opened[s.box] = true
+    o.opened[s.box or s.item] = true
     if s.opened and s.box:getCloseSound() then npc.body:getEmitter():playSound(s.box:getCloseSound()) end
     if why then T.note(npc, string.format("leaving the %s in the %s: %s", s.type, s.room, why)) end
     o.search, o.x = nil, nil
@@ -556,6 +600,12 @@ function L.step(npc, o, now, all, face)
     if P.busy(npc) then P.halt(npc) end
     o.x = nil
     face(npc, s.x, s.y)
+    if s.item then
+        local kind = s.item:getWorldItem() and use(npc, s.item)
+        if kind and room(npc, s.item, kind) then return take(npc, o, s, kind) end
+        leave(npc, o)
+        return "thinking"
+    end
     if not s.opened then return open(npc, o, s) end
     local item, kind, heavy = L.pick(npc, s.box)
     if item then return grab(npc, o, s, item, kind) end
@@ -697,17 +747,6 @@ end
 
 ----- for a scene -----
 
-local function fromFloor(item)
-    local world = item:getWorldItem()
-    local square = world and world:getSquare()
-    if not square then return end
-    square:transmitRemoveItemFromSquare(world)
-    world:removeFromWorld()
-    world:removeFromSquare()
-    world:setSquare(nil)
-    item:setWorldItem(nil)
-end
-
 -- All it has taken or thrown about is where it was, and what it has put down is gone
 function L.putBack(npc)
     local back, done = 0, {}
@@ -716,12 +755,15 @@ function L.putBack(npc)
         local holds = item:getContainer()
         if not done[item] and (item:getWorldItem() or holds and holds ~= h.box) then
             done[item] = true
-            fromFloor(item)
+            L.pickUp(item)
             -- The box lets go of what is in the hands, not of what is worn
             if npc.body:getClothingItem_Back() == item then npc.body:removeWornItem(item) end
             npc.body:removeAttachedItem(item)
             if holds then holds:Remove(item) end
-            if h.box then
+            if h.square then
+                h.square:AddWorldInventoryItem(item, 0.5, 0.5, 0)
+                back = back + 1
+            elseif h.box then
                 h.box:AddItem(item)
                 refresh(h.box)
                 back = back + 1

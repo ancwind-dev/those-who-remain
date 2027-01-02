@@ -165,6 +165,12 @@ public final class SurveyRun {
         String[] west = { "###########", "#a 6 5 4 a#", "#         #", "#a a a a a#", "###########" }, over = { "###########", "#u       u#", "#         #", "#u u u u u#", "###########" };
         house = new House(west, over);
         check(house.walk(0, 1, 0).equals("au"), "stairs to the west");
+        // A cellar with its stairs under a hut in the garden: out by the one door, in by the other, and down
+        String[] cellar = { "###########", "#        ##", "#        ##", "#s s s s 3#", "#         #", "#s s s s 2#", "#         #", "#s s s s 1#", "#         #", "#s s s s s#", "###########" };
+        String[] garden = { "###########", "#a a#. .+h#", "#   #   ###", "#a a#. .# #", "#   #   # #", "#a a+. .# #", "#   #   # #", "#a a#. .# #", "#   #   ###", "#a a#. . .#", "###########" };
+        house = new House(cellar, garden);
+        order = house.walk(0, 0, 1);
+        check(order.equals("ahs"), "into the hut and down: " + order + " " + house.doors);
         // From the side nobody gets onto them
         house = new House(new String[] { "#######", "#a a a#", "#     #", "###3###", "#     #", "#  2  #", "#     #", "###1###", "#######", "#######" },
             new String[] { "#######", "#u u u#", "#     #", "#     #", "#     #", "#     #", "#     #", "#     #", "#######", "#######" });

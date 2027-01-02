@@ -59,11 +59,12 @@ final class Houses {
         return list;
     }
 
-    static String tall(IsoPlayer from, double radius) {
+    /** What is wrong with the houses that have a floor above, or a basement, for a scene. */
+    static String rare(IsoPlayer from, double radius, boolean below) {
         IsoGridSquare here = from.getCurrentSquare();
         Map<IsoBuilding, String> why = new IdentityHashMap<>();
         if (here != null) scan(here, from, radius, false, true, LuaManager.platform.newTable(), why);
-        why.keySet().removeIf(b -> b.getDef() == null || b.getDef().getMaxLevel() < 1);
+        why.keySet().removeIf(b -> b.getDef() == null || (below ? Survey.cellars(b).isEmpty() : b.getDef().getMaxLevel() < 1));
         return why.size() + " of them with a door in " + (int) radius + " tiles" + (why.isEmpty() ? "" : ": " + String.join("; ", why.values()));
     }
 

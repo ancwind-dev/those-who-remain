@@ -22,7 +22,7 @@ import zombie.iso.areas.IsoBuilding;
  */
 @Exposer.LuaClass
 public final class RemainNative {
-    public static final int API_VERSION = 25;
+    public static final int API_VERSION = 26;
 
     /** The save whose NPCs were read: nothing is written anywhere else. */
     private static Path folder;
@@ -244,9 +244,17 @@ public final class RemainNative {
         return Houses.fronts(from, radius, locked);
     }
 
-    /** For the journal: the houses with a floor above, and why a scene cannot begin at their doors. */
-    public static String tall(IsoPlayer from, double radius) {
-        return Houses.tall(from, radius);
+    /** For the journal: the houses with a floor above, or with a basement, and why a scene cannot begin at their doors. */
+    public static String rare(IsoPlayer from, double radius, boolean below) {
+        return Houses.rare(from, radius, below);
+    }
+
+    /** The basements of this house, a list, see Survey.cellars. */
+    public static KahluaTable cellars(IsoBuilding building) {
+        KahluaTable list = LuaManager.platform.newTable();
+        int count = 0;
+        for (IsoBuilding cellar : Survey.cellars(building)) list.rawset((double) ++count, cellar);
+        return list;
     }
 
     /** What it hears and does not see: { x, y, gap, what, inside }, or nil, see Sight.sound. */
@@ -337,6 +345,12 @@ public final class RemainNative {
     public static KahluaTable stores(IsoPlayer body, boolean all) {
         Npc n = Bodies.npc(body);
         return n == null || n.survey == null ? null : n.survey.stores(body, all);
+    }
+
+    /** What lies about there, as far as it has seen the house, see Survey.lying; nil: it has not begun. */
+    public static KahluaTable lying(IsoPlayer body) {
+        Npc n = Bodies.npc(body);
+        return n == null || n.survey == null ? null : n.survey.lying(body);
     }
 
     /** The houses around, see Houses.about. */
