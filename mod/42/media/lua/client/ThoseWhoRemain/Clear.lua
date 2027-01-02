@@ -28,6 +28,9 @@ local C = {
     AWAIT = 6,              -- tiles: steps in the house this near: it lets them come ...
     AWAIT_MS = 2000,        -- ... for so long ...
     AWAIT_AGAIN_MS = 10000, -- ... and then goes on for so long at least
+    NOISE_MS = 40000,       -- all seen, but since this time it has heard somebody it has not met: it has a look there ...
+    NOISES = 2,             -- ... so often
+    NOISE_WAY = 10000,      -- ms to get there
     SNEAK_MS = 15000,       -- so long after it has heard something it treads softly
     BREATH_MS = 20000,      -- to get its breath back before a door
     PASSED = 1.3,           -- tiles: on the way round the house this near to a stretch's end is there
@@ -77,6 +80,7 @@ end
 -- After something else
 function C.resume(npc, o)
     o.gate, o.x, o.turnAt, o.awaitAt, o.room, o.nextLook = nil, nil, nil, nil, nil, 0
+    o.noise = nil               -- that was the one it has heard, most likely
     o.stage = building(npc.body) == o.building and "rooms" or "approach"
     T.People.order(npc, o)
     T.log("back to the house: " .. (o.stage == "rooms" and "on with the rooms" or "in again"), npc)
@@ -100,6 +104,10 @@ function C.blocked(npc, why)
     o.blocked = o.blocked + 1
     T.note(npc, string.format("%s to %s,%s", why, tostring(o.x), tostring(o.y)))
     o.x, o.nextLook = nil, 0
+    if o.noise and o.noise.on then
+        o.noise = nil
+        return
+    end
     if o.blocked > C.MOST_BLOCKED then return over(npc, o, "I do not get on in this house", true) end
     if o.stage == "approach" then
         if o.breaks then return over(npc, o, "I do not get into this house", true) end
@@ -179,6 +187,7 @@ local function listens(npc, o, now)
         if o.sound then
             if now - (o.heardAt or -C.SNEAK_MS) >= C.SNEAK_MS then T.log(string.format("I hear %s in the house, %.1f tiles away", sound.what, sound.gap), npc) end
             o.heardAt = now
+            if not (o.noise and o.noise.on) then o.noise = { x = o.sound.x, y = o.sound.y, at = now } end
         end
     end
     if not o.sound or o.sound.gap > C.AWAIT then
@@ -273,6 +282,35 @@ local function plan(npc, o)
     return true
 end
 
+-- Every room is seen, but zombies walk about: where it has heard one last it has a look before it calls the house clear
+local function checksNoise(npc, o, now)
+    local body, n = npc.body, o.noise
+    if not n then return nil end
+    if not n.on then
+        local square = now - n.at < C.NOISE_MS and (o.noises or 0) < C.NOISES and getCell():getGridSquare(math.floor(n.x), math.floor(n.y), math.floor(body:getZ()))
+        square = square and square:getBuilding() == o.building and T.People.standable(square)
+        if not square then
+            o.noise = nil
+            return nil
+        end
+        n.on, n.square, o.noises, o.gate = now, square, (o.noises or 0) + 1, nil
+        T.note(npc, string.format("all rooms seen, but there was somebody at %s: I have a look", where(square)))
+        aim(npc, o, square)
+    end
+    if not n.there and gapTo(body, n.square) > 1.5 and now - n.on < C.NOISE_WAY then return "far" end
+    if not n.there then
+        n.there = now
+        T.People.halt(npc)
+        -- Round, for it may be behind its back by now
+        body:faceLocationF(2 * body:getX() - n.x, 2 * body:getY() - n.y)
+    elseif now - n.there > C.TURN_MS / 2 then
+        body:faceLocationF(n.x, n.y)
+    end
+    if now - n.there < C.TURN_MS then return "looking round" end
+    o.noise, o.x = nil, nil
+    return nil
+end
+
 function STAGES.rooms(npc, o, now)
     local P, body = T.People, npc.body
     if building(body) ~= o.building then o.exit = body:getCurrentSquare() or o.exit end
@@ -286,13 +324,15 @@ function STAGES.rooms(npc, o, now)
         end
         o.look = look
         if look.done ~= "" then T.log(string.format("looked through: %s. %d rooms left", look.done, look.rooms), npc) end
-        if look.left == 0 then
-            over(npc, o, "the house is clear")
-            return nil
-        end
     end
-    local waits = listens(npc, o, now)
+    local waits = not (o.noise and o.noise.on) and listens(npc, o, now)
     if waits then return waits end
+    if look.left == 0 then
+        local checks = checksNoise(npc, o, now)
+        if checks then return checks end
+        over(npc, o, "the house is clear")
+        return nil
+    end
     if o.gate then
         local result = door(npc, o, o.gate, now)
         if result == "danger" then

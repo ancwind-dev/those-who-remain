@@ -133,7 +133,11 @@ final class Survey implements Search.Grid {
 
     @Override
     public int way(int x, int y, int z, int tx, int ty) {
-        IsoGridSquare a = get(x, y, z), b = get(tx, ty, z);
+        return between(get(x, y, z), get(tx, ty, z), shut);
+    }
+
+    /** Between two squares side by side, the doors in this set taken for walls. */
+    static int between(IsoGridSquare a, IsoGridSquare b, Set<IsoObject> shut) {
         if (a == null || b == null || a.isWallTo(b) || a.isWindowTo(b) || a.getWindowTo(b) != null || a.isHoppableTo(b)) return Search.WALL;
         if (!a.isDoorBlockedTo(b)) return a.isBlockedTo(b) ? Search.WALL : Search.FREE;
         IsoObject door = a.getDoorTo(b);

@@ -48,8 +48,9 @@ local H = {
     CLOSER = 2.5,           -- in a fight with a human: so close the zombie comes first
     LETS_COME = 6000,       -- ms: one that gets no nearer for so long cannot, or does not want to ...
     IGNORE = 10000,         -- ... and is left alone for so long
-    GOES_UP = 3000,         -- ms: a single slow one that gets no nearer for so long: up to it, if that is easy ...
-    GOES_UP_INSIDE = 1500,  -- ... and in the same house no longer than this in all
+    IGNORE_LYING = 60000,   -- on the ground, and no way to get at it: for so long, or until it is up
+    GOES_UP = 1500,         -- ms: slow ones that get no nearer for so long: up to them, if that is easy ...
+    GOES_UP_INSIDE = 400,   -- ... and in a house no longer than this in all: nobody who clears it stands and waits in a doorway
     EASY = 1.5,             -- easy: it dares to take on so many times as much
     THROUGH = 30000,        -- one that beats its way through to it is awaited for so long ...
     THROUGH_BUSY = 1500,    -- ... but not by somebody who has something to do
@@ -57,6 +58,7 @@ local H = {
     -- On guard
     LISTEN_MS = 1200,       -- it turns to what it hears no more often than this ...
     LOOKS = { 3000, 8000 }, -- ... and otherwise looks somewhere else after so long
+    BEHIND = 5,             -- one that beats on what is between them can wait: as if it were so many tiles further away
     STICK = 1,              -- tiles nearer another one must be to change over to it ...
     TURN_MS = 1500,         -- ... and no more often than this
     -- Getting away
@@ -172,7 +174,8 @@ end
 
 -- It did not get at this one, or it did not come: no more of it for a while. Until it is close, or nothing is in between any more
 local function ignores(npc, k, now)
-    return now < (k.ignored or 0) and not ((k.noWay or k.gap < H.CLOSER) and RemainNative.clearWay(npc.body, k.z))
+    if now >= (k.ignored or 0) then return false end
+    return not k.stands or not ((k.noWay or k.gap < H.CLOSER) and RemainNative.clearWay(npc.body, k.z))
 end
 
 -- Those after it, all together
@@ -184,8 +187,9 @@ local function judge(npc, now)
         if wants(k, now) and not ignores(npc, k, now) then
             t.danger = t.danger + H.weight(k) * (k.gap > (k.speed == 1 and H.FAR_FAST or H.FAR) and 0.5 or 1)
             table.insert(t.list, k)
-            if k.stands and (not t.near or k.gap < t.near.gap) then t.near = k end
-            if k.stands and k.speed == 1 and (not t.fast or k.gap < t.fast) then t.fast = k.gap end
+            k.behind = k.thumps and now - k.at < H.WANTS and not RemainNative.clearWay(npc.body, k.z)
+            if k.stands and not k.behind and (not t.near or k.gap < t.near.gap) then t.near = k end
+            if k.stands and not k.behind and k.speed == 1 and (not t.fast or k.gap < t.fast) then t.fast = k.gap end
         end
     end
     if #t.list > 0 then
@@ -214,7 +218,7 @@ end
 
 -- The lower the sooner: near ones, those that run, and last those on the ground
 local function urgency(k)
-    return k.gap - (k.speed == 1 and 1 or 0) + (k.stands and 0 or 2.5)
+    return k.gap - (k.speed == 1 and 1 or 0) + (k.stands and 0 or 2.5) + (k.behind and H.BEHIND or 0)
 end
 
 -- Only one it knows of at this moment
@@ -253,7 +257,7 @@ local function consider(npc, now, t)
     if now < (o.turnAt or 0) then return end
     local stands = RemainNative.posture(o.foe) == "stands"
     local present = entry(npc, o.foe)
-    if urgency(best) + H.STICK > urgency({ gap = gap, stands = stands, speed = present and present.speed }) then return end
+    if urgency(best) + H.STICK > urgency({ gap = gap, stands = stands, speed = present and present.speed, behind = present and present.behind }) then return end
     if not o.wary then return defend(npc, best, t) end
     o.turnAt = now + H.TURN_MS
     T.Fight.turn(npc, best.z)
@@ -271,15 +275,21 @@ local function held(npc, o, now, clear)
     return now - s.at > H.STILL
 end
 
+-- Slow ones only, and it dares to take on so many times as much
+local function easy(npc, times)
+    local t = npc.threat or NOBODY
+    return not t.fast and t.danger * times <= t.courage
+end
+
 -- Why it goes up to this one by itself, or nil
-local function goesUp(npc, o, k, now, clear, inside)
+local function goesUp(npc, o, k, now, clear)
     -- Busy beating on something, and nothing in between: it will not come, now is the time
     if k.thumps and clear then return "it is busy beating on something: up to it" end
     -- In the same house and it has not noticed yet: no waiting for that
     if k.inside and (not k.me or k.awayAt) then return "it has not noticed me: up to it" end
-    -- A single slow one. To stand in a doorway until it is here at last is no caution
-    local t = npc.threat or NOBODY
-    if #t.list ~= 1 or t.list[1] ~= k or k.speed == 1 or t.danger * H.EASY > t.courage or not (clear or k.inside) then return nil end
+    -- Slow ones, not too many. To stand in a doorway until they are here at last is no caution
+    local inside = k.inside or o.before and o.before.kind == "clear"
+    if k.speed == 1 or k.behind or not easy(npc, H.EASY) or not (clear or inside) or k.awayAt and not inside then return nil end
     if RemainNative.strikes(npc.body) > (o.first or 0) then return "it does not come back: after it" end
     if inside and now - o.awaitsAt > H.GOES_UP_INSIDE or now - o.waitAt > H.GOES_UP then return "it takes its time, and I can take it on: up to it" end
     return nil
@@ -295,8 +305,8 @@ function H.awaits(npc, now, gap, stands)
     local clear, most = RemainNative.clearWay(npc.body, o.foe), H.LETS_COME
     if k and now - k.at < H.WANTS then
         local busy = o.before and (o.before.kind == "clear" or o.before.kind == "go")
-        -- Once on its way it goes on, unless more of them come
-        local why = o.upTo == o.foe and #(npc.threat or NOBODY).list <= 1 and "" or goesUp(npc, o, k, now, clear, k.inside and busy)
+        -- Once on its way it goes on, unless more of them come than it dares to take on
+        local why = o.upTo == o.foe and easy(npc, 1) and (k.inside or not k.awayAt) and "" or goesUp(npc, o, k, now, clear)
         if why then
             if o.upTo ~= o.foe then
                 o.upTo = o.foe
@@ -317,6 +327,12 @@ function H.awaits(npc, now, gap, stands)
     if now - o.waitAt <= most then return true end
     if k then k.ignored, k.noWay = now + H.IGNORE, not clear end
     return "over", "it does not come any nearer"
+end
+
+-- It did not get at it: no more of it for a while
+function H.ignore(npc, foe, now)
+    local k = entry(npc, foe)
+    if k then k.ignored, k.noWay = now + H.IGNORE_LYING, true end
 end
 
 -- In self-defence: has it lost interest, or got lost?

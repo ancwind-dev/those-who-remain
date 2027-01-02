@@ -71,6 +71,12 @@ local F = {
     STALL_SAME = 0.4,       -- ... and neither nearer nor further by so much, no blow ...
     STALL = 2500,           -- ... for so long: something is in between that is no wall. Round it ...
     ROUND_MS = 1500,        -- ... for so long, and then the other way
+    READY = 5,              -- tiles: whom it awaits it awaits with the weapon raised, from so near on ...
+    READY_MS = 600,         -- ... when that takes longer than this
+    BOGGED = 1200,          -- ms: on its way to one on the ground and no step nearer: a bush, a fence. Then in the stance ...
+    BOGGED_TILES = 0.15,
+    ASIDE = 1500,           -- ... and when there is nothing to hit either, round it for so long ...
+    ASIDES = 3,             -- ... and so often, before it gives it up
     BLINK = 1000,           -- ms: a zombie it is fighting is behind a corner for so long: no reason to lower the weapon
     LINE = 0.6,             -- tiles: one who stands this close to the line between the two is in the way
     HELD = 6000,            -- a blow that takes this long will never come
@@ -154,6 +160,7 @@ function F.turn(npc, foe, new)
     o.x, o.tried, o.nextLook, o.waitUntil = nil, nil, nil, nil
     o.let, o.letsUntil, o.stall, o.circles = nil, nil, nil, nil
     o.awaitsAt, o.still, o.upTo, o.through, o.clearAt = nil, nil, nil, nil, nil
+    o.ready, o.up, o.bogged, o.noWay = nil, nil, nil, nil
     o.gapWas, o.comesAt, o.walked = nil, nil, nil
     if o.stance then RemainNative.stance(npc.body, foe) end
 end
@@ -167,7 +174,7 @@ end
 
 local function setStance(npc, o, on)
     if (o.stance or false) == on then return end
-    o.stance = on
+    o.stance, o.ready = on, nil
     RemainNative.stance(npc.body, on and o.foe or nil)
     T.note(npc, on and "weapon raised" or "weapon down")
 end
@@ -202,7 +209,7 @@ end
 
 -- A zombie on the ground: get over the head, where a blow counts three times, and strike with the foot or the weapon.
 -- The blow meets what is in front, as a player's does. No way to its head: its body; not that either: whatever is there.
--- Returns the step ahead
+-- Returns the step ahead, and to the side
 local function finish(npc, o, now, ready, walks)
     local body, foe = npc.body, o.foe
     local d = o.low
@@ -247,9 +254,14 @@ local function finish(npc, o, now, ready, walks)
     if now - d.at > (crowd and F.HURRY or F.CLOSER) then
         T.note(npc, "no way to " .. (d.stage == 1 and "its head" or d.stage == 2 and "its body" or "it at all") .. ", in front of me: " .. (part == "" and "nothing" or part))
         d.stage, d.at = d.stage + 1, now
-        if d.stage > 3 then d.only, d.stage = not foot, 1 end
+        if d.stage > 3 then
+            -- With nothing in hand there is no other way than the foot
+            if inHand(body) then d.only = not foot end
+            d.stage, d.asides, d.aside, d.side = 1, (d.asides or 0) + 1, now + F.ASIDE, -(d.side or 1)
+            if d.asides > F.ASIDES then o.noWay = true end
+        end
     end
-    return 1
+    return 1, now < (d.aside or 0) and d.side or 0
 end
 
 -- It falls and no blow gets at it: be over its head by the time it lies there, or keep away when others are close
@@ -260,17 +272,30 @@ local function awaitFall(npc, gap, reach, walks)
 end
 
 -- A zombie on the ground and nobody else around: nobody creeps up to it with the weapon raised. True: on the way there
-local function walkUp(npc, o, posture)
+local function walkUp(npc, o, now, posture)
     local body = npc.body
     if posture == "stands" or not instanceof(o.foe, "IsoZombie") then
-        o.walked = nil
+        o.walked, o.up, o.bogged = nil, nil, nil
         return RemainNative.walkUp(body, 0)
     end
+    -- It pushes against a bush for ever, for its head lies behind it (42 s in 0.9.5)
+    if o.bogged then return RemainNative.walkUp(body, 0) end
     local alone = RemainNative.standing(body, F.ALONE_TILES) == 0
     local walks = RemainNative.walkUp(body, alone and F.BESIDE or 0)
     if walks and not o.walked then
         o.walked = true
         T.note(npc, "it is down and nobody else is close: weapon down, I walk up to it")
+    end
+    local up = o.up
+    if not walks or not up or T.People.distance(body, up.x, up.y) > F.BOGGED_TILES or now - up.last > 500 then
+        o.up = walks and { x = body:getX(), y = body:getY(), at = now, last = now } or nil
+        return walks
+    end
+    up.last = now
+    if now - up.at > F.BOGGED then
+        o.bogged = true
+        T.note(npc, "something is in the way: I do not get beside it and try from here")
+        return RemainNative.walkUp(body, 0)
     end
     return walks
 end
@@ -384,7 +409,7 @@ local function exchange(npc, o, now, gap, room, coming)
     if posture == "falls" and now - o.fallAt > F.FALL then posture = "stands" end
     if posture == "stands" then o.low = nil end
     local runs = posture == "stands" and RemainNative.runs(foe)
-    local walks = walkUp(npc, o, posture)
+    local walks = walkUp(npc, o, now, posture)
     if gap >= near then o.tight = nil end
     if o.struck then o.struck, o.reel, o.hurt = nil, now + between(rush and F.RUSH_REEL or F.REEL), true end
     if o.hurt and not striking then o.hurt, o.pause = nil, now end
@@ -397,7 +422,8 @@ local function exchange(npc, o, now, gap, room, coming)
     elseif now < o.reel then
         ahead, side = rush and (gap > reach and 1 or 0) or -1, o.side
     elseif posture == "lies" then
-        ahead = finish(npc, o, now, ready, walks)
+        ahead, side = finish(npc, o, now, ready, walks)
+        side = side or 0
     elseif posture == "falls" then
         ahead = awaitFall(npc, gap, reach, walks)
     elseif room then
@@ -453,16 +479,28 @@ local function breath(npc, o, now)
     T.note(npc, "out of breath: keeping away for " .. F.REST / 1000 .. " s")
 end
 
--- In self-defence nobody runs up to a zombie: it comes by itself. "near", "over", or nil: on to it (Head.lua says when)
-local function await(npc, o, now, gap, stands, halt)
+-- In self-defence nobody runs up to those that are too many for it: they come by themselves. "near", "over", or nil: on to it
+-- (Head.lua says when). raises: with the weapon raised when they are near; not to aim a gun at a wall
+local function await(npc, o, now, gap, stands, halt, raises)
     local waits, why = T.Head.awaits(npc, now, gap, stands)
-    if not waits then return nil end
-    if waits == "over" then
+    if not waits or waits == "over" then
+        setStance(npc, o, false)
+        if not waits then return nil end
         T.log(why .. ". " .. F.score(npc, o, now), npc)
         return "over"
     end
     if T.People.busy(npc) then halt(npc) end
-    if not npc.loading then npc.body:faceThisObject(o.foe) end
+    raises = raises and not npc.loading and gap <= F.READY and now - (o.awaitsAt or now) > F.READY_MS
+    if raises then
+        if not o.stance then
+            setStance(npc, o, true)
+            o.ready = true
+        end
+        RemainNative.step(npc.body, 0, 0)
+    else
+        setStance(npc, o, false)
+        if not npc.loading then npc.body:faceThisObject(o.foe) end
+    end
     return "near"
 end
 
@@ -533,9 +571,15 @@ function F.step(npc, now, halt)
         if npc.pace ~= pace then T.People.setPace(npc, pace) end
         return "far"
     end
+    if o.noWay then
+        setStance(npc, o, false)
+        T.Head.ignore(npc, foe, now)
+        T.log("I do not get at it where it lies, and leave it. " .. F.score(npc, o, now), npc)
+        return "over"
+    end
     local rush = stands and short(body, foe)
     local coming = comes(o, now, gap, stands)
-    local most = coming and (o.stance and F.RUNNER_FAR or F.RUNNER) or now < o.rest and F.FAR * 2 or o.stance and (rush and F.RUSH_FAR or F.FAR) or rush and F.RUSH or F.NEAR
+    local most = coming and (o.stance and F.RUNNER_FAR or F.RUNNER) or now < o.rest and F.FAR * 2 or o.stance and not o.ready and (rush and F.RUSH_FAR or F.FAR) or rush and F.RUSH or F.NEAR
     local clear = gap <= most and RemainNative.clearWay(body, foe)
     if clear then o.clearAt = now end
     if clear or gap <= most and o.stance and o.wary and now - (o.clearAt or 0) < F.BLINK then
@@ -544,12 +588,13 @@ function F.step(npc, now, halt)
             npc.entry, npc.detour, npc.fails = nil, nil, 0
             setStance(npc, o, true)
         end
+        o.ready = nil
         exchange(npc, o, now, gap, arms == "soon", coming)
         return "near"
     end
-    setStance(npc, o, false)
-    local waits = o.wary and await(npc, o, now, gap, stands, halt)
+    local waits = o.wary and await(npc, o, now, gap, stands, halt, true)
     if waits then return waits end
+    setStance(npc, o, false)
     local pace = (now < o.rest or o.upTo == foe) and "walk" or "run"
     if npc.pace ~= pace then T.People.setPace(npc, pace) end
     return "far"

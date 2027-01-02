@@ -1,7 +1,7 @@
 -- One click, and it can be watched: an NPC before a house with a few rooms, somewhere in it some slow zombies, nobody else about. It
 -- goes through the house by itself (Clear.lua). No zombie minds the player: they may walk in behind it. They say how
 -- far it has got. Ends by itself; the journal says how many rooms it has seen and whether it missed anybody.
--- Kinds, for what hardly ever happens by itself: "locked", the door it stands before is locked and there is another one;
+-- Kinds, for what hardly ever happens by itself: "locked", the door it stands before is locked and there is another one, or a window;
 -- "floors", a house with a floor above; "crowd", so many in one room that it had better get out.
 
 require "ThoseWhoRemain/People"
@@ -35,7 +35,7 @@ local function judge(c, r, left)
     -- It got out in time, or had no need to
     if c.variant == "crowd" then return (c.fled > 0 or r and r.left or left == 0 and not c.hurt) and "ok" or "look" end
     local all = r and r.seen == r.rooms
-    if c.variant == "locked" then return all and c.turned and not c.window and "ok" or "look" end
+    if c.variant == "locked" then return all and c.turned and "ok" or "look" end
     return all and left == 0 and "ok" or "look"
 end
 

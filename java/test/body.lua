@@ -723,10 +723,26 @@ do
     between = nil
     check(until_(function() return n.order.kind == "fight" end, 20), "now the way is free")
     check(until_(function() return z:isDead() end, 1500) and journal("it takes its time, and I can take it on: up to it"), "up to it")
-    -- Two of them, or one that is too much for it: it stays where it is
+    -- Two slow ones are no more than it can take either: up to them, one after the other
     home()
     z, other = zombie(4.5, 0), zombie(4.5, 1) z.stuck, other.stuck = true, true
-    check(until_(function() return n.order.kind == "fight" end, 100) and not until_(function() return n.order.upTo end, 400), "not up to two")
+    check(until_(function() return z:isDead() and other:isDead() end, 3000), "up to two of them")
+    -- Three it awaits where it is, but not idly: the weapon is raised
+    home()
+    for i = 1, 3 do local one = zombie(4.5, i - 2) one.stuck = true end
+    check(until_(function() return n.order.kind == "fight" and n.order.stance end, 200) and not until_(function() return n.order.upTo end, 250), "not up to three")
+    check(math.abs(body.x - 60.5) < 0.2 and n.order.stance, "it stands there ready")
+    -- One on the ground behind a bush: it does not push against that for ever, but strikes from where it stands
+    home()
+    z = zombie(0.95, 0) z.down, z.stuck, z.health, mired = true, true, 60, true
+    P.fight(n, z, "told to")
+    check(until_(function() return z:isDead() end, 1500) and journal("something is in the way: I do not get beside it"), "strikes at it from there")
+    -- ... and when nothing helps, it leaves it
+    home()
+    z = zombie(1.6, 0) z.down, z.stuck = true, true
+    P.fight(n, z, "told to")
+    check(until_(function() return n.order.kind == "hold" end, 3000) and journal("I do not get at it where it lies, and leave it"), "leaves it")
+    mired = nil
     -- It beats its way through to it: nothing else to do, so it waits, and longer than for others
     home()
     z = zombie(2, 0) z.stuck, z.thumps, z.target, between = true, true, body, true
@@ -1622,7 +1638,24 @@ noise = { x = 110, y = 20, gap = 4, what = "steps", inside = true }
 check(until_(function() return c.state == "letting it come" end, 100) and not P.busy(c) and c.body.fx == 110, "lets it come")
 check(until_(function() return c.pace == "sneak" end, 100) and until_(function() return c.state ~= "letting it come" end, 400), "but not for ever")
 noise = nil
-check(ends(c), "finishes")
+check(ends(c) and journal("all rooms seen, but there was somebody at 110,20: I have a look"), "has a look there at the end")
+-- ... and meets the one it has missed
+plan()
+c = sent() C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return rooms[1].seen end, 3000), "in the hall")
+noise = { x = 110, y = 20, gap = 4, what = "steps", inside = true } tick(60) noise = nil
+z = addZombiesInOutfit(111, 20, 0):get(0) z.stuck, z.hidden = true, true
+check(until_(function() return c.order.noise and c.order.noise.on end, 6000), "all rooms seen, one is left") z.hidden = nil
+check(ends(c) and z:isDead() and c.lastHouse.why == "the house is clear", "finds it")
+-- Two come slowly while it stands in the doorway: it goes up to them at once
+plan()
+c = sent() C.begin(c, square(105, 20, 0), "test")
+check(until_(function() return rooms[1].seen end, 3000), "in the hall, two of them")
+z = addZombiesInOutfit(c.body.x + 4.5, 20, 0):get(0) z.stuck, z.target = true, c.body
+local z2 = addZombiesInOutfit(c.body.x + 4.5, 21, 0):get(0) z2.stuck, z2.target = true, c.body
+began = now
+check(until_(function() return c.order.upTo ~= nil end, 120) and now - began < 1500, "up to them without waiting")
+check(ends(c) and z:isDead() and z2:isDead(), "both of them")
 -- More behind the door than it dares
 plan() blind = true
 c = sent() C.begin(c, square(105, 20, 0), "test")

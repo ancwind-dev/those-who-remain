@@ -270,6 +270,8 @@
     "IGUI_TWR_Seen_GoesUp": "went up to a slow zombie instead of waiting for it",
     "IGUI_TWR_Seen_Around": "did not get at a zombie from there and went another way",
     "IGUI_TWR_Seen_Through": "saw a zombie beat its way through to it",
+    "IGUI_TWR_Seen_Bogged": "did not get beside a zombie on the ground and tried from where it stood",
+    "IGUI_TWR_Seen_Noise": "looked where it had heard somebody before it called the house clear",
     "IGUI_TWR_Seen_Round": "went round somebody who stood in the way of a fight",
     "IGUI_TWR_Seen_Up": "went up to a zombie busy at a door",
     "IGUI_TWR_Seen_Lets": "let a downed human get up and fought on",

@@ -435,7 +435,7 @@ local STEPS = {
     end },
     -- With a body of its own, before a house nearby whose door is not locked; the others wait
     { name = "it hides in a house and shuts the door", limit = 60, check = function(t, seconds)
-        mend(t.npc)
+        if not t.npc.removed then mend(t.npc) end
         if not t.guest then
             -- Not where it would be taken out of the world for being too far away
             local front, radius = nil, math.min(S.HOUSES, T.People.FAR_TILES - 15)
@@ -447,10 +447,11 @@ local STEPS = {
             t.guest = T.People.spawn(front.start)
             if not t.guest then return "fail", tostring(RemainNative.lastError()) end
             t.guest.test = true
+            -- It decides nothing by itself in a test, and the zombie would take the nearest (seen in 0.9.5)
+            T.People.remove(t.npc, "not needed for the next step")
             local square = squareAround(front.start:getX(), front.start:getY(), t.z, S.RUNNER, nil, function(x, y)
-                -- Away from the door, and nearer to this one than to the others: it goes for the nearest
-                local others = math.min(T.People.distance(getSpecificPlayer(0), x, y), T.People.distance(t.npc.body, x, y))
-                return T.People.distance(t.guest.body, x, y) + 3 < others and (x - dx) * (x - dx) + (y - dy) * (y - dy) or -1
+                -- Away from the door
+                return (x - dx) * (x - dx) + (y - dy) * (y - dy)
             end)
             local made = square and addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
             t.runner = made and made:size() > 0 and T.Quiet.keep(made:get(0)) or nil
@@ -481,6 +482,13 @@ local STEPS = {
         return nil, T.Shelter.describe(npc) or T.Head.describe(npc)
     end },
     { name = "a zombie notices it", limit = 25, late = "skip", check = function(t)
+        if t.npc.removed then
+            local square = squareAround(t.x, t.y, t.z, { 2, 4 }, t.room)
+            local npc = square and T.People.spawn(square)
+            if not npc then return "fail", "no second body for it" end
+            npc.test = true
+            t.npc = npc
+        end
         local body = t.npc.body
         if RemainNative.look(body, 14) > 0 then return "ok", RemainNative.threats(body, 14) end     -- one from around here will do
         if not t.zombie then

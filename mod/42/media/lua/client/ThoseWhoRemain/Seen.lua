@@ -25,6 +25,8 @@ local S = {
         { key = "Up", says = "^it is busy beating on something" },
         { key = "GoesUp", says = "^it takes its time, and I can take it on" },
         { key = "Around", says = "^I do not get at it from here" },
+        { key = "Bogged", says = "^something is in the way: I do not get beside it" },
+        { key = "Noise", says = "^all rooms seen, but there was somebody" },
         { key = "Through", says = "^it beats its way through to me" },
         { key = "Lets", says = "^hit ", first = "I let them get up" },
         { key = "Away", says = "^got away, ", old = true },

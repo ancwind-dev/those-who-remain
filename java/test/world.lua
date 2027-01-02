@@ -603,11 +603,12 @@ local function fight(b)
     local dx, dy = foe.x - b.x, foe.y - b.y
     local far = math.max(0.01, math.sqrt(dx * dx + dy * dy))
     if b.walks then
+        if mired then return end
         if far <= b.beside then b.walks = false else b.x, b.y = b.x + dx / far * 0.05, b.y + dy / far * 0.05 end
         b.plain, b.wish = (b.plain or 0) + 1, nil
         return
     end
-    if not (walled and b.ahead < 0) and not (barred and far < 1.9 and b.ahead > 0) and (far > 0.4 or b.ahead < 0) then
+    if not (walled and b.ahead < 0) and not (barred and far < 1.9 and b.ahead > 0) and not mired and (far > 0.4 or b.ahead < 0) then
         b.x, b.y = b.x + (dx * b.ahead - dy * b.side) / far * 0.03, b.y + (dy * b.ahead + dx * b.side) / far * 0.03
     end
     if b.wish then

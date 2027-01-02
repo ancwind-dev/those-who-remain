@@ -1,8 +1,11 @@
 package thosewhoremain;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import se.krka.kahlua.vm.KahluaTable;
 import zombie.Lua.LuaManager;
@@ -151,6 +154,9 @@ final class Houses {
             }
         }
         openings.addAll(doors);
+        // Only where it gets to without leaving the house: by the door it has just shut it would run into their arms (0.9.5)
+        Map<IsoGridSquare, Integer> steps = indoors(here, building, r);
+        squares.removeIf(s -> !steps.containsKey(s) || steps.get(s) > DETOUR * Math.hypot(s.getX() - here.getX(), s.getY() - here.getY()) + DETOUR_MORE);
         List<Place> places = new ArrayList<>();
         for (IsoGridSquare s : squares) {
             double x = s.getX() + 0.5, y = s.getY() + 0.5, near = DEEP, door = DOOR_TILES;
@@ -170,6 +176,31 @@ final class Houses {
             list.rawset((double) chosen.size(), p.square);
         }
         return list;
+    }
+
+    /** The pathfinder takes the shorter way, also when that leads round outside: no place with a long way to it indoors. */
+    private static final double DETOUR = 1.8;
+    private static final int DETOUR_MORE = 4;
+
+    /** Steps to every square of the house on this floor that can be reached from here without going outside. */
+    private static Map<IsoGridSquare, Integer> indoors(IsoGridSquare here, IsoBuilding building, int radius) {
+        Map<IsoGridSquare, Integer> steps = new IdentityHashMap<>();
+        ArrayDeque<IsoGridSquare> open = new ArrayDeque<>();
+        steps.put(here, 0);
+        open.add(here);
+        while (!open.isEmpty()) {
+            IsoGridSquare a = open.poll();
+            for (int i = 0; i < 4; i++) {
+                int x = a.getX() + (i == 0 ? 1 : i == 1 ? -1 : 0), y = a.getY() + (i == 2 ? 1 : i == 3 ? -1 : 0);
+                if (Math.abs(x - here.getX()) > radius || Math.abs(y - here.getY()) > radius) continue;
+                IsoGridSquare b = IsoWorld.instance.currentCell.getGridSquare(x, y, here.getZ());
+                if (b == null || b.getBuilding() != building || steps.containsKey(b) || !b.isFree(false)) continue;
+                if (Survey.between(a, b, Set.of()) == Search.WALL) continue;
+                steps.put(b, steps.get(a) + 1);
+                open.add(b);
+            }
+        }
+        return steps;
     }
 
     private record Place(IsoGridSquare square, double score) {}
