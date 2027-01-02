@@ -2,7 +2,7 @@
 now = 1000
 gameSpeed = 1
 handlers = { OnMainMenuEnter = {}, OnTick = {}, OnGameStart = {}, OnFillWorldObjectContextMenu = {}, OnMouseDown = {}, OnRightMouseDown = {},
-    OnKeyPressed = {}, OnSave = {}, OnWeaponHitCharacter = {}, OnWeaponSwing = {}, OnWorldSound = {} }
+    OnKeyPressed = {}, OnPreUIDraw = {}, OnSave = {}, OnWeaponHitCharacter = {}, OnWeaponSwing = {}, OnWorldSound = {} }
 Events = {}
 for name, handled in pairs(handlers) do Events[name] = { Add = function(f) table.insert(handled, f) end } end
 function fire(name, ...) for _, f in ipairs(handlers[name]) do f(...) end end
@@ -13,7 +13,16 @@ function getTimestampMs() return now end
 function getGameSpeed() return gameSpeed end
 UIManager = { getSpeedControls = function() return { ButtonClicked = function(_, name) gameSpeed = assert(({ Play = 1, ["Fast Forward x 1"] = 2 })[name]) end } end }
 function getDebug() return true end
-function getText(key, ...) texts = (texts or 0) + 1 return key end
+-- Every text there is, in all languages the same (LuaRun), and with as many things to put in as it has places for
+function getText(key, ...)
+    texts = (texts or 0) + 1
+    assert(known[key], "no text " .. key)
+    for n in known[key]:gmatch("%d") do assert(type(select(tonumber(n), ...)) == "string", "text " .. key .. " lacks %" .. n) end
+    return select("#", ...) > 0 and key .. "(" .. table.concat({ ... }, ",") .. ")" or key
+end
+-- Without one: what the mod shows as it is
+untranslated = {}
+function getTextOrNull(key) if known[key] then return key end untranslated[key] = true return nil end
 seed = 7
 function ZombRand(a, b)
     seed = (seed * 1109 + 12345) % 65536
@@ -58,7 +67,10 @@ window = { getSquare = function() return square(100, 10, 0) end, isNorth = funct
 square(100, 10, 0).window = window
 -- ... and one door, at y 20
 door = { IsOpen = function(d) return d.open == true end, getObjectIndex = function(d) return d.broken and -1 or 1 end, isBarricaded = function() return false end,
-    isLockedByKey = function(d) return d.locked == true end, isLocked = function(d) return d.locked == true end, isObstructed = function() return false end }
+    isLockedByKey = function(d) return d.locked == true end, isLocked = function(d) return d.locked == true end, isObstructed = function() return false end,
+    setLocked = function(d, on) assert(type(on) == "boolean") d.bolted = on d.locked = on or nil end, setLockedByKey = function(d, on) assert(type(on) == "boolean") d.locked = on or nil end }
+-- A building is its name here; how many floors it has
+function string.getDef() return { getMaxLevel = function() return upstairs and 1 or 0 end } end
 square(100, 20, 0).door = door
 local function atDoor(y) return y > 19.8 and y < 21.2 end
 
@@ -67,7 +79,7 @@ files = {}
 local function out(name) return { write = function(_, t) files[name] = (files[name] or "") .. t end, close = function() end } end
 function getModStorage()
     return { writer = function(_, name) files[name] = "" return out(name) end, appender = function(_, name) return out(name) end,
-        reader = function(_, name) return files[name] and { readLine = function() return files[name] end, close = function() end } end }
+        reader = function(_, name) local next = files[name] and files[name]:gmatch("[^\r\n]+") return next and { readLine = function() return next() end, close = function() end } end }
 end
 hours = 12
 age, degrees = 20, 20
@@ -82,7 +94,9 @@ function getActivatedMods() return list({ "ZombieBuddy", "ThoseWhoRemain" }) end
 function getPerformance() return { getFramerate = function() return 60 end } end
 
 ----- the interface: enough to run -----
-function getTextManager() return { getFontHeight = function() return 14 end, MeasureStringX = function(_, _, t) return #t * 7 end } end
+function isoToScreenX(_, x, y) assert(x and y) return (x - y) * 10 end
+function isoToScreenY(_, x, y, z) assert(z) return (x + y) * 5 end
+function getTextManager() return { DrawStringCentre = function(_, font, x, y, t, r, g, b, a) assert(font and x and y and type(t) == "string" and r and g and b and a) overhead = (overhead or "") .. t .. ";" end, getFontHeight = function() return 14 end, MeasureStringX = function(_, _, t) return #t * 7 end } end
 function getMouseXScaled() return 0 end
 function getMouseYScaled() return 0 end
 function isKeyDown() return false end
@@ -99,7 +113,7 @@ function Element:new(x, y, w, h)
     setmetatable(o, self) self.__index = self return o
 end
 for _, name in ipairs({ "initialise", "instantiate", "setFont", "prerender", "render", "setStencilRect", "clearStencilRect", "removeFromUIManager",
-    "ensureVisible", "setItemTextColorRGBA", "createChildren", "setOnMouseDownFunction" }) do Element[name] = function() end end
+    "ensureVisible", "setItemTextColorRGBA", "createChildren", "setOnMouseDownFunction", "drawSelection", "drawRectBorder" }) do Element[name] = function() end end
 function Element:addChild(c) table.insert(self.children, c) end
 function Element:addToUIManager() if #self.children == 0 then self:createChildren() end end
 function Element:setX(v) self.x = v end
@@ -112,12 +126,14 @@ function Element:isMouseOver() return false end
 function Element:titleBarHeight() return 16 end
 function Element:resizeWidgetHeight() return 8 end
 function Element:setTitle(t) self.title = t end
+function Element:getYScroll() return 0 end
+function Element:getWidth() return self.width end
 function Element:setEnable(v) self.enable = v end
 function Element:drawText(t) assert(type(t) == "string") drawn = (drawn or 0) + 1 end
 ISCollapsableWindow = Element:derive()
 ISScrollingListBox = Element:derive()
 function ISScrollingListBox:clear() self.items = {} end
-function ISScrollingListBox:addItem(t, item) table.insert(self.items, { text = t, item = item }) end
+function ISScrollingListBox:addItem(t, item) assert(type(t) == "string") local i = { text = t, item = item, index = #self.items + 1, height = self.itemheight or 18 } table.insert(self.items, i) return i end
 ISButton = Element:derive()
 function ISButton:new(x, y, w, h, title, target, f)
     local o = Element.new(self, x, y, w, h) o.title, o.target, o.f = title, target, f return o
@@ -156,7 +172,7 @@ function instanceItem(name)
     local rag = kind:find("^RippedSheets") or kind == "Bandage"
     local gun, cloth = kind == "Pistol" or kind == "Shotgun", damages[kind] == nil
     local clip = kind == "Pistol"
-    return { isCanBandage = function() return rag ~= nil and rag ~= false end, getBandagePower = function() return kind == "Bandage" and 4 or 2 end, isAlcoholic = function() return false end, isInfected = function() return false end,
+    return { getDisplayName = function() return kind end, isCanBandage = function() return rag ~= nil and rag ~= false end, getBandagePower = function() return kind == "Bandage" and 4 or 2 end, isAlcoholic = function() return false end, isInfected = function() return false end,
         getFullType = function() return name end, isAimedFirearm = function() return gun end, getAmmoType = function() return { getItemKey = function() return clip and "Base.Bullets9mm" or "Base.Shells" end } end,
         getMagazineType = function() return clip and "Base.9mmClip" or nil end, getMaxAmmo = function() return clip and 15 or 5 end, getAmmoPerShoot = function() return 1 end,
         getCurrentAmmoCount = function(s) return s.rounds or 0 end, setCurrentAmmoCount = function(s, n) assert(n == math.floor(n) and n >= 0 and n <= 15) s.rounds = n end,
@@ -246,7 +262,7 @@ local function atWindow(kind, ticks, does)
     a.new = function(self, c, w) local o = Action.new(self, c) o.window, o.ticks, o.does = w, ticks, does return o end
     return a
 end
-ISOpenCloseDoor = atWindow("door", 1, function(a) if not wedged and not a.window.stuck then a.window.open = not a.window.open end end)
+ISOpenCloseDoor = atWindow("door", 1, function(a) if not wedged and not a.window.stuck and not (a.window.bolted and a.character.x < 100) then a.window.open = not a.window.open end end)
 ISOpenCloseWindow = atWindow("open", 5, function(a) if not jammed then a.window.open = true else a.character.state, a.character.holds = "openwindow", 100 end end)
 ISSmashWindow = atWindow("smash", 5, function(a) a.window.smashed = true end)
 ISRemoveBrokenGlass = atWindow("clear", 5, function(a) a.window.isGlassRemoved = function() return true end end)
@@ -381,7 +397,9 @@ RemainNative = {
     end,
     fronts = function(b, radius)
         if not doors or door.locked or beaten then return {} end
-        return { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), gap = 10, rooms = 4, start = square(92, 20, 0) } }
+        local all = { { door = door, building = "house", inside = square(100, 20, 0), outside = square(99, 20, 0), gap = 10, rooms = 4, start = square(92, 20, 0) } }
+        if rear then all[2] = { door = rear, building = "house", inside = square(100, 30, 0), outside = square(99, 30, 0), gap = 20, rooms = 4, start = square(92, 30, 0) } end
+        return all
     end,
     -- Going through a house: its rooms are spots to get to, "rooms" in the test: { name, x, y, door, near, corner }
     entrances = function(b, house)

@@ -21,6 +21,13 @@ Events.OnFillWorldObjectContextMenu.Add(function(playerNum, context, worldobject
     menu:addOption(getText("IGUI_TWR_SpawnZombieHere"), square, T.spawnZombie)
     local chosen = T.panel and T.panel.chosen or T.people[1]
     if chosen and not chosen.dead then
-        menu:addOption(getText("IGUI_TWR_GoHere", chosen.name), chosen, T.People.go, square)
+        menu:addOption(getText("IGUI_TWR_GoHere", chosen.name), chosen, function(npc, to)
+            npc.told = true
+            T.People.go(npc, to)
+        end, square)
+    end
+    -- The one that was clicked on, for the window
+    for _, npc in ipairs(T.people) do
+        if npc ~= chosen and T.People.distance(npc.body, square:getX() + 0.5, square:getY() + 0.5) < 2 then menu:addOption(getText("IGUI_TWR_Choose", npc.name), npc, T.choose) end
     end
 end)

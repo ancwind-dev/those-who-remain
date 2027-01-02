@@ -37,13 +37,15 @@ local function finish(c, why)
     T.Quiet.stop()
     local function did(key) return c.seen[key] and "yes" or "no" end
     C.last = string.format("ran for the house %s, shut the door %s, hid %s, they broke in %s, came back %s", did("Run"), did("Shut"), did("Hide"), did("In"), did("Back"))
+    -- It is about hiding: in time, and behind a shut door
+    C.verdict = why ~= "stopped" and (c.seen.Hide and c.seen.Shut and not c.seen.Dead and "ok" or "look") or nil
     say("End")
     T.log("=== SCENE done, " .. why .. ": " .. C.last .. " ===")
     T.Journal.flush()
 end
 
 function C.start()
-    if C.running or T.Lineup.running or T.Sweep.running or T.Eyes.running or T.SelfTest.running or T.Bench.running then return false end
+    if T.Quiet.busy() then return false end
     local player = getSpecificPlayer(0)
     if not player:getCurrentSquare() then return false end
     T.log("=== SCENE begins: a house and " .. C.RUNNERS .. " that run ===")
@@ -148,4 +150,4 @@ function C.tick()
 end
 
 Events.OnTick.Add(function() if T.running then C.tick() end end)
-Events.OnGameStart.Add(function() C.running, C.last = nil, nil end)
+Events.OnGameStart.Add(function() C.running, C.last, C.verdict = nil, nil, nil end)

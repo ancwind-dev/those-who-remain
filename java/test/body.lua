@@ -18,6 +18,9 @@ end
 T.Will.off = true                      -- until it is about that
 T.Wardrobe.only = "wanderer"          -- until it is about the others
 T.Look.SIDEARM, T.Look.GUN = 0, 0      -- one weapon each, until it is about the second
+-- All that NPCs are ever doing here is to have words in the window
+local states = {}
+Events.OnTick.Add(function() for _, one in ipairs(T.people) do if one.state then states[one.state] = true end end end)
 fire("OnGameStart")
 check(T.running and J.file == "journal_1.txt", "starts")
 check(journal("no NPCs in this save"), "an empty save")
@@ -1316,8 +1319,45 @@ press("Come") press("FightMe") check(w.chosen.order.foe == player, "attacks the 
 press("Hold") press("Fight") fire("OnMouseDown") press("Hold") press("Details") press("Report") press("Mark") tick(2)
 check(journal("=== MARK 1"), "marked")
 local test = press("Test") now = now + 1000 w:prerender()
-check(T.SelfTest.running and test.title == "IGUI_TWR_TestStop", "the button stops it")
+check(T.SelfTest.running and test.title == "IGUI_TWR_Stop", "the button stops it")
+press("Scene") check(not T.Scene.running, "one at a time")
 press("Test") check(not T.SelfTest.running, "stopped")
+tick(1) now = now + 1000 w:prerender() w:render() check(T.Checks.results.Test and not T.Checks.results.Test.verdict, "and no verdict then")
+-- All pages, at all sizes, and only what belongs to them
+for _, page in ipairs(w.tabs) do
+    page.f(page.target, page) w:prerender() w:render()
+    for _, b in ipairs(w.buttons) do check(b.visible == (not b.def.page or b.def.page == page.page), b.def.key .. " on page " .. page.page) end
+    for _, size in ipairs({ 2000, w.minimumWidth }) do
+        w.width, w.height = size, math.max(w.minimumHeight, size / 2) w:prerender() w:render()
+        local all = {}
+        for _, b in ipairs(w.buttons) do if b.visible then table.insert(all, b) end end
+        for i, a in ipairs(all) do
+            check(a.x + a.width <= w.width and a.y + a.height <= w.height, a.def.key .. " is inside the window at " .. size)
+            for k = i + 1, #all do
+                local b = all[k]
+                check(a.x + a.width <= b.x or b.x + b.width <= a.x or a.y + a.height <= b.y or b.y + b.height <= a.y, a.def.key .. " and " .. b.def.key .. " at " .. size)
+            end
+        end
+    end
+end
+check(#w.log.items > 0 and #w.seen.items == #T.Seen.ITEMS, "the journal and what has been seen")
+press("Only") press("DetailsOff" and "Details") w:prerender() w:render()
+for _, item in ipairs(w.log.items) do check(item.item.who == w.chosen.name, "only about the chosen one") end
+press("Only") press("Details") w.tabs[1].f(w, w.tabs[1]) w:prerender() w:render()
+-- The card, in all situations
+local function shown() now = now + 1000 w:prerender() w:render() local all = "" for _, line in ipairs(w.card) do all = all .. line[1] .. "|" end return all end
+local hero = w.chosen
+check(shown():find("IGUI_TWR_Past_") and shown():find("IGUI_TWR_Task_hold") and shown():find("IGUI_TWR_LineTold"), "the card of one that stands")
+hero.order = { kind = "flee", before = { kind = "go" } } check(shown():find("Task_flee"), "of one that runs away")
+hero.order = { kind = "way", mode = "hide" } check(shown():find("IGUI_TWR_Will_hide"), "that hides")
+hero.order = { kind = "hold", backAt = now, after = { kind = "clear" } } check(shown():find("TaskWaits"), "that waits")
+hero.order = { kind = "clear", stage = "approach" } check(shown():find("TaskApproach"), "that goes to a house")
+hero.order = { kind = "clear", stage = "rooms", look = { rooms = 3 } } check(shown():find("TaskRooms"), "that is in one")
+hero.threat = { list = { { x = 9, y = 9 } }, danger = 2, courage = 1 } check(shown():find("IGUI_TWR_Zombies"), "with a zombie after it") hero.threat = nil
+P.hold(hero)
+overhead = nil fire("OnPreUIDraw") check(overhead:find("Ann Lee") and overhead:find("IGUI_TWR_State_"), "its name above its head")
+press("Labels") overhead = nil fire("OnPreUIDraw") check(not overhead, "or not") press("Labels")
+local far = player.x player.x = hero.body.x + 20 press("GoTo") check(P.distance(hero.body, player.x, player.y) < 5, "to it") player.x, player.y = far, 0.5
 local worn = w.chosen.body.hand
 press("Wear") check(worn.left == 1, "its weapon is nearly done") press("Wear") check(worn.broken, "and broken")
 press("Remove") check(#T.people == 0, "removed")
@@ -1325,6 +1365,11 @@ now = now + 1000 w:prerender() w:render()
 ISContextMenu = { getNew = function() return { addOption = function(_, _, a, f, b) options = (options or 0) + 1 return {} end } end }
 fire("OnFillWorldObjectContextMenu", 0, { addOption = function() return {} end, addSubMenu = function() end }, { { getSquare = function() return square(4, 4, 0) end } }, false)
 check(options == 3, "the menu")
+npc = P.spawn(square(4, 4, 0)) P.spawn(square(5, 4, 0)) options = 0
+fire("OnFillWorldObjectContextMenu", 0, { addOption = function() return {} end, addSubMenu = function() end }, { { getSquare = function() return square(4, 4, 0) end } }, false)
+check(options == 5, "come here, and the other one to choose: " .. options)
+T.choose(npc) check(w.chosen == npc, "chosen in the world")
+for i = #T.people, 1, -1 do P.remove(T.people[i], "test") end
 fire("OnKeyPressed", 37)
 check(not w:getIsVisible(), "the window closes")
 
@@ -1470,6 +1515,14 @@ addZombiesInOutfit(114, 30, 0):get(0).thumps = true
 local began = now
 check(until_(function() return z:isDead() end, 700) and not journal("it does not come any nearer. 0 strikes"), "it goes up to it and ends it")
 check(until_(function() return c.order.kind == "clear" end, 60) and ends(c) and c.lastHouse.seen == 3, "and goes on at once")
+-- ... from further off too, where it would wait for one that comes
+plan()
+for _, busy in ipairs({ true, false }) do
+    c = sent(106, 20) z = addZombiesInOutfit(110, 20, 0):get(0) z.stuck, z.thumps, z.target = true, busy, c.body
+    tick(6) P.fight(c, z, "self-defence")
+    check(until_(function() return z:isDead() end, 500) == busy and journal("it is busy beating on something: up to it"), busy and "up to the busy one" or "but it lets the other one come")
+    zombies = {}
+end
 -- Too many: out the way it came in by, and back later
 plan()
 c = sent() C.begin(c, square(105, 20, 0), "test")
@@ -1508,6 +1561,59 @@ check(until_(function() return not T.Sweep.running end, 15000) and journal("=== 
 check(#T.people == 0 and #zombies == 0 and not T.Quiet.on, "and leaves nothing behind")
 plan() T.Sweep.start() tick(300) T.Sweep.stop() check(not T.Sweep.running and journal("SWEEP done, stopped"), "can be stopped")
 doors = false check(not T.Sweep.start() and not T.Quiet.on, "no house, no scene") doors = true
+check(T.Sweep.verdict == nil and not T.Quiet.busy(), "nothing to say about it")
+-- Its kinds: a locked door, two floors, too many
+plan() blind = true
+check(not T.Sweep.start("locked") and not T.Quiet.on and journal("no house with two doors"), "two doors are needed")
+rear = inner() rear.isLocked = function() return false end
+check(T.Sweep.start("locked") and door.locked, "locked for the scene")
+check(until_(function() return not T.Sweep.running end, 15000) and T.Sweep.verdict == "ok" and not door.locked and rear.open and not door.open and journal("SWEEP done, it is through: locked: the house is clear"), "in by the other one: " .. tostring(T.Sweep.last))
+plan() T.Sweep.start("locked") T.Sweep.stop() check(not door.locked and not T.Sweep.verdict, "and open again when it is stopped") rear = nil
+plan() check(not T.Sweep.start("floors") and journal("no house with a floor above"), "a floor above is needed")
+upstairs = true check(T.Sweep.start("floors"), "two floors") T.Sweep.stop() upstairs = nil
+plan() blind = nil check(T.Sweep.start("crowd") and #zombies == T.Sweep.CROWD, "a crowd: " .. #zombies)
+check(until_(function() return not T.Sweep.running end, 20000) and T.Sweep.verdict, "ends: " .. tostring(T.Sweep.last))
+check(#T.people == 0 and #zombies == 0 and not T.Quiet.on, "and leaves nothing behind")
+-- All of them, one after the other, and nobody sits by
+plan() blind, wits, upstairs, rear, corpses = true, true, true, inner(), true rear.isLocked = function() return false end
+player.x, player.y, P.FAR_TILES = 60.5, 20.5, 68
+check(T.Checks.all() and not T.Checks.click("Eyes"), "all of them")
+tick(600) check(T.Quiet.busy() == "SelfTest" and not T.Checks.click("Scene"), "the first one")
+local was
+check(until_(function()
+    if T.Checks.now ~= was then was, rooms[2].door.open, door.open, rear.open = T.Checks.now, nil, nil, nil end
+    return not T.Checks.queue
+end, 120000), "come to an end: " .. tostring(T.Quiet.busy()))
+check(journal("=== ALL CHECKS done: ") and journal("CHECK Sweep: ") and journal("CHECK SweepLocked: ok") and journal("CHECK Bench: ok"), "with a summary")
+for _, check_ in ipairs(T.Checks.LIST) do check(not check_.alone == not T.Checks.results[check_.key], check_.key .. " was held, or is for the player") end
+check(math.floor(player.x) == 60 and #T.people == 0 and #zombies == 0 and not T.Quiet.on, "and the player is back where it began")
+T.Checks.all() tick(600) T.Checks.all() check(not T.Checks.queue and not T.Quiet.busy() and journal("=== ALL CHECKS stopped"), "can be stopped")
+plan() rear, upstairs, corpses, P.FAR_TILES = nil, nil, nil, 45
+-- The eye on them: what is strange is said once, and what is not strange is not
+local O = T.Watch
+local function odd() local n = J.odd return function() return J.odd - n end end
+c = sent(20, 20) player.x, player.y, wits, blind = 21.5, 20.5, nil, nil
+local found = odd()
+c.order = { kind = "hold", backAt = now * 10, after = { kind = "clear" } }
+local clock = P.now()
+for i = 1, 80 do O.look(c, clock + i * 500) end
+check(found() == 1 and journal("ODD it has been waiting for"), "waits too long, said once: " .. found())
+found = odd() c.odd, c.watch = nil, nil c.order = { kind = "flee" }
+for i = 1, 45 do O.look(c, clock + i * 500) end check(found() == 1 and journal("ODD it stands about"), "stands about on the run")
+found = odd() c.odd, c.watch = nil, nil
+for i = 1, 90 do c.body.x = 20 + i * 0.3 O.look(c, clock + i * 500) end check(found() == 0, "but not while it gets on") c.body.x = 20.5
+found = odd() c.odd, c.watch = nil, nil c.order = { kind = "hold" }
+for i = 1, 12 do c.threat = { list = { { x = 21, y = 20, at = clock + i * 500, stands = true } }, danger = 1, courage = 2 } O.look(c, clock + i * 500) end
+check(found() == 1 and journal("ODD a zombie stands next to it"), "does nothing about one next to it") c.threat = nil
+found = odd() c.odd, c.watch = nil, nil
+for i = 1, 20 do c.order = { kind = i % 2 == 0 and "hold" or "flee" } O.look(c, clock + i * 500) end check(found() == 1 and journal("ODD it cannot make up its mind"), "cannot make up its mind")
+found = odd() c.odd, c.watch, c.state = nil, nil, "fighting" c.order = { kind = "fight", name = "one", foe = newBody(22, 20, 0) }
+for i = 1, 30 do O.look(c, clock + i * 500) end check(found() == 1 and journal("ODD neither of them strikes or moves"), "a fight without blows")
+found = odd() c.odd, c.watch = nil, nil c.order = { kind = "clear", stage = "rooms", look = { rooms = 2 } }
+for i = 1, 200 do c.body.x = 20 + i % 5 * 2 O.look(c, clock + i * 500) end check(found() == 1 and journal("ODD no room more for"), "goes round in a house for nothing")
+found = odd() c.odd, c.watch, c.wits = nil, nil, nil c.order = { kind = "flee" }
+for i = 1, 90 do O.look(c, clock + i * 500) end check(found() == 0, "not in the self-test") P.hold(c)
+plan() for i = #T.people, 1, -1 do P.remove(T.people[i], "test") end
 -- Saved on the way: it stays where it is after a load
 plan()
 c = sent() c.test = nil C.begin(c, square(105, 20, 0), "test") tick(200)
@@ -1515,5 +1621,19 @@ restart()
 check(#T.people == 1 and T.people[1].order.kind == "hold", "after a load it has given that up")
 P.remove(T.people[1], "test")
 plan() wits, blind, doors, player.x, player.y = nil, nil, nil, 0.5, 0.5
+
+-- Words for all of it
+for state in pairs(states) do getTextOrNull("IGUI_TWR_State_" .. state:gsub("[^%w]", "_")) end
+local lacking = {}
+for key in pairs(untranslated) do if not key:find("^IGUI_TWR_Tip_") then table.insert(lacking, key) end end
+check(#lacking == 0, "no text: " .. table.concat(lacking, ", "))
+-- There is one floor only in this world
+c = sent() local up = T.Seen.seen.Stairs T.note(c, string.format("to the %s, %d,%d,%d", "bedroom", 105, 20, 0)) check(not T.Seen.seen.Stairs and not up, "the same floor")
+T.note(c, string.format("to the %s, %d,%d,%d", "bedroom", 105, 20, 1)) check(T.Seen.seen.Stairs, "another floor") P.remove(c, "test")
+-- The list of what has been seen listens to words of the journal: each of them must still be said somewhere
+local unheard = {}
+for _, item in ipairs(T.Seen.ITEMS) do if not T.Seen.seen[item.key] then table.insert(unheard, item.key) end end
+check(#unheard == 0, "never heard: " .. table.concat(unheard, ", "))
+local keys = T.Seen.count() restart() check(T.Seen.count() == keys and T.Seen.seen.Door and files["seen.txt"]:find("Door %d+ "), "and is there after a load")
 
 done = tests .. " checks of the hands, the save, the self-test, the measurement and the window"

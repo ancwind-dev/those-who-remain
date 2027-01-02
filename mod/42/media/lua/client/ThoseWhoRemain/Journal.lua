@@ -4,6 +4,7 @@
 --   T.log   what matters: marked with *, also goes to console.txt
 --   T.note  everything else: the journal only
 --   J.fact  how things stand: only when it is not what was written the last time
+--   ODD ... the mod itself finds something strange about what an NPC does (Watch.lua): marked with ?
 -- Write down changes and reasons, not repetitions. Lines that begin with PROBLEM, WARN or ERROR (a failed test is one too) are marked with ! and are
 -- what to look for. The story without the details: every line that does not begin with a space.
 
@@ -24,6 +25,7 @@ local J = {
     pending = {},
     lines = 0,
     problems = 0,
+    odd = 0,
     marks = 0,
     serial = 0,             -- grows with every line: tells the window there is something new
 }
@@ -59,15 +61,17 @@ local function add(npc, text, matters)
     text = tostring(text):gsub("^Base%.", ""):gsub("([^%w_])Base%.", "%1")
     -- The name only: hundreds of lines are kept, and an NPC in one of them would hold its removed body in the memory
     local who = npc and npc.name
-    local problem = isProblem(text)
+    local problem, odd = isProblem(text), text:find("^ODD ") ~= nil
     if problem then J.problems = J.problems + 1 end
+    if odd then J.odd = J.odd + 1 end
+    if J.heard and npc then J.heard(npc, text) end
     J.serial = J.serial + 1
     local last = J.recent[#J.recent]
     if last and last.waits and last.who == who and last.text == text then
         last.times, last.serial = last.times + 1, J.serial
         return
     end
-    local entry = { who = who, text = text, at = J.now(), problem = problem, matters = matters, mark = problem and "!" or matters and "*" or " ",
+    local entry = { who = who, text = text, at = J.now(), problem = problem, odd = odd, matters = matters, mark = problem and "!" or odd and "?" or matters and "*" or " ",
         times = 1, serial = J.serial }
     table.insert(J.recent, entry)
     -- Not one by one: each time all the others move up
@@ -143,7 +147,7 @@ local function modList()
 end
 
 function J.start()
-    J.recent, J.pending, J.lines, J.problems, J.marks, J.date = {}, {}, 0, 0, 0, nil
+    J.recent, J.pending, J.lines, J.problems, J.odd, J.marks, J.date = {}, {}, 0, 0, 0, 0, nil
     J.startedAt = getTimestampMs()
     J.nextFlush = 0
     local ok, slot = pcall(nextSlot)
@@ -154,7 +158,7 @@ function J.start()
     end
     J.file = string.format("journal_%d.txt", slot)
     local writer = getModStorage():writer(J.file)   -- empties what the slot held
-    writer:write("Those Who Remain, the journal. ! a problem, * what matters, the rest are details\r\n"
+    writer:write("Those Who Remain, the journal. ! a problem, ? something odd, * what matters, the rest are details\r\n"
         .. "Columns: mark, date and clock in the game, real seconds | who | what\r\n")
     writer:close()
     J.slot = slot

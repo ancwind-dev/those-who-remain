@@ -43,6 +43,8 @@ local function finish(why)
     local ok, err = pcall(clear, b)
     if not ok then T.log("PROBLEM measurement: could not clean up: " .. tostring(err)) end
     for _, line in ipairs(b.table) do T.log("MEASURED " .. line) end
+    B.verdict = not why and (b.kept or 0) <= B.KEPT and "ok" or why ~= "by the player" and "look" or nil
+    B.last = why or "done"
     T.log("=== MEASUREMENT " .. (why and "stopped: " .. why or "done") .. " ===")
     T.Journal.flush()
     getSpecificPlayer(0):Say(getText(why and "IGUI_TWR_BenchStopped" or "IGUI_TWR_BenchDone"))
@@ -65,7 +67,7 @@ local function stage(b, now)
 end
 
 function B.start()
-    if B.running or T.Lineup.running or T.Sweep.running or T.SelfTest.running or T.Scene.running or T.Eyes.running then return false end
+    if T.Quiet.busy() then return false end
     local player = getSpecificPlayer(0)
     local here = player:getCurrentSquare()
     if not here then return false end
@@ -98,6 +100,7 @@ function B.tick()
     end
     if b.collecting then
         local kept = RemainNative.kept()
+        b.kept = kept
         T.log(string.format("%s: %d of %d removed bodies stay in the memory after cleaning it", kept > B.KEPT and "WARN memory" or "memory", kept, b.removed))
         return finish()
     end
@@ -121,4 +124,4 @@ Events.OnTick.Add(function()
     local ok, err = pcall(B.tick)
     if not ok then finish("ERROR " .. tostring(err)) end
 end)
-Events.OnGameStart.Add(function() B.running = nil end)
+Events.OnGameStart.Add(function() B.running, B.last, B.verdict = nil, nil, nil end)

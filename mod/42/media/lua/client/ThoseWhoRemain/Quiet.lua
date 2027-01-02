@@ -5,8 +5,16 @@
 require "ThoseWhoRemain/Journal"
 
 local T = ThoseWhoRemain
-local Q = { SWEEP_MS = 300 }
+local Q = { SWEEP_MS = 300, SCENES = { "SelfTest", "Scene", "Sweep", "Eyes", "Lineup", "Bench" } }
 T.Quiet = Q
+
+-- One test at a time. What is going on right now: its name, or nil
+function Q.busy()
+    for _, name in ipairs(Q.SCENES) do
+        if T[name] and T[name].running then return name end
+    end
+    return nil
+end
 
 function Q.takeAway(zombie)
     if Q.on then Q.on.ours[zombie] = nil end

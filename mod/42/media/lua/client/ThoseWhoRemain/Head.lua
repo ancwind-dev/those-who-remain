@@ -254,10 +254,16 @@ function H.awaits(npc, now, gap, stands)
     local o = npc.order
     local k = entry(npc, o.foe)
     if not stands then return nil end
+    -- Busy beating on something, and nothing in between: it will not come, now is the time
+    if k and k.thumps and now - k.at < H.WANTS and RemainNative.clearWay(npc.body, o.foe) then
+        if o.upTo ~= o.foe then
+            o.upTo = o.foe
+            T.note(npc, "it is busy beating on something: up to it")
+        end
+        return nil
+    end
     -- In the same house and it has not noticed yet: no waiting for that
     if k and k.inside and now - k.at < H.WANTS and (not k.me or k.awayAt) then return nil end
-    -- Busy beating on something, and nothing in between: it will not come, now is the time
-    if k and k.thumps and now - k.at < H.WANTS and RemainNative.clearWay(npc.body, o.foe) then return nil end
     if not o.waitAt or gap < o.waitGap - 0.5 then o.waitAt, o.waitGap = now, gap end
     if now - o.waitAt <= H.LETS_COME then return true end
     if k then k.ignored = now + H.IGNORE end

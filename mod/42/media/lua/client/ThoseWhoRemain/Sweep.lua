@@ -1,6 +1,8 @@
 -- One click, and it can be watched: an NPC before a house with a few rooms, somewhere in it some slow zombies, nobody else about. It
 -- goes through the house by itself (Clear.lua). No zombie minds the player: they may walk in behind it. They say how
 -- far it has got. Ends by itself; the journal says how many rooms it has seen and whether it missed anybody.
+-- Kinds, for what hardly ever happens by itself: "locked", the door it stands before is locked and there is another one;
+-- "floors", a house with a floor above; "crowd", so many in one room that it had better get out.
 
 require "ThoseWhoRemain/People"
 require "ThoseWhoRemain/Quiet"
@@ -12,6 +14,8 @@ local W = {
     HOUSES = 45,            -- tiles around the player
     ROOMS = { 4, 12 },      -- a house with so many rooms, if there is one
     ZOMBIES = 3,
+    CROWD = 6,
+    DOORS = 3,              -- tiles between two doors at least
     APART = 5,              -- tiles from the door at least
     WATCH = { 4, 8 },
     READY = 3,              -- s
@@ -24,48 +28,98 @@ local function say(key, ...)
     getSpecificPlayer(0):Say(getText("IGUI_TWR_Sweep" .. key, ...))
 end
 
+-- Did it do what this kind is about? "ok", or "look": something to look at. (To come through is not always possible)
+local function judge(c, r, left)
+    if c.seen.Dead then return "look" end
+    if c.variant == "crowd" then return (c.fled > 0 or r and r.left) and "ok" or "look" end
+    local all = r and r.seen == r.rooms
+    if c.variant == "locked" then return all and not c.window and "ok" or "look" end
+    return all and left == 0 and "ok" or "look"
+end
+
+-- The lock of the scene, not of the house
+local function lock(door, on)
+    door:setLocked(on)
+    door:setLockedByKey(on)
+end
+
 local function finish(c, why)
     W.running = nil
+    if c.front.lock then pcall(lock, c.front.door, false) end
     local left = 0
     for i = 1, #c.zombies do if not c.killed[i] and not c.zombies[i]:isDead() then left = left + 1 end end
     local r = c.npc.lastHouse
-    W.last = string.format("%s; rooms seen %s, missed: %s; zombies %d, %d left alive; driven away %d times, %.0f s",
-        r and r.why or "did not finish", r and string.format("%d of %d", r.seen, r.rooms) or "-", r and r.missed ~= "" and r.missed or "none", #c.zombies, left, c.fled, c.seconds)
+    W.verdict = why ~= "stopped" and judge(c, r, left) or nil
+    W.last = string.format("%s%s; rooms seen %s, missed: %s; zombies %d, %d left alive; driven away %d times, %.0f s",
+        c.variant and c.variant .. ": " or "", r and r.why or "did not finish", r and string.format("%d of %d", r.seen, r.rooms) or "-", r and r.missed ~= "" and r.missed or "none", #c.zombies, left, c.fled, c.seconds)
     T.Scene.clear(c.npc)
     for i, zombie in ipairs(c.zombies) do if not c.killed[i] then T.Quiet.takeAway(zombie) end end
     T.Quiet.stop()
-    say("End", string.format("%d", #c.zombies - left), string.format("%d", #c.zombies))
+    local killed, all = string.format("%d", #c.zombies - left), string.format("%d", #c.zombies)
+    W.brief = getText("IGUI_TWR_SweepBrief", r and string.format("%d", r.seen) or "-", r and string.format("%d", r.rooms) or "-", killed, all)
+    say("End", killed, all)
     T.log("=== SWEEP done, " .. why .. ": " .. W.last .. " ===")
     T.Journal.flush()
 end
 
+local function another(all, d)
+    for _, other in ipairs(all) do
+        if other.building == d.building and T.People.distance(other.outside, d.outside:getX(), d.outside:getY()) >= W.DOORS then return true end
+    end
+    return false
+end
+
 -- The nearest of those with the right number of rooms, or the nearest of all
-local function choose(player)
+local function choose(player, variant)
     local best, bestCost
-    for _, d in ipairs(RemainNative.fronts(player, math.min(W.HOUSES, T.People.FAR_TILES - 15))) do
+    local all = RemainNative.fronts(player, math.min(W.HOUSES, T.People.FAR_TILES - 15))
+    for _, d in ipairs(all) do
+        local fits = variant ~= "locked" or another(all, d)
+        if variant == "floors" then fits = d.building:getDef():getMaxLevel() > 0 end
         local cost = d.gap + (d.rooms < W.ROOMS[1] and 100 * (W.ROOMS[1] - d.rooms) or d.rooms > W.ROOMS[2] and 50 * (d.rooms - W.ROOMS[2]) or 0)
-        if not best or cost < bestCost then best, bestCost = d, cost end
+        if fits and (not best or cost < bestCost) then best, bestCost = d, cost end
     end
     return best
 end
 
-function W.start()
-    if W.running or T.Scene.running or T.Lineup.running or T.Eyes.running or T.SelfTest.running or T.Bench.running then return false end
+-- Where they wait: each in another room, or all in one
+local function places(front, variant)
+    if variant ~= "crowd" then return RemainNative.roomPlaces(front.building, front.inside, W.APART, W.ZOMBIES) end
+    local first, used, list = RemainNative.roomPlaces(front.building, front.inside, W.APART, 1)[1], {}, {}
+    for _ = 1, first and W.CROWD or 0 do
+        local square = T.SelfTest.squareAround(first:getX() + 0.5, first:getY() + 0.5, first:getZ(), { 0, 4 }, first:getRoom(), function(x, y, s)
+            return not used[s] and -T.People.distance(first, x - 0.5, y - 0.5) or nil
+        end)
+        if square then
+            used[square] = true
+            table.insert(list, square)
+        end
+    end
+    return list
+end
+
+-- variant: nil, "locked", "floors" or "crowd"
+function W.start(variant)
+    if T.Quiet.busy() then return false end
     local player = getSpecificPlayer(0)
     if not player:getCurrentSquare() then return false end
-    T.log("=== SWEEP begins: through a house, room by room ===")
+    T.log("=== SWEEP begins: through a house, room by room" .. (variant and ", " .. variant or "") .. " ===")
     T.Quiet.start()
-    local front = choose(player)
+    local front = choose(player, variant)
     local npc = front and T.People.spawn(front.start)
     if not npc then
-        player:Say(getText("IGUI_TWR_SceneNoHouse"))
-        T.log("sweep: no house with a door that opens")
+        player:Say(getText(variant == "locked" and "IGUI_TWR_SweepNoDoors" or variant == "floors" and "IGUI_TWR_SweepNoFloors" or "IGUI_TWR_SceneNoHouse"))
+        T.log("sweep: no house with " .. (variant == "locked" and "two doors that open" or variant == "floors" and "a floor above" or "a door that opens"))
         T.Quiet.stop()
         return false
     end
     npc.test, npc.wits, npc.nerve = true, true, 1
-    local c = { npc = npc, front = front, zombies = {}, killed = {}, seen = {}, seconds = 0, fled = 0, rooms = -1, at = getTimestampMs() }
-    for _, square in ipairs(RemainNative.roomPlaces(front.building, front.inside, W.APART, W.ZOMBIES)) do
+    if variant == "locked" then
+        front.lock = true
+        lock(front.door, true)
+    end
+    local c = { npc = npc, front = front, variant = variant, zombies = {}, killed = {}, seen = {}, seconds = 0, fled = 0, rooms = -1, at = getTimestampMs() }
+    for _, square in ipairs(places(front, variant)) do
         local made = addZombiesInOutfit(square:getX(), square:getY(), square:getZ(), 1, nil, nil)
         if made and made:size() > 0 then
             made:get(0):doShambler()
@@ -123,6 +177,7 @@ function W.tick()
     if o.kind == "fight" and c.kind ~= "fight" then say("Fights") end
     c.kind = o.kind
     if o.kind == "clear" then
+        c.window = c.window or o.breaks
         if o.gate and o.gate.front then first(c, "Door") end
         if o.stage == "rooms" and o.look then
             local done = o.rooms - o.look.rooms
@@ -138,4 +193,4 @@ function W.tick()
 end
 
 Events.OnTick.Add(function() if T.running then W.tick() end end)
-Events.OnGameStart.Add(function() W.running, W.last = nil, nil end)
+Events.OnGameStart.Add(function() W.running, W.last, W.verdict, W.brief = nil, nil, nil, nil end)

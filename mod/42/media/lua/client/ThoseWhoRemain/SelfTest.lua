@@ -541,13 +541,15 @@ local function finish(t, why)
     if left ~= t.start then T.log(string.format("PROBLEM test: %d bodies before, %d after", t.start, left)) end
     T.log("java: " .. RemainNative.report())
     S.last = string.format("%d ok, %d failed, %d skipped%s", t.ok, t.fail, t.skip, why and " (" .. why .. ")" or "")
+    S.verdict = t.fail > 0 and "look" or not why and "ok" or nil
+    S.brief = getText("IGUI_TWR_TestDone", string.format("%d", t.ok), string.format("%d", t.fail), string.format("%d", t.skip))
     T.log("=== SELF-TEST done: " .. S.last .. " ===")
     T.Journal.flush()
-    getSpecificPlayer(0):Say(getText("IGUI_TWR_TestDone", string.format("%d", t.ok), string.format("%d", t.fail), string.format("%d", t.skip)))
+    getSpecificPlayer(0):Say(S.brief)
 end
 
 function S.start()
-    if S.running or T.Lineup.running or T.Sweep.running or T.Bench.running or T.Scene.running or T.Eyes.running then return false end
+    if T.Quiet.busy() then return false end
     local player = getSpecificPlayer(0)
     local here = player:getCurrentSquare()
     if not here then return false end
@@ -594,4 +596,4 @@ function S.tick()
 end
 
 Events.OnTick.Add(function() if T.running then S.tick() end end)
-Events.OnGameStart.Add(function() S.running, S.last = nil, nil end)
+Events.OnGameStart.Add(function() S.running, S.last, S.verdict, S.brief = nil, nil, nil, nil end)
